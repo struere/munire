@@ -17,6 +17,29 @@ sha(
 )
 sha(string.rep("a", 1000000), "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0")
 
+assert(
+	hex(M.sha512("abc"))
+		== "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f"
+)
+assert(hex(M.blake2s("abc")) == "508c5e8c327c14e2e1a72ba34eeb452f37458b209ed63a294d999b4c86675982")
+
+-- RFC 5869 Appendix A, cases 1 and 3.
+local ikm = string.rep("\x0b", 22)
+local salt = M.encoding.unhex("000102030405060708090a0b0c")
+local info = M.encoding.unhex("f0f1f2f3f4f5f6f7f8f9")
+assert(
+	hex(M.hkdfSha256(ikm, salt, info, 42))
+		== "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865"
+)
+assert(
+	hex(M.hkdfSha256(ikm, "", "", 42))
+		== "8da4e775a563c18f715f802a063c5a31b8a11f5c5ee1879ec3454e5f3c738d2d9d201395faa4b61a96c8"
+)
+assert(buffer.len(M.hkdfSha256(ikm, salt, info, 8160)) == 8160)
+for _, length in { -1, 1.5, 8161, math.huge, 0 / 0 } do
+	assert(not pcall(M.hkdfSha256, ikm, salt, info, length))
+end
+
 local stream = M.newSha256()
 local chunk = bytes("ab")
 stream:update(chunk)

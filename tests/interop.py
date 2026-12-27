@@ -12,6 +12,15 @@ def pattern(size, seed):
     return bytes((i * 173 + seed) % 256 for i in range(size))
 
 
+def derive(data, salt, length):
+    prk = hmac.digest(salt, data, "sha256")
+    block = output = b""
+    for i in range(1, (length + 31) // 32 + 1):
+        block = hmac.digest(prk, block + b"context" + bytes([i]), "sha256")
+        output += block
+    return output[:length]
+
+
 runner = sys.argv[1:] or ["lune", "run"]
 output = subprocess.check_output(
     [*runner, "tests/interop.luau"], cwd=Path(__file__).resolve().parents[1], text=True
@@ -24,6 +33,9 @@ for size, line in zip(sizes, output.splitlines(), strict=True):
         str(size),
         hashlib.sha256(data).hexdigest(),
         hmac.digest(key, data, "sha256").hex(),
+        hashlib.sha512(data).hexdigest(),
+        hashlib.blake2s(data).hexdigest(),
+        derive(data, key, size % 98).hex(),
         str(zlib.crc32(data)),
         str(zlib.adler32(data)),
         base64.b64encode(data).decode(),
