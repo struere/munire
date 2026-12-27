@@ -1,155 +1,122 @@
 # Munire
 
-*Munire*, Latin for “to fortify”. Strictly typed, dependency-free hashing,
-authenticated encryption, signatures, key agreement, message authentication,
-binary encoding and checksums for Roblox and standalone Luau. Part of [Struere](https://github.com/struere).
+*Munire*, Latin "to fortify". Authenticated encryption, signatures, key agreement, hashing
+and encoding for Roblox and standalone Luau. Strictly typed, with no dependencies.
 
-**Experimental and unaudited.** Roblox uses EncodingService for one-shot
-SHA-256, BLAKE3 and standard Base64 encoding. Standalone Luau uses portable implementations.
-Streaming hashes, HMAC, HKDF and strict decoding are portable on both runtimes.
-It makes no constant-time or secure memory erasure guarantees. It does not provide
-password storage. Keep secret keys on trusted servers. CRC-32 and Adler-32 detect accidental corruption only.
+Part of [Struere](https://github.com/struere).
 
-[Developer API guide](docs/API.md) · [Library comparisons](benchmarks/README.md)
+[API guide](docs/API.md) · [Design](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) · [Changelog](CHANGELOG.md)
 
-## Getting started
+> **Unaudited.** Munire is tested against published vectors and other implementations, but
+> no independent expert has reviewed it. Luau cannot guarantee constant-time execution or
+> erase memory for certain. Use audited platform cryptography for high-value secrets where
+> you have it, and keep secret keys on the server.
 
-In Roblox, import the Munire model from the [CI artifact](https://github.com/struere/munire/actions/workflows/ci.yml)
-and require the root ModuleScript with its children intact. For standalone
-Luau, require the source directory from your project.
+## Quick start
+
+### Encrypt data
 
 ```luau
-local Munire = require("./src")
-local hex = Munire.encoding.hex
+local ServerStorage = game:GetService("ServerStorage")
+local Munire = require(ServerStorage.Munire)
 
-print(hex(Munire.sha256("abc")))
--- ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+-- `key` is 32 secret random bytes. The last argument is authenticated, not encrypted.
+local sealed = Munire.encrypt(key, "500 coins", "player/1234")
 
-local stream = Munire.newSha256()
-stream:update(buffer.fromstring("a"))
-local prefix = stream:digest()
-stream:update(buffer.fromstring("bc"))
-assert(hex(stream:digest()) == hex(Munire.sha256("abc")))
+local plaintext = Munire.decrypt(key, sealed, "player/1234")
+if plaintext then
+	print(buffer.tostring(plaintext)) --> 500 coins
+end
+print(Munire.decrypt(key, sealed, "player/5678")) --> nil
 ```
 
-## API
+There is no nonce to manage, so there is none to get wrong. See
+[Encrypting data](docs/API.md#encrypting-data).
 
-Strings are raw bytes. No normalization or character conversion is applied.
-Hashes and tags are fresh buffers. SHA-512 and HMAC-SHA512 return 64 bytes. Other hashes and HMACs return 32. Use the encoding functions for text.
+### Verify a message from your backend
 
-| Function | Input | Result |
-| --- | --- | --- |
-| `sha256(message)` | string or buffer | SHA-256 digest |
-| `sha512(message)` | string or buffer | SHA-512 digest |
-| `blake2s(message)` | string or buffer | unkeyed BLAKE2s-256 digest |
-| `blake3(message)` | string or buffer | unkeyed BLAKE3-256 digest |
-| `newBlake3()`, `newSha256()`, `newSha512()`, `newBlake2s()` | none | Hasher with `:update(buffer)` and repeatable `:digest()` |
-| `hmacSha256(key, message)` | each a string or buffer | HMAC-SHA-256 tag |
-| `hmacSha512(key, message)` | each a string or buffer | HMAC-SHA-512 tag |
-| `verifyHmacSha256(key, message, tag)`, `verifyHmacSha512(key, message, tag)` | same inputs plus raw buffer tag | boolean, full-length tags only |
-| `hkdfSha256(ikm, salt, info, length)` | three strings or buffers and an integer byte count | derived key material, 0 to 8160 bytes |
-| `encoding.hex`, `encoding.base64`, `encoding.base64url` | buffer | lowercase hex, padded Base64 or unpadded Base64URL |
-| `encoding.unhex`, `encoding.unbase64`, `encoding.unbase64url` | string | decoded buffer |
-| `checksum.crc32`, `checksum.adler32` | buffer | unsigned 32-bit number |
+```luau
+if Munire.verifyHmacSha256(key, body, tag) then
+	-- `body` came from someone who holds `key`
+end
 
-HKDF implements [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) extract and expand.
-Supply high-entropy input key material and a distinct info label for each purpose.
-Pass an empty string for absent salt or info. HKDF does not harden passwords.
-
-Decoders raise errors on malformed input. Hex accepts either case. Each Base64
-variant enforces its alphabet, padding rules and zero trailing pad bits.
-Use `pcall` to handle malformed transport data and limit input sizes before decoding.
-
-## Authenticated encryption
-
-`Munire.chacha20poly1305` implements [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439).
-It requires a 32-byte key. `Munire.aesgcm` implements
-[NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) with 16, 24 or
-32-byte keys. AES uses secret-dependent table lookups and is not constant time.
-Both APIs take buffers and require a 12-byte nonce.
-**Never reuse a nonce with the same key**, including after a restart or across
-servers. The caller must manage keys and nonces. Munire does not generate them.
-
-- `seal(key, nonce, plaintext, aad)` returns ciphertext followed by a 16-byte tag.
-  Store or send the nonce separately.
-- `open(key, nonce, sealed, aad)` authenticates before decryption and returns
-  plaintext or `nil` on authentication failure. Invalid key or nonce sizes raise errors.
-- Associated data (`aad`) is authenticated but remains visible. Pass the same
-  bytes on both calls, using `buffer.create(0)` for an empty value.
-
-## Signatures and key agreement
-
-These buffer APIs require separate, independently generated secret keys.
-Use a trusted source of cryptographic randomness. Munire does not generate keys.
-The portable implementations have no timing guarantees. Use audited platform
-cryptography for production secrets.
-
-- `ed25519.publicKey(seed)` derives a 32-byte public key from a 32-byte seed.
-  `ed25519.sign(seed, message)` returns a 64-byte [Ed25519](https://www.rfc-editor.org/rfc/rfc8032)
-  signature. `ed25519.verify(publicKey, message, signature)` returns a boolean.
-  These are the pure Ed25519 operations without prehashing or context.
-  Verification requires canonical encodings and non-identity prime-order
-  public keys and commitments. Some permissive implementations accept more inputs.
-- `x25519.publicKey(privateKey)` derives a 32-byte public key.
-  `x25519.sharedSecret(privateKey, peerPublicKey)` accepts two 32-byte inputs
-  and returns a 32-byte [X25519](https://www.rfc-editor.org/rfc/rfc7748) result
-  or `nil` for an all-zero result. Abort on failure. Authenticate the peer
-  independently and use a protocol-defined KDF that binds both public keys
-  before using the result for encryption.
-
-## Benchmarks
-
-Compare [interpreted Luau](benchmarks/interpreted.csv) with
-[native code generation](benchmarks/results.csv) on Windows, Luau 0.748.0,
-Core i7-12700F. Hash, HMAC and cipher throughput uses 64 KiB inputs with
-empty associated data. Curve operations report milliseconds per call,
-with 64-byte messages for signing and verification. Each row summarizes seven
-samples of at least 100 ms after five warmups. These standalone measurements
-exclude Roblox EncodingService. Run the tests before timing on an idle system.
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/throughput.luau
-powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau --codegen -O2 benchmarks/throughput.luau
+-- Or with a public key, so that the server holds no secret
+if Munire.ed25519.verify(publicKey, body, signature) then
+	-- `body` was signed by the holder of the private key
+end
 ```
 
-## Maintaining the SHA implementations
+### Hash
 
-The unrolled SHA-256 module and the compression section of SHA-512 are generated.
-The generated Luau is committed, so consumers need no build step. For changes
-to those sections edit the Python generators, then run these commands from the
-repository root with the pinned StyLua installed. CI checks that regeneration
-leaves both modules unchanged.
+```luau
+print(Munire.encoding.hex(Munire.sha256("abc")))
+--> ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 
-```sh
-python tools/gen_sha256.py
-python tools/gen_sha512.py
-stylua src/Sha512.luau
+local hasher = Munire.newSha256()
+hasher:update("a")
+hasher:update("bc")
+print(Munire.equal(hasher:digest(), Munire.sha256("abc"))) --> true
 ```
 
-## Verification
+## What is included
 
-Install [Rokit](https://github.com/rojo-rbx/rokit), Python 3.10+ and Node.js 22+.
-Run from the repository root.
+Every byte input takes a string or a buffer.
+
+| Purpose | Functions |
+| --- | --- |
+| **Encryption, the safe default** | `encrypt`, `decrypt` |
+| Message authentication | `hmacSha256`, `hmacSha512` and their `verify…` versions, `equal` |
+| Key derivation | `hkdfSha256` |
+| Signatures | `ed25519.publicKey`, `.sign`, `.verify` |
+| Key agreement | `x25519.publicKey`, `.sharedSecret` |
+| Hashing | `sha256`, `sha512`, `blake2s`, `blake3`, and `newSha256` and so on for streaming |
+| Encoding | `encoding.hex`, `.base64`, `.base64url` and their strict decoders |
+| Ciphers that need your own nonce | `chacha20poly1305`, `xchacha20poly1305`, `aesgcm` |
+| Checksums, for accidents only | `checksum.crc32`, `.adler32` |
+
+Not included: random or key generation, because Roblox documents no source of secure
+randomness, and password hashing.
+
+## Install
+
+- **Roblox Studio:** import `Munire.rbxm` (minified, with `--!native` hints and types kept)
+  or `Munire-source.rbxm` (readable source) from the
+  [latest build](https://github.com/struere/munire/actions/workflows/ci.yml).
+- **Rojo or Argon:** point `$path` at `src`.
+- **Standalone Luau and Lune:** `require` the `src` directory.
+
+`wally.toml` and `pesde.toml` are ready, but Munire is not published to either registry yet.
+
+## Performance
+
+Medians on 64 KiB inputs, or for one call, in standalone Luau 0.748.0 with native code on a
+Core i7-12700F. [All results](benchmarks/README.md) include small inputs and the interpreter.
+
+| Operation | Before 0.1.0 | Munire 0.1.0 | [rbx-cryptography](https://github.com/daily3014/rbx-cryptography) 6.1.0 |
+| --- | ---: | ---: | ---: |
+| SHA-256 | 139 MiB/s | **343 MiB/s** | 378 MiB/s |
+| BLAKE3 | 193 MiB/s | **603 MiB/s** | 954 MiB/s |
+| ChaCha20-Poly1305 | 142 MiB/s | **341 MiB/s** | 374 MiB/s |
+| AES-256-GCM | 34.4 MiB/s | **82.5 MiB/s** | 156 MiB/s |
+| Ed25519 sign | 0.68 ms | **0.17 ms** | 0.03 ms |
+| Ed25519 verify | 0.96 ms | **0.26 ms** | 0.08 ms |
+| X25519 shared secret | 0.35 ms | **0.13 ms** | 0.08 ms |
+
+`rbx-cryptography` is the faster library in native code, above all on curves. There, part of the
+difference is that Munire does not look up tables by secret values; see
+[side channels](docs/DESIGN.md#side-channels).
+
+## Contributing
+
+With [Rokit](https://github.com/rojo-rbx/rokit), Python 3.10+ and Node.js 22+:
 
 ```sh
 rokit install
-luau-lsp analyze --platform=standard src tests
-luau tests/run.luau
-lune run tests/run.luau
-python tests/interop.py
-node tests/aead.mjs
-node tests/curves.mjs
-mkdir build
-argon build default.project.json -o build/Munire.rbxm
-lune run tools/model.luau
+lune run tools/verify.luau
 ```
 
-Tests cover SHA-256, SHA-512, BLAKE2s and HKDF known answers, [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231)
-HMAC vectors, altered tags, snapshot isolation and strict codec handling.
-The interoperability suite compares deterministic binary inputs against Python
-hashlib, hmac, zlib and base64. Node crypto checks 1,104 authenticated encryption cases
-and 14 Ed25519 and X25519 cases. All 35 official BLAKE3
-vectors exercise both one-shot and streaming hashes. The model check compares packaged sources
-with the files on disk.
+The unrolled code in `src` between `BEGIN GENERATED` and `END GENERATED`, and all of
+`Sha256.luau`, comes from `tools/gen_*.py`. Edit the generator, run it, then run
+`stylua src`.
 
 [MIT license](LICENSE)

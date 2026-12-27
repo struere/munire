@@ -9,10 +9,16 @@ on:
 permissions: {}
 
 env:
+  # Keep the versions in step with rokit.toml (tools/tests/release.spec.luau
+  # checks them) and each checksum with its release archive.
+  LUAU_VERSION: "0.748.0"
+  LUAU_SHA256: "e6905c04dbccaeff54ca4986b0017f125db5aa301bcb34d0446355cbfee5bc83"
   STYLUA_VERSION: "2.6.0"
   STYLUA_SHA256: "a485f72bbfa22e4642e77a84b5edc2611a5cab7477b34e2e709dd8f78e919895"
   LUNE_VERSION: "0.10.4"
   LUNE_SHA256: "ffba0bd404ae078c9543ef5ac12479938a741aab255768a11a08517ae963b288"
+  DARKLUA_VERSION: "0.19.0"
+  DARKLUA_SHA256: "353b7a7772cec97994fd991fb3c143b39654ff154bd6dabfd7abf9fbe9ab7ea8"
   ARGON_VERSION: "2.0.29"
   ARGON_SHA256: "a0c19a38953934cd3229bdc189be0537b46026c8096ac2a9c93a9bdfcfcafe13"
   LUAU_LSP_VERSION: "1.70.1"
@@ -35,6 +41,11 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           mkdir -p "$HOME/.local/bin"
 
+          # Luau tags its releases without the patch number.
+          curl -fsSL -o "$tmp/luau.zip" "https://github.com/luau-lang/luau/releases/download/${LUAU_VERSION%.0}/luau-ubuntu.zip"
+          echo "${LUAU_SHA256}  $tmp/luau.zip" | sha256sum -c -
+          unzip -o "$tmp/luau.zip" luau -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/luau"
+
           curl -fsSL -o "$tmp/stylua.zip" "https://github.com/JohnnyMorganz/StyLua/releases/download/v${STYLUA_VERSION}/stylua-linux-x86_64.zip"
           echo "${STYLUA_SHA256}  $tmp/stylua.zip" | sha256sum -c -
           unzip -o "$tmp/stylua.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/stylua"
@@ -43,6 +54,9 @@ jobs:
           echo "${LUNE_SHA256}  $tmp/lune.zip" | sha256sum -c -
           unzip -o "$tmp/lune.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/lune"
 
+          curl -fsSL -o "$tmp/darklua.zip" "https://github.com/seaofvoices/darklua/releases/download/v${DARKLUA_VERSION}/darklua-linux-x86_64.zip"
+          echo "${DARKLUA_SHA256}  $tmp/darklua.zip" | sha256sum -c -
+          unzip -o "$tmp/darklua.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/darklua"
 
           curl -fsSL -o "$tmp/argon.zip" "https://github.com/argon-rbx/argon/releases/download/${ARGON_VERSION}/argon-${ARGON_VERSION}-linux-x86_64.zip"
           echo "${ARGON_SHA256}  $tmp/argon.zip" | sha256sum -c -
@@ -54,29 +68,19 @@ jobs:
 
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
-      - name: Verify generated SHA compression code
-        run: |
-          python3 tools/gen_sha256.py
-          python3 tools/gen_sha512.py
-          stylua src/Sha512.luau
-          git diff --exit-code -- src/Sha256.luau src/Sha512.luau
-
-      - name: Check types and run tests
-        run: |
-          luau-lsp analyze --platform=standard src tests benchmarks
-          lune run tests/run.luau
-          python3 tests/interop.py
-          node tests/aead.mjs
-          node tests/curves.mjs
-
-      - name: Build and inspect model
-        run: |
-          mkdir -p build
-          argon build default.project.json -o build/Munire.rbxm
-          lune run tools/model.luau
-
-      - uses: actions/upload-artifact@v7
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
         with:
-          name: Munire
-          path: build/Munire.rbxm
-          if-no-files-found: error
+          node-version: 22
+
+      - name: Run release verification gate
+        run: lune run tools/verify.luau
+
+      - name: Upload built Roblox models
+        uses: actions/upload-artifact@v7
+        with:
+          name: Munire-models
+          path: |
+            build/Munire.rbxm
+            build/Munire-source.rbxm
+          retention-days: 14

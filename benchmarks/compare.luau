@@ -1,132 +1,241 @@
 --!strict
--- Prepare the reference inputs before running. See benchmarks/README.md.
-local M = require("../src")
-local function dependency(path: string): any
-	local loadModule = require
-	return loadModule("../build/" .. path)
+-- Compares Munire with its previous version and rbx-cryptography, as CSV.
+-- Run benchmarks/prepare.py first. See benchmarks/README.md.
+local Munire = require("../src")
+
+-- Prepared files are ignored by Git, so the type checker must not look for them.
+local function prepared(path: string): any
+	local load = require
+	return load("../build/" .. path)
 end
-local previous = dependency("OldAesGcm")
-local old256 = dependency("OldSha256")
-local old512 = dependency("OldSha512")
-local oldBlake = dependency("OldBlake3")
-local function reference(path: string): any
-	return dependency("compat/" .. path)
-end
-local aes = reference("Encryption/AES")
-local sha256 = reference("Hashing/SHA2/SHA256").Digest
-local sha512 = reference("Hashing/SHA2/SHA512").Digest
-local blake3 = reference("Hashing/Blake3").Digest
+local Previous: typeof(Munire) = prepared("previous")
+local Aes = prepared("compat/Encryption/AES")
+local ChaCha = prepared("compat/Encryption/AEAD").ChaCha20Poly1305
+local ReferenceEd25519 = prepared("compat/Verification/Ed25519")
+local ReferenceX25519 = prepared("compat/Verification/X25519")
+local ReferenceHashes = {
+	["SHA-256"] = prepared("compat/Hashing/SHA2/SHA256").Digest,
+	["SHA-512"] = prepared("compat/Hashing/SHA2/SHA512").Digest,
+	["BLAKE3"] = prepared("compat/Hashing/Blake3").Digest,
+}
+
+local LIBRARIES = { "previous", "munire", "rbx-cryptography" }
+local ROUNDS = 6
+local SAMPLE_SECONDS = 0.04
+
 local key, nonce, aad = buffer.create(32), buffer.create(12), buffer.create(0)
+buffer.fill(key, 0, 7)
 local counter = 0
 local function advance()
 	counter += 1
 	buffer.writeu32(nonce, 0, counter)
 end
-type Run = () -> buffer
-local function sample(run: Run, size: number): number
-	local start = os.clock()
-	local count = 0
-	repeat
-		run()
-		count += 1
-	until os.clock() - start >= 0.08
-	return count * size / 1048576 / (os.clock() - start)
+
+type Run = () -> any
+type Runs = { [string]: Run }
+
+local function printable(value: any): string
+	return if type(value) == "buffer" then buffer.tostring(value) else tostring(value)
 end
-local function compare(name: string, size: number, runs: { Run })
-	local results: { { number } } = {}
+
+-- Prints calls per second as MiB/s for `size` bytes per call, or as microseconds per call.
+local function compare(name: string, size: number?, runs: Runs)
 	local initial = counter
-	local expected = buffer.tostring(runs[1]())
-	for i, run in runs do
+	local expected = printable(runs.munire())
+	local samples: { [string]: { number } } = {}
+	for library, run in runs do
 		counter = initial
-		assert(buffer.tostring(run()) == expected, name .. " output mismatch")
-		results[i] = {}
-	end
-	for _, run in runs do
-		for _ = 1, 5 do
+		assert(printable(run()) == expected, `{name}: {library} gives a different result`)
+		for _ = 1, 4 do
 			run()
 		end
+		samples[library] = {}
 	end
-	for round = 1, 6 do
-		for j = 1, #runs do
-			local i = (j + round - 2) % #runs + 1
-			results[i][round] = sample(runs[i], size)
+
+	for round = 1, ROUNDS do
+		for step = 1, #LIBRARIES do
+			local library = LIBRARIES[(step + round) % #LIBRARIES + 1]
+			local run = runs[library]
+			if not run then
+				continue
+			end
+			local start = os.clock()
+			local count = 0
+			repeat
+				run()
+				count += 1
+			until os.clock() - start >= SAMPLE_SECONDS
+			local seconds = (os.clock() - start) / count
+			table.insert(samples[library], if size then size / 1048576 / seconds else seconds * 1e6)
 		end
 	end
-	for i, times in results do
-		table.sort(times)
-		print(
-			string.format(
-				"%s,%d,%s,%.3f,%.3f,%.3f",
-				name,
-				size,
-				({ "Munire", "rbx-cryptography", "f8c8a88" })[i],
-				times[1],
-				(times[3] + times[4]) / 2,
-				times[6]
+
+	for _, library in LIBRARIES do
+		local values = samples[library]
+		if values then
+			table.sort(values)
+			print(
+				string.format(
+					"%s,%s,%s,%s,%.2f,%.2f,%.2f",
+					name,
+					if size then tostring(size) else "",
+					library,
+					if size then "MiB/s" else "us",
+					values[1],
+					(values[ROUNDS // 2] + values[ROUNDS // 2 + 1]) / 2,
+					values[ROUNDS]
+				)
 			)
-		)
+		end
 	end
 end
-print("operation,bytes,library,min_MiB_s,median_MiB_s,max_MiB_s")
+
+print("operation,bytes,library,unit,min,median,max")
 for _, size in { 64, 1024, 65536 } do
 	local data = buffer.create(size)
 	for i = 0, size - 1 do
 		buffer.writeu8(data, i, i % 251)
 	end
-	compare("SHA-256", size, {
-		function()
-			return M.sha256(data)
-		end,
-		function()
-			return sha256(data)
-		end,
-		function()
-			return old256.hash(data)
-		end,
-	})
-	compare("SHA-512", size, {
-		function()
-			return M.sha512(data)
-		end,
-		function()
-			return sha512(data)
-		end,
-		function()
-			return old512.hash(data)
-		end,
-	})
-	compare("BLAKE3", size, {
-		function()
-			return M.blake3(data)
-		end,
-		function()
-			return blake3(data)
-		end,
-		function()
-			return oldBlake.hash(data)
-		end,
-	})
-	local function seal(api: typeof(M.aesgcm)): buffer
-		advance()
-		return api.seal(key, nonce, data, aad)
+
+	for _, entry in
+		{ { "SHA-256", "sha256" }, { "SHA-512", "sha512" }, { "BLAKE2s", "blake2s" }, { "BLAKE3", "blake3" } }
+	do
+		local name, field = entry[1], entry[2]
+		local current, before = (Munire :: any)[field], (Previous :: any)[field]
+		local reference = (ReferenceHashes :: any)[name]
+		compare(name, size, {
+			munire = function()
+				return current(data)
+			end,
+			previous = function()
+				return before(data)
+			end,
+			["rbx-cryptography"] = if reference
+				then function()
+					return reference(data)
+				end
+				else nil :: any,
+		})
 	end
-	-- Check the same nonce before timing. Timed operations advance it independently.
-	local function other(): buffer
-		advance()
-		local cipher = aes.New(key)
+
+	compare("HMAC-SHA256", size, {
+		munire = function()
+			return Munire.hmacSha256(key, data)
+		end,
+		previous = function()
+			return Previous.hmacSha256(key, data)
+		end,
+	})
+
+	-- The reference returns the tag separately, so join it to do the same work.
+	local function join(cipher: any): buffer
 		local ciphertext, tag = cipher.Encrypt(data, nonce, aad)
 		local out = buffer.create(size + 16)
 		buffer.copy(out, 0, ciphertext)
 		buffer.copy(out, size, tag)
 		return out
 	end
-	compare("AES-256-GCM seal", size, {
-		function()
-			return seal(M.aesgcm)
+	compare("ChaCha20-Poly1305", size, {
+		munire = function()
+			advance()
+			return Munire.chacha20poly1305.seal(key, nonce, data, aad)
 		end,
-		other,
-		function()
-			return seal(previous)
+		previous = function()
+			advance()
+			return Previous.chacha20poly1305.seal(key, nonce, data, aad)
+		end,
+		["rbx-cryptography"] = function()
+			advance()
+			return join(ChaCha.New(key))
+		end,
+	})
+	compare("AES-256-GCM", size, {
+		munire = function()
+			advance()
+			return Munire.aesgcm.seal(key, nonce, data, aad)
+		end,
+		previous = function()
+			advance()
+			return Previous.aesgcm.seal(key, nonce, data, aad)
+		end,
+		["rbx-cryptography"] = function()
+			advance()
+			return join(Aes.New(key))
+		end,
+	})
+	-- Salted, so compare what it decrypts to.
+	local sealed = Munire.encrypt(key, data)
+	compare("decrypt", size, {
+		munire = function()
+			return Munire.decrypt(key, sealed)
+		end,
+	})
+
+	compare("Base64", size, {
+		munire = function()
+			return Munire.encoding.base64(data)
+		end,
+		previous = function()
+			return Previous.encoding.base64(data)
 		end,
 	})
 end
+
+local message = buffer.create(64)
+local publicKey, signature = Munire.ed25519.publicKey(key), Munire.ed25519.sign(key, message)
+local peer = Munire.x25519.publicKey(string.rep("x", 32))
+compare("Ed25519 public key", nil, {
+	munire = function()
+		return Munire.ed25519.publicKey(key)
+	end,
+	previous = function()
+		return Previous.ed25519.publicKey(key)
+	end,
+	["rbx-cryptography"] = function()
+		return ReferenceEd25519.PublicKey(key)
+	end,
+})
+compare("Ed25519 sign", nil, {
+	munire = function()
+		return Munire.ed25519.sign(key, message)
+	end,
+	previous = function()
+		return Previous.ed25519.sign(key, message)
+	end,
+	["rbx-cryptography"] = function()
+		return ReferenceEd25519.NewSigner(key).Sign(message)
+	end,
+})
+compare("Ed25519 verify", nil, {
+	munire = function()
+		return Munire.ed25519.verify(publicKey, message, signature)
+	end,
+	previous = function()
+		return Previous.ed25519.verify(publicKey, message, signature)
+	end,
+	["rbx-cryptography"] = function()
+		return ReferenceEd25519.NewVerifier(publicKey).Verify(message, signature)
+	end,
+})
+compare("X25519 public key", nil, {
+	munire = function()
+		return Munire.x25519.publicKey(key)
+	end,
+	previous = function()
+		return Previous.x25519.publicKey(key)
+	end,
+	["rbx-cryptography"] = function()
+		return ReferenceX25519.PublicKey(key)
+	end,
+})
+compare("X25519 shared secret", nil, {
+	munire = function()
+		return Munire.x25519.sharedSecret(key, peer)
+	end,
+	previous = function()
+		return Previous.x25519.sharedSecret(key, peer)
+	end,
+	["rbx-cryptography"] = function()
+		return ReferenceX25519.NewPeer(peer).Exchange(key)
+	end,
+})

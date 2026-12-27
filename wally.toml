@@ -1,0 +1,11 @@
+[package]
+name = "struere/munire"
+description = "Hashing, authenticated encryption, signatures and key agreement for Roblox and Luau."
+version = "0.1.0"
+license = "MIT"
+authors = ["Struere"]
+repository = "https://github.com/struere/munire"
+registry = "https://github.com/UpliftGames/wally-index"
+realm = "shared"
+include = ["src", "src/**", "default.project.json", "wally.toml", "README.md", "CHANGELOG.md", "LICENSE"]
+exclude = ["**"]

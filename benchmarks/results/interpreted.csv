@@ -1,0 +1,82 @@
+operation,bytes,library,unit,min,median,max
+SHA-256,64,previous,MiB/s,4.39,4.49,4.71
+SHA-256,64,munire,MiB/s,3.52,3.66,3.69
+SHA-256,64,rbx-cryptography,MiB/s,2.30,2.41,2.47
+SHA-512,64,previous,MiB/s,2.10,2.14,2.17
+SHA-512,64,munire,MiB/s,1.89,1.95,1.98
+SHA-512,64,rbx-cryptography,MiB/s,1.20,1.21,1.24
+BLAKE2s,64,previous,MiB/s,5.45,5.96,6.06
+BLAKE2s,64,munire,MiB/s,6.25,6.53,6.82
+BLAKE3,64,previous,MiB/s,16.73,17.49,17.59
+BLAKE3,64,munire,MiB/s,10.01,10.10,10.17
+BLAKE3,64,rbx-cryptography,MiB/s,6.95,7.19,7.35
+HMAC-SHA256,64,previous,MiB/s,1.71,1.75,1.78
+HMAC-SHA256,64,munire,MiB/s,1.32,1.40,1.42
+ChaCha20-Poly1305,64,previous,MiB/s,3.56,3.64,3.69
+ChaCha20-Poly1305,64,munire,MiB/s,3.42,3.51,3.57
+ChaCha20-Poly1305,64,rbx-cryptography,MiB/s,2.89,2.91,3.03
+AES-256-GCM,64,previous,MiB/s,1.59,1.71,1.74
+AES-256-GCM,64,munire,MiB/s,1.59,1.64,1.66
+AES-256-GCM,64,rbx-cryptography,MiB/s,1.18,1.20,1.23
+decrypt,64,munire,MiB/s,0.38,0.40,0.41
+Base64,64,previous,MiB/s,10.74,10.93,11.12
+Base64,64,munire,MiB/s,31.03,31.81,32.76
+SHA-256,1024,previous,MiB/s,9.15,9.19,9.25
+SHA-256,1024,munire,MiB/s,7.13,7.25,7.36
+SHA-256,1024,rbx-cryptography,MiB/s,4.71,4.76,4.82
+SHA-512,1024,previous,MiB/s,3.97,4.02,4.10
+SHA-512,1024,munire,MiB/s,3.60,3.66,3.73
+SHA-512,1024,rbx-cryptography,MiB/s,2.18,2.23,2.27
+BLAKE2s,1024,previous,MiB/s,6.33,6.42,6.52
+BLAKE2s,1024,munire,MiB/s,7.23,7.35,7.44
+BLAKE3,1024,previous,MiB/s,16.90,18.29,18.59
+BLAKE3,1024,munire,MiB/s,10.42,10.52,10.62
+BLAKE3,1024,rbx-cryptography,MiB/s,7.41,7.61,7.67
+HMAC-SHA256,1024,previous,MiB/s,7.23,7.51,7.71
+HMAC-SHA256,1024,munire,MiB/s,5.90,6.07,6.09
+ChaCha20-Poly1305,1024,previous,MiB/s,6.84,6.94,7.19
+ChaCha20-Poly1305,1024,munire,MiB/s,7.07,7.13,7.44
+ChaCha20-Poly1305,1024,rbx-cryptography,MiB/s,5.47,5.65,5.79
+AES-256-GCM,1024,previous,MiB/s,3.04,3.05,3.15
+AES-256-GCM,1024,munire,MiB/s,2.90,2.99,3.06
+AES-256-GCM,1024,rbx-cryptography,MiB/s,1.99,2.03,2.06
+decrypt,1024,munire,MiB/s,3.60,3.67,3.74
+Base64,1024,previous,MiB/s,11.48,11.57,11.73
+Base64,1024,munire,MiB/s,35.95,36.26,36.71
+SHA-256,65536,previous,MiB/s,9.75,9.92,10.01
+SHA-256,65536,munire,MiB/s,7.31,7.61,7.75
+SHA-256,65536,rbx-cryptography,MiB/s,4.93,5.08,5.14
+SHA-512,65536,previous,MiB/s,4.16,4.39,4.56
+SHA-512,65536,munire,MiB/s,3.91,4.04,4.15
+SHA-512,65536,rbx-cryptography,MiB/s,2.39,2.41,2.51
+BLAKE2s,65536,previous,MiB/s,6.17,6.30,6.50
+BLAKE2s,65536,munire,MiB/s,7.11,7.18,7.29
+BLAKE3,65536,previous,MiB/s,16.45,16.94,17.32
+BLAKE3,65536,munire,MiB/s,8.97,9.73,9.78
+BLAKE3,65536,rbx-cryptography,MiB/s,6.96,7.11,7.22
+HMAC-SHA256,65536,previous,MiB/s,9.57,9.72,9.84
+HMAC-SHA256,65536,munire,MiB/s,7.51,7.59,7.68
+ChaCha20-Poly1305,65536,previous,MiB/s,7.39,7.45,7.67
+ChaCha20-Poly1305,65536,munire,MiB/s,7.37,7.75,7.84
+ChaCha20-Poly1305,65536,rbx-cryptography,MiB/s,5.96,6.14,6.26
+AES-256-GCM,65536,previous,MiB/s,3.39,3.45,3.49
+AES-256-GCM,65536,munire,MiB/s,3.77,3.82,3.91
+AES-256-GCM,65536,rbx-cryptography,MiB/s,2.89,2.95,2.99
+decrypt,65536,munire,MiB/s,7.56,7.61,7.79
+Base64,65536,previous,MiB/s,11.33,11.51,11.74
+Base64,65536,munire,MiB/s,36.52,36.89,37.26
+Ed25519 public key,,previous,us,1896.86,1928.11,1958.39
+Ed25519 public key,,munire,us,920.15,933.11,960.65
+Ed25519 public key,,rbx-cryptography,us,328.45,332.24,355.55
+Ed25519 sign,,previous,us,3921.74,3976.72,4005.24
+Ed25519 sign,,munire,us,1983.07,2006.28,2090.47
+Ed25519 sign,,rbx-cryptography,us,765.57,779.61,790.53
+Ed25519 verify,,previous,us,6060.97,6189.07,6307.31
+Ed25519 verify,,munire,us,3322.96,3373.70,3494.71
+Ed25519 verify,,rbx-cryptography,us,1515.90,1540.20,1741.68
+X25519 public key,,previous,us,2376.79,2391.53,2463.01
+X25519 public key,,munire,us,870.07,873.86,898.88
+X25519 public key,,rbx-cryptography,us,267.17,271.62,273.41
+X25519 shared secret,,previous,us,2363.09,2398.95,2442.74
+X25519 shared secret,,munire,us,1965.70,1975.79,1998.30
+X25519 shared secret,,rbx-cryptography,us,1668.34,1687.69,1764.34

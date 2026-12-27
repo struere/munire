@@ -1,3 +1,17 @@
+# Build output
 /build/
 *.rbxm
 *.rbxmx
+*.rbxl
+*.rbxl.lock
+
+# Package managers
+/Packages/
+/roblox_packages/
+/luau_packages/
+/wally.lock
+/pesde.lock
+/package.tar.gz
+
+# Python
+__pycache__/

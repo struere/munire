@@ -1,39 +1,113 @@
 # Munire performance
 
-The paired comparisons measure standalone Luau 0.748.0 at `-O2` on a Core
-i7-12700F under Windows, with [native code generation](comparison.csv) and
-[interpreted](comparison-interpreted.csv). Each result is throughput in MiB/s.
-Higher is faster. This does not measure Roblox EncodingService.
+Measured in standalone Luau 0.748.0 at `-O2` on a Core i7-12700F under Windows, pinned to its
+fast cores, with [native code](results/native.csv) and
+[interpreted](results/interpreted.csv). Nothing here measures Roblox or its EncodingService.
 
-Medians at 65,536 bytes, against Munire's previous version
-[f8c8a88](https://github.com/struere/munire/commit/f8c8a886aee20116f11dfdb04f0cabb6deeabb1f) and
-[rbx-cryptography v6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937):
+*Previous* is [83d25eb](https://github.com/struere/munire/tree/83d25eb3d1f404fb0e4c21a9cc9cc85c7dee62f4),
+the last commit before 0.1.0. *Reference* is
+[rbx-cryptography v6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937).
 
-| Mode | Operation | Previous | Munire | rbx-cryptography |
-| --- | --- | ---: | ---: | ---: |
-| Native | SHA-256 | 58.8 | 135.7 | 364.1 |
-| Native | SHA-512 | 44.0 | 76.2 | 142.5 |
-| Native | BLAKE3 | 95.6 | 187.6 | 938.5 |
-| Native | AES-256-GCM seal | 24.0 | 33.1 | 150.9 |
-| Interpreted | SHA-256 | 7.5 | 9.6 | 5.0 |
-| Interpreted | SHA-512 | 3.9 | 4.5 | 2.5 |
-| Interpreted | BLAKE3 | 9.4 | 16.8 | 7.1 |
-| Interpreted | AES-256-GCM seal | 3.5 | 3.4 | 2.9 |
+## Native code
 
-At all three sizes, rbx-cryptography is faster in every operation with native
-code generation, and Munire is faster in every operation when interpreted.
-These results apply to the tested APIs, inputs, runtime and machine. They do
-not evaluate security.
+| Throughput in MiB/s, higher is better | Bytes | Previous | Munire | Reference |
+| --- | ---: | ---: | ---: | ---: |
+| SHA-256 | 64 | 55.1 | **102** | 135 |
+|  | 1,024 | 127 | **297** | 344 |
+|  | 65,536 | 139 | **343** | 378 |
+| SHA-512 | 64 | 29.0 | **30.2** | 61.9 |
+|  | 1,024 | 66.4 | **73.8** | 126 |
+|  | 65,536 | 78.1 | **86.5** | 143 |
+| BLAKE2s | 64 | 33.2 | **119** | – |
+|  | 1,024 | 41.3 | **439** | – |
+|  | 65,536 | 41.3 | **540** | – |
+| BLAKE3 | 64 | 167 | **377** | 383 |
+|  | 1,024 | 213 | **757** | 857 |
+|  | 65,536 | 193 | **603** | 954 |
+| HMAC-SHA256 | 64 | 19.0 | **25.4** | – |
+|  | 1,024 | 99.1 | **190** | – |
+|  | 65,536 | 137 | **336** | – |
+| ChaCha20-Poly1305 | 64 | 53.1 | **58.3** | 72.0 |
+|  | 1,024 | 128 | **263** | 277 |
+|  | 65,536 | 142 | **341** | 374 |
+| AES-256-GCM | 64 | 9.3 | **18.6** | 26.8 |
+|  | 1,024 | 28.1 | **39.6** | 87.4 |
+|  | 65,536 | 34.4 | **82.5** | 156 |
+| `decrypt` | 64 | – | **6.8** | – |
+|  | 1,024 | – | **82.0** | – |
+|  | 65,536 | – | **290** | – |
+| Base64 | 64 | 25.5 | **239** | – |
+|  | 1,024 | 26.8 | **508** | – |
+|  | 65,536 | 27.2 | **602** | – |
 
-The hash results reflect a design choice. Wrapping every 32-bit addition in
-`bit32.bor` lets native code use integer arithmetic, but costs the interpreter
-an extra call each time. Munire's hashes sum several words before truncating.
+| Microseconds per call, lower is better | Previous | Munire | Reference |
+| --- | ---: | ---: | ---: |
+| Ed25519 public key | 323 | **76.0** | 13.3 |
+| Ed25519 sign | 677 | **173** | 29.7 |
+| Ed25519 verify | 958 | **262** | 81.4 |
+| X25519 public key | 356 | **71.7** | 12.1 |
+| X25519 shared secret | 354 | **127** | 77.4 |
+
+## Interpreted
+
+| Throughput in MiB/s, higher is better | Bytes | Previous | Munire | Reference |
+| --- | ---: | ---: | ---: | ---: |
+| SHA-256 | 64 | 4.5 | **3.7** | 2.4 |
+|  | 1,024 | 9.2 | **7.2** | 4.8 |
+|  | 65,536 | 9.9 | **7.6** | 5.1 |
+| SHA-512 | 64 | 2.1 | **1.9** | 1.2 |
+|  | 1,024 | 4.0 | **3.7** | 2.2 |
+|  | 65,536 | 4.4 | **4.0** | 2.4 |
+| BLAKE2s | 64 | 6.0 | **6.5** | – |
+|  | 1,024 | 6.4 | **7.3** | – |
+|  | 65,536 | 6.3 | **7.2** | – |
+| BLAKE3 | 64 | 17.5 | **10.1** | 7.2 |
+|  | 1,024 | 18.3 | **10.5** | 7.6 |
+|  | 65,536 | 16.9 | **9.7** | 7.1 |
+| HMAC-SHA256 | 64 | 1.8 | **1.4** | – |
+|  | 1,024 | 7.5 | **6.1** | – |
+|  | 65,536 | 9.7 | **7.6** | – |
+| ChaCha20-Poly1305 | 64 | 3.6 | **3.5** | 2.9 |
+|  | 1,024 | 6.9 | **7.1** | 5.7 |
+|  | 65,536 | 7.5 | **7.8** | 6.1 |
+| AES-256-GCM | 64 | 1.7 | **1.6** | 1.2 |
+|  | 1,024 | 3.0 | **3.0** | 2.0 |
+|  | 65,536 | 3.5 | **3.8** | 3.0 |
+| `decrypt` | 64 | – | **0.4** | – |
+|  | 1,024 | – | **3.7** | – |
+|  | 65,536 | – | **7.6** | – |
+| Base64 | 64 | 10.9 | **31.8** | – |
+|  | 1,024 | 11.6 | **36.3** | – |
+|  | 65,536 | 11.5 | **36.9** | – |
+
+| Microseconds per call, lower is better | Previous | Munire | Reference |
+| --- | ---: | ---: | ---: |
+| Ed25519 public key | 1928 | **933** | 332 |
+| Ed25519 sign | 3977 | **2006** | 780 |
+| Ed25519 verify | 6189 | **3374** | 1540 |
+| X25519 public key | 2392 | **874** | 272 |
+| X25519 shared secret | 2399 | **1976** | 1688 |
+
+## Reading the results
+
+- **As native code**, Munire beats its previous version in every row, and the reference beats
+  Munire in every row they share. The gap is 2% to 58% for SHA-256, BLAKE3 and
+  ChaCha20-Poly1305, 1.5 to 2.2 times for SHA-512 and AES-GCM, and 1.6 to 6 times for curves.
+- **Interpreted**, Munire beats the reference by 21% to 68% in hashes and ciphers. The
+  reference is up to 3.2 times faster on curves.
+- SHA-256, SHA-512 and BLAKE3 run 23%, 8% and 43% slower in the interpreter than the
+  previous version at 64 KiB. That is a deliberate trade for native speed; see
+  [the design notes](../docs/DESIGN.md#native-code-and-the-interpreter).
+- Ed25519 verification is not like for like. Munire also checks that the public key has
+  prime order, which takes about a third of its time.
+- The reference offers cipher and signer objects that keep a prepared key. These runs create
+  one for each call, to do the same work as Munire.
+- Speed says nothing about security.
 
 ## Reproduce
 
-Use a full Git checkout with the baseline commit, Python 3.10+, Git and Rokit.
-From the Munire root, run the [verification commands](../README.md#verification)
-first, then run each benchmark separately on an idle machine.
+Use a full Git checkout with Python 3.12+, Git and Rokit. From the Munire root, on an idle
+machine, one at a time:
 
 ```powershell
 python benchmarks/prepare.py
@@ -41,24 +115,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/compare.luau
 ```
 
-The preparation script checks out the pinned reference under ignored `build/`
-and extracts Munire's earlier modules from Git. Luau 0.748 rejects
-`@noinline`. The script removes this attribute from three error-formatting
-helpers in a separate compatibility copy. No measured algorithm is replaced.
-The reference library is only needed for this benchmark.
+`prepare.py` puts the previous version and the reference in the ignored `build/`. Luau 0.748
+rejects `@noinline`, so it removes that attribute from three error-formatting helpers of the
+reference. No measured algorithm is changed.
 
-Each operation uses the same deterministic input bytes and checks the full
-result against Munire before timing. The runner warms each implementation
-five times and rotates the starting implementation across six rounds of at
-least 80 ms per implementation. The median averages the middle two rates.
-AES-256-GCM includes key setup on each call, a 12-byte counter nonce and empty
-associated data. The reference returns separate ciphertext and tag buffers,
-so its adapter includes the copy needed to produce Munire's combined output.
-Only synthetic benchmark keys are used. No reusable-key API was timed.
-
-## Standalone suite
-
-[Interpreted](interpreted.csv) and [native](results.csv) runs cover more
-operations, using a separate seven-sample protocol described in the
-[main README](../README.md#benchmarks). Compare implementations within the
-paired run, since timing varies with CPU frequency and background activity.
+Every library must give the same bytes before it is timed. Each is then warmed up and sampled
+in six rounds of at least 40 ms that rotate which one goes first. The median averages the
+middle two rounds. Ciphers include key setup, use a new nonce for each call and have no
+associated data. The reference returns the tag separately, so its time includes joining it.

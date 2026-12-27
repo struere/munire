@@ -1,0 +1,16 @@
+name = "struere/munire"
+version = "0.1.0"
+description = "Hashing, authenticated encryption, signatures and key agreement for Roblox and Luau."
+license = "MIT"
+authors = ["Struere"]
+repository = "https://github.com/struere/munire"
+
+includes = ["pesde.toml", "README.md", "CHANGELOG.md", "LICENSE", "src/**/*.luau"]
+
+[target]
+environment = "roblox"
+lib = "src/init.luau"
+build_files = ["src"]
+
+[indices]
+default = "https://github.com/pesde-pkg/index"

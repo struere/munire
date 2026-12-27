@@ -1,16 +1,23 @@
-"""Prepare ignored comparison inputs from pinned Git objects."""
+"""Prepare the ignored comparison inputs under build/ from pinned Git objects."""
+import io
+import shutil
+import tarfile
 from pathlib import Path
 from subprocess import check_call, check_output
+
+# The last commit before 0.1.0 rebuilt every algorithm.
+BASELINE = "83d25eb3d1f404fb0e4c21a9cc9cc85c7dee62f4"
+REFERENCE = "ed9e39370bbe58413f7ed8cf1d0957f66cd6f937"
 
 root = Path(__file__).resolve().parents[1]
 build = root / "build"
 build.mkdir(exist_ok=True)
+
 repo = build / "reference"
-revision = "ed9e39370bbe58413f7ed8cf1d0957f66cd6f937"
 if not repo.exists():
     check_call(["git", "clone", "--depth=1", "--branch=v6.1.0",
                 "https://github.com/daily3014/rbx-cryptography.git", str(repo)])
-if check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip() != revision:
+if check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip() != REFERENCE:
     raise SystemExit("Unexpected reference revision")
 if check_output(["git", "status", "--porcelain"], cwd=repo):
     raise SystemExit("Reference checkout must be clean")
@@ -22,8 +29,9 @@ for source in (repo / "src").rglob("*.luau"):
     text = source.read_text(encoding="utf8")
     dest.write_text(text.replace("@noinline\nlocal function Format", "local function Format"), encoding="utf8")
 
-baseline = "f8c8a886aee20116f11dfdb04f0cabb6deeabb1f"
-for module in ("Sha256", "Sha512", "Blake3", "AesGcm"):
-    (build / f"Old{module}.luau").write_bytes(
-        check_output(["git", "show", f"{baseline}:src/{module}.luau"], cwd=root)
-    )
+previous = build / "previous"
+shutil.rmtree(previous, ignore_errors=True)
+archive = check_output(["git", "archive", "--format=tar", f"{BASELINE}:src"], cwd=root)
+with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+    files.extractall(previous, filter="data")
+print("prepared build/previous and build/compat")

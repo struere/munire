@@ -1,0 +1,82 @@
+operation,bytes,library,unit,min,median,max
+SHA-256,64,previous,MiB/s,54.61,55.14,56.29
+SHA-256,64,munire,MiB/s,98.45,102.21,103.53
+SHA-256,64,rbx-cryptography,MiB/s,132.63,135.35,142.87
+SHA-512,64,previous,MiB/s,28.68,28.99,29.94
+SHA-512,64,munire,MiB/s,28.18,30.23,30.42
+SHA-512,64,rbx-cryptography,MiB/s,60.16,61.92,63.45
+BLAKE2s,64,previous,MiB/s,32.48,33.23,33.54
+BLAKE2s,64,munire,MiB/s,116.24,119.48,122.07
+BLAKE3,64,previous,MiB/s,160.75,166.59,167.83
+BLAKE3,64,munire,MiB/s,368.16,376.51,380.17
+BLAKE3,64,rbx-cryptography,MiB/s,377.49,382.71,387.59
+HMAC-SHA256,64,previous,MiB/s,18.42,19.04,19.53
+HMAC-SHA256,64,munire,MiB/s,24.22,25.37,25.50
+ChaCha20-Poly1305,64,previous,MiB/s,52.17,53.11,54.25
+ChaCha20-Poly1305,64,munire,MiB/s,57.07,58.34,59.27
+ChaCha20-Poly1305,64,rbx-cryptography,MiB/s,68.43,72.00,73.42
+AES-256-GCM,64,previous,MiB/s,9.17,9.29,9.48
+AES-256-GCM,64,munire,MiB/s,18.08,18.57,18.99
+AES-256-GCM,64,rbx-cryptography,MiB/s,25.81,26.84,27.32
+decrypt,64,munire,MiB/s,6.61,6.79,6.91
+Base64,64,previous,MiB/s,25.35,25.53,25.68
+Base64,64,munire,MiB/s,235.85,239.24,242.89
+SHA-256,1024,previous,MiB/s,124.15,127.12,128.66
+SHA-256,1024,munire,MiB/s,287.44,297.38,299.19
+SHA-256,1024,rbx-cryptography,MiB/s,322.11,343.59,347.39
+SHA-512,1024,previous,MiB/s,65.36,66.43,67.32
+SHA-512,1024,munire,MiB/s,72.11,73.76,74.57
+SHA-512,1024,rbx-cryptography,MiB/s,124.80,125.95,127.87
+BLAKE2s,1024,previous,MiB/s,40.47,41.32,41.69
+BLAKE2s,1024,munire,MiB/s,429.13,439.06,441.78
+BLAKE3,1024,previous,MiB/s,206.43,212.74,217.31
+BLAKE3,1024,munire,MiB/s,730.91,757.20,773.38
+BLAKE3,1024,rbx-cryptography,MiB/s,827.70,856.60,872.37
+HMAC-SHA256,1024,previous,MiB/s,96.80,99.13,100.53
+HMAC-SHA256,1024,munire,MiB/s,187.78,189.90,193.35
+ChaCha20-Poly1305,1024,previous,MiB/s,125.63,127.80,129.45
+ChaCha20-Poly1305,1024,munire,MiB/s,253.01,263.24,264.85
+ChaCha20-Poly1305,1024,rbx-cryptography,MiB/s,269.52,277.09,284.42
+AES-256-GCM,1024,previous,MiB/s,27.73,28.11,28.59
+AES-256-GCM,1024,munire,MiB/s,38.86,39.64,40.12
+AES-256-GCM,1024,rbx-cryptography,MiB/s,84.45,87.36,91.96
+decrypt,1024,munire,MiB/s,81.06,82.04,83.27
+Base64,1024,previous,MiB/s,26.12,26.78,27.36
+Base64,1024,munire,MiB/s,492.37,508.27,519.79
+SHA-256,65536,previous,MiB/s,136.42,138.55,140.05
+SHA-256,65536,munire,MiB/s,338.31,342.57,349.34
+SHA-256,65536,rbx-cryptography,MiB/s,374.19,377.79,380.76
+SHA-512,65536,previous,MiB/s,76.94,78.07,78.49
+SHA-512,65536,munire,MiB/s,85.75,86.52,87.29
+SHA-512,65536,rbx-cryptography,MiB/s,141.35,142.65,147.06
+BLAKE2s,65536,previous,MiB/s,40.20,41.31,42.11
+BLAKE2s,65536,munire,MiB/s,531.46,540.43,547.39
+BLAKE3,65536,previous,MiB/s,187.94,192.88,193.62
+BLAKE3,65536,munire,MiB/s,597.57,602.82,613.88
+BLAKE3,65536,rbx-cryptography,MiB/s,944.56,954.16,971.61
+HMAC-SHA256,65536,previous,MiB/s,135.16,136.53,140.03
+HMAC-SHA256,65536,munire,MiB/s,331.94,335.76,339.22
+ChaCha20-Poly1305,65536,previous,MiB/s,140.55,142.32,144.00
+ChaCha20-Poly1305,65536,munire,MiB/s,335.27,340.70,345.94
+ChaCha20-Poly1305,65536,rbx-cryptography,MiB/s,364.29,374.50,382.25
+AES-256-GCM,65536,previous,MiB/s,33.00,34.40,35.10
+AES-256-GCM,65536,munire,MiB/s,79.98,82.48,83.90
+AES-256-GCM,65536,rbx-cryptography,MiB/s,153.60,155.99,158.78
+decrypt,65536,munire,MiB/s,281.49,289.96,305.12
+Base64,65536,previous,MiB/s,25.90,27.24,27.55
+Base64,65536,munire,MiB/s,583.64,602.25,657.51
+Ed25519 public key,,previous,us,316.50,322.95,342.20
+Ed25519 public key,,munire,us,73.33,76.02,80.09
+Ed25519 public key,,rbx-cryptography,us,12.86,13.30,14.06
+Ed25519 sign,,previous,us,653.73,677.43,706.91
+Ed25519 sign,,munire,us,168.66,173.15,184.22
+Ed25519 sign,,rbx-cryptography,us,29.22,29.72,31.06
+Ed25519 verify,,previous,us,934.91,958.22,979.56
+Ed25519 verify,,munire,us,260.29,262.13,268.70
+Ed25519 verify,,rbx-cryptography,us,78.97,81.40,82.02
+X25519 public key,,previous,us,347.53,355.98,367.09
+X25519 public key,,munire,us,68.23,71.68,74.02
+X25519 public key,,rbx-cryptography,us,11.82,12.06,12.59
+X25519 shared secret,,previous,us,345.71,353.75,364.78
+X25519 shared secret,,munire,us,121.61,126.55,135.82
+X25519 shared secret,,rbx-cryptography,us,75.79,77.36,80.61
