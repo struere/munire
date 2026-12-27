@@ -21,25 +21,24 @@ local function check(size: number)
 		buffer.copy(chunk, 0, data, offset, count)
 		stream:update(chunk)
 		offset += count
+		local prefix = buffer.create(offset)
+		buffer.copy(prefix, 0, data, 0, offset)
+		assert(E.hex(stream:digest()) == E.hex(M.sha256(prefix)))
 	end
 	assert(E.hex(stream:digest()) == digest)
+	assert(buffer.tostring(E.unhex(E.hex(data))) == buffer.tostring(data))
 	local encoded, url = E.base64(data), E.base64url(data)
 	assert(buffer.tostring(E.unbase64(encoded)) == buffer.tostring(data))
 	assert(buffer.tostring(E.unbase64url(url)) == buffer.tostring(data))
-	print(
-		table.concat(
-			{
-				tostring(size),
-				digest,
-				E.hex(M.hmacSha256(key, data)),
-				tostring(M.checksum.crc32(data)),
-				tostring(M.checksum.adler32(data)),
-				encoded,
-				url,
-			},
-			"|"
-		)
-	)
+	print(table.concat({
+		tostring(size),
+		digest,
+		E.hex(M.hmacSha256(key, data)),
+		tostring(M.checksum.crc32(data)),
+		tostring(M.checksum.adler32(data)),
+		encoded,
+		url,
+	}, "|"))
 end
 for size = 0, 300 do
 	check(size)
