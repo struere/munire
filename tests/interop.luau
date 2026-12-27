@@ -40,6 +40,7 @@ local function check(size: number)
 		tostring(size),
 		digest,
 		E.hex(M.hmacSha256(key, data)),
+		E.hex(M.hmacSha512(key, data)),
 		E.hex(M.sha512(data)),
 		E.hex(M.blake2s(data)),
 		E.hex(M.hkdfSha256(data, key, "context", size % 98)),

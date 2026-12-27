@@ -1,5 +1,7 @@
 --!strict
 local M = require("../src")
+require("./blake3")()
+require("./aead")()
 local hex = M.encoding.hex
 local bytes = buffer.fromstring
 require("./encoding")(M.encoding)
@@ -77,6 +79,15 @@ mac(
 	"60e431591ee0b67f0d8a26aacbf5b77f8e0bc6213728c5140546040f0ee37f54"
 )
 
+local tag512 = M.hmacSha512(string.rep("\x0b", 20), "Hi There")
+assert(
+	hex(tag512)
+		== "87aa7cdea5ef619d4ff0b4241a1d6cb02379f4e2ce4ec2787ad0b30545e17cdedaa833b7d6b8a702038b274eaea3f4e4be9d914eeb61f1702e696c203a126854"
+)
+assert(M.verifyHmacSha512(string.rep("\x0b", 20), "Hi There", tag512))
+assert(not M.verifyHmacSha512("key", "message", buffer.create(32)))
+buffer.writeu8(tag512, 63, 0)
+assert(not M.verifyHmacSha512(string.rep("\x0b", 20), "Hi There", tag512))
 assert(M.checksum.crc32(bytes("123456789")) == 0xcbf43926)
 assert(M.checksum.adler32(bytes("Wikipedia")) == 0x11e60398)
 print("Munire known answers, streaming, tag verification and codec tests passed")

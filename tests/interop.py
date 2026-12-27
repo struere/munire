@@ -33,6 +33,7 @@ for size, line in zip(sizes, output.splitlines(), strict=True):
         str(size),
         hashlib.sha256(data).hexdigest(),
         hmac.digest(key, data, "sha256").hex(),
+        hmac.digest(key, data, "sha512").hex(),
         hashlib.sha512(data).hexdigest(),
         hashlib.blake2s(data).hexdigest(),
         derive(data, key, size % 98).hex(),

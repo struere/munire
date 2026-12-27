@@ -53,6 +53,7 @@ jobs:
           luau-lsp analyze --platform=standard src tests
           lune run tests/run.luau
           python3 tests/interop.py
+          node tests/aead.mjs
 
       - name: Build and inspect model
         run: |
