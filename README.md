@@ -112,6 +112,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau --codegen -O2 benchmarks/throughput.luau
 ```
 
+## Maintaining the SHA implementations
+
+The unrolled SHA-256 module and the compression section of SHA-512 are generated.
+The generated Luau is committed, so consumers need no build step. For changes
+to those sections edit the Python generators, then run these commands from the
+repository root with the pinned StyLua installed. CI checks that regeneration
+leaves both modules unchanged.
+
+```sh
+python tools/gen_sha256.py
+python tools/gen_sha512.py
+stylua src/Sha512.luau
+```
+
 ## Verification
 
 Install [Rokit](https://github.com/rojo-rbx/rokit), Python 3.10+ and Node.js 22+.

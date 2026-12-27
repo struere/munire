@@ -119,34 +119,35 @@ end
 local function encrypt(rk: { number }, s0: number, s1: number, s2: number, s3: number): (number, number, number, number)
 	s0, s1, s2, s3 = bxor(s0, rk[1]), bxor(s1, rk[2]), bxor(s2, rk[3]), bxor(s3, rk[4])
 
+	-- Shift by two fewer bits to index four-byte entries directly.
 	local last = #rk - 3
 	for at = 5, last - 4, 4 do
 		local t0 = bxor(
-			readu32(T0, (rshift(s0, 24)) * 4),
-			readu32(T1, (band(rshift(s1, 16), 0xff)) * 4),
-			readu32(T2, (band(rshift(s2, 8), 0xff)) * 4),
-			readu32(T3, (band(s3, 0xff)) * 4),
+			readu32(T0, band(rshift(s0, 22), 0x3fc)),
+			readu32(T1, band(rshift(s1, 14), 0x3fc)),
+			readu32(T2, band(rshift(s2, 6), 0x3fc)),
+			readu32(T3, band(lshift(s3, 2), 0x3fc)),
 			rk[at]
 		)
 		local t1 = bxor(
-			readu32(T0, (rshift(s1, 24)) * 4),
-			readu32(T1, (band(rshift(s2, 16), 0xff)) * 4),
-			readu32(T2, (band(rshift(s3, 8), 0xff)) * 4),
-			readu32(T3, (band(s0, 0xff)) * 4),
+			readu32(T0, band(rshift(s1, 22), 0x3fc)),
+			readu32(T1, band(rshift(s2, 14), 0x3fc)),
+			readu32(T2, band(rshift(s3, 6), 0x3fc)),
+			readu32(T3, band(lshift(s0, 2), 0x3fc)),
 			rk[at + 1]
 		)
 		local t2 = bxor(
-			readu32(T0, (rshift(s2, 24)) * 4),
-			readu32(T1, (band(rshift(s3, 16), 0xff)) * 4),
-			readu32(T2, (band(rshift(s0, 8), 0xff)) * 4),
-			readu32(T3, (band(s1, 0xff)) * 4),
+			readu32(T0, band(rshift(s2, 22), 0x3fc)),
+			readu32(T1, band(rshift(s3, 14), 0x3fc)),
+			readu32(T2, band(rshift(s0, 6), 0x3fc)),
+			readu32(T3, band(lshift(s1, 2), 0x3fc)),
 			rk[at + 2]
 		)
 		local t3 = bxor(
-			readu32(T0, (rshift(s3, 24)) * 4),
-			readu32(T1, (band(rshift(s0, 16), 0xff)) * 4),
-			readu32(T2, (band(rshift(s1, 8), 0xff)) * 4),
-			readu32(T3, (band(s2, 0xff)) * 4),
+			readu32(T0, band(rshift(s3, 22), 0x3fc)),
+			readu32(T1, band(rshift(s0, 14), 0x3fc)),
+			readu32(T2, band(rshift(s1, 6), 0x3fc)),
+			readu32(T3, band(lshift(s2, 2), 0x3fc)),
 			rk[at + 3]
 		)
 		s0, s1, s2, s3 = t0, t1, t2, t3

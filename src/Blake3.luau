@@ -26,23 +26,6 @@ for i, word in IV do
 	writeu32(IV_BUFFER, (i - 1) * 4, word)
 end
 
--- Message word order for each of the seven rounds, as 1-based indices. Each
--- round applies the same permutation to the previous round's order.
-local SCHEDULE: { number } = table.create(112, 0)
-do
-	-- stylua: ignore
-	local permutation = { 3, 7, 4, 11, 8, 1, 5, 14, 2, 12, 13, 6, 10, 15, 16, 9 }
-	for i = 1, 16 do
-		SCHEDULE[i] = i
-	end
-	for i = 17, 112 do
-		local row = (i - 1) // 16 * 16
-		SCHEDULE[i] = SCHEDULE[row - 16 + permutation[i - row]]
-	end
-end
-
--- Scratch space. Shared safely because hashing never yields.
-local M: { number } = table.create(16, 0)
 local PARENT_BLOCK = buffer.create(BLOCK_SIZE)
 
 -- Compresses the block of `data` at `offset` with the chaining value `cv`, and
@@ -56,9 +39,22 @@ local function compress(
 	flags: number,
 	out: buffer
 )
-	for i = 1, 16 do
-		M[i] = readu32(data, offset + (i - 1) * 4)
-	end
+	local m0 = readu32(data, offset + 0)
+	local m1 = readu32(data, offset + 4)
+	local m2 = readu32(data, offset + 8)
+	local m3 = readu32(data, offset + 12)
+	local m4 = readu32(data, offset + 16)
+	local m5 = readu32(data, offset + 20)
+	local m6 = readu32(data, offset + 24)
+	local m7 = readu32(data, offset + 28)
+	local m8 = readu32(data, offset + 32)
+	local m9 = readu32(data, offset + 36)
+	local m10 = readu32(data, offset + 40)
+	local m11 = readu32(data, offset + 44)
+	local m12 = readu32(data, offset + 48)
+	local m13 = readu32(data, offset + 52)
+	local m14 = readu32(data, offset + 56)
+	local m15 = readu32(data, offset + 60)
 
 	local v0, v1, v2, v3 = readu32(cv, 0), readu32(cv, 4), readu32(cv, 8), readu32(cv, 12)
 	local v4, v5, v6, v7 = readu32(cv, 16), readu32(cv, 20), readu32(cv, 24), readu32(cv, 28)
@@ -69,73 +65,78 @@ local function compress(
 	local v15 = flags
 
 	-- Keep all eight mixes in the round local to avoid 56 calls per block.
-	for round = 0, 96, 16 do
+	-- Each accumulator sums at most 57 unsigned words per compression.
+	-- The sums are exact in a double. XOR consumes only their low 32 bits.
+	for _ = 1, 7 do
 		-- Columns.
-		v0 = bor(v0 + v4 + M[SCHEDULE[round + 1]], 0)
+		v0 = v0 + v4 + m0
 		v12 = rrotate(bxor(v12, v0), 16)
-		v8 = bor(v8 + v12, 0)
+		v8 = v8 + v12
 		v4 = rrotate(bxor(v4, v8), 12)
-		v0 = bor(v0 + v4 + M[SCHEDULE[round + 2]], 0)
+		v0 = v0 + v4 + m1
 		v12 = rrotate(bxor(v12, v0), 8)
-		v8 = bor(v8 + v12, 0)
+		v8 = v8 + v12
 		v4 = rrotate(bxor(v4, v8), 7)
-		v1 = bor(v1 + v5 + M[SCHEDULE[round + 3]], 0)
+		v1 = v1 + v5 + m2
 		v13 = rrotate(bxor(v13, v1), 16)
-		v9 = bor(v9 + v13, 0)
+		v9 = v9 + v13
 		v5 = rrotate(bxor(v5, v9), 12)
-		v1 = bor(v1 + v5 + M[SCHEDULE[round + 4]], 0)
+		v1 = v1 + v5 + m3
 		v13 = rrotate(bxor(v13, v1), 8)
-		v9 = bor(v9 + v13, 0)
+		v9 = v9 + v13
 		v5 = rrotate(bxor(v5, v9), 7)
-		v2 = bor(v2 + v6 + M[SCHEDULE[round + 5]], 0)
+		v2 = v2 + v6 + m4
 		v14 = rrotate(bxor(v14, v2), 16)
-		v10 = bor(v10 + v14, 0)
+		v10 = v10 + v14
 		v6 = rrotate(bxor(v6, v10), 12)
-		v2 = bor(v2 + v6 + M[SCHEDULE[round + 6]], 0)
+		v2 = v2 + v6 + m5
 		v14 = rrotate(bxor(v14, v2), 8)
-		v10 = bor(v10 + v14, 0)
+		v10 = v10 + v14
 		v6 = rrotate(bxor(v6, v10), 7)
-		v3 = bor(v3 + v7 + M[SCHEDULE[round + 7]], 0)
+		v3 = v3 + v7 + m6
 		v15 = rrotate(bxor(v15, v3), 16)
-		v11 = bor(v11 + v15, 0)
+		v11 = v11 + v15
 		v7 = rrotate(bxor(v7, v11), 12)
-		v3 = bor(v3 + v7 + M[SCHEDULE[round + 8]], 0)
+		v3 = v3 + v7 + m7
 		v15 = rrotate(bxor(v15, v3), 8)
-		v11 = bor(v11 + v15, 0)
+		v11 = v11 + v15
 		v7 = rrotate(bxor(v7, v11), 7)
 		-- Diagonals.
-		v0 = bor(v0 + v5 + M[SCHEDULE[round + 9]], 0)
+		v0 = v0 + v5 + m8
 		v15 = rrotate(bxor(v15, v0), 16)
-		v10 = bor(v10 + v15, 0)
+		v10 = v10 + v15
 		v5 = rrotate(bxor(v5, v10), 12)
-		v0 = bor(v0 + v5 + M[SCHEDULE[round + 10]], 0)
+		v0 = v0 + v5 + m9
 		v15 = rrotate(bxor(v15, v0), 8)
-		v10 = bor(v10 + v15, 0)
+		v10 = v10 + v15
 		v5 = rrotate(bxor(v5, v10), 7)
-		v1 = bor(v1 + v6 + M[SCHEDULE[round + 11]], 0)
+		v1 = v1 + v6 + m10
 		v12 = rrotate(bxor(v12, v1), 16)
-		v11 = bor(v11 + v12, 0)
+		v11 = v11 + v12
 		v6 = rrotate(bxor(v6, v11), 12)
-		v1 = bor(v1 + v6 + M[SCHEDULE[round + 12]], 0)
+		v1 = v1 + v6 + m11
 		v12 = rrotate(bxor(v12, v1), 8)
-		v11 = bor(v11 + v12, 0)
+		v11 = v11 + v12
 		v6 = rrotate(bxor(v6, v11), 7)
-		v2 = bor(v2 + v7 + M[SCHEDULE[round + 13]], 0)
+		v2 = v2 + v7 + m12
 		v13 = rrotate(bxor(v13, v2), 16)
-		v8 = bor(v8 + v13, 0)
+		v8 = v8 + v13
 		v7 = rrotate(bxor(v7, v8), 12)
-		v2 = bor(v2 + v7 + M[SCHEDULE[round + 14]], 0)
+		v2 = v2 + v7 + m13
 		v13 = rrotate(bxor(v13, v2), 8)
-		v8 = bor(v8 + v13, 0)
+		v8 = v8 + v13
 		v7 = rrotate(bxor(v7, v8), 7)
-		v3 = bor(v3 + v4 + M[SCHEDULE[round + 15]], 0)
+		v3 = v3 + v4 + m14
 		v14 = rrotate(bxor(v14, v3), 16)
-		v9 = bor(v9 + v14, 0)
+		v9 = v9 + v14
 		v4 = rrotate(bxor(v4, v9), 12)
-		v3 = bor(v3 + v4 + M[SCHEDULE[round + 16]], 0)
+		v3 = v3 + v4 + m15
 		v14 = rrotate(bxor(v14, v3), 8)
-		v9 = bor(v9 + v14, 0)
+		v9 = v9 + v14
 		v4 = rrotate(bxor(v4, v9), 7)
+		-- Apply the BLAKE3 message permutation between rounds.
+		m0, m1, m2, m3, m4, m5, m6, m7, m8, m9, m10, m11, m12, m13, m14, m15 =
+			m2, m6, m3, m10, m7, m0, m4, m13, m1, m11, m12, m5, m9, m14, m15, m8
 	end
 
 	writeu32(out, 0, bxor(v0, v8))
@@ -268,6 +269,28 @@ end
 
 -- Hashes `data` in one call, returning the 32-byte digest.
 function Blake3.hash(data: buffer): buffer
+	local length = buffer.len(data)
+	-- A single chunk never needs the tree stack or a streaming snapshot.
+	if length <= BLOCK_SIZE * CHUNK_BLOCKS then
+		local out = buffer.create(DIGEST_SIZE)
+		local cv = IV_BUFFER
+		local offset = 0
+		local flags = CHUNK_START
+		while length - offset > BLOCK_SIZE do
+			compress(cv, data, offset, 0, BLOCK_SIZE, flags, out)
+			cv = out
+			offset += BLOCK_SIZE
+			flags = 0
+		end
+		local remaining = length - offset
+		if remaining < BLOCK_SIZE then
+			local tail = buffer.create(BLOCK_SIZE)
+			buffer.copy(tail, 0, data, offset, remaining)
+			data, offset = tail, 0
+		end
+		compress(cv, data, offset, 0, remaining, bor(flags, CHUNK_END, ROOT), out)
+		return out
+	end
 	local hasher = Blake3.new()
 	hasher:update(data)
 	return hasher:digest()

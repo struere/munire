@@ -5,8 +5,10 @@ local function dependency(path: string): any
 	local loadModule = require
 	return loadModule("../build/" .. path)
 end
-local previous = dependency("Before")
-local oldBlake = dependency("OldBlake")
+local previous = dependency("OldAesGcm")
+local old256 = dependency("OldSha256")
+local old512 = dependency("OldSha512")
+local oldBlake = dependency("OldBlake3")
 local function reference(path: string): any
 	return dependency("compat/" .. path)
 end
@@ -57,7 +59,7 @@ local function compare(name: string, size: number, runs: { Run })
 				"%s,%d,%s,%.3f,%.3f,%.3f",
 				name,
 				size,
-				({ "Munire", "rbx-cryptography", "5795f32" })[i],
+				({ "Munire", "rbx-cryptography", "f8c8a88" })[i],
 				times[1],
 				(times[3] + times[4]) / 2,
 				times[6]
@@ -78,6 +80,9 @@ for _, size in { 64, 1024, 65536 } do
 		function()
 			return sha256(data)
 		end,
+		function()
+			return old256.hash(data)
+		end,
 	})
 	compare("SHA-512", size, {
 		function()
@@ -85,6 +90,9 @@ for _, size in { 64, 1024, 65536 } do
 		end,
 		function()
 			return sha512(data)
+		end,
+		function()
+			return old512.hash(data)
 		end,
 	})
 	compare("BLAKE3", size, {

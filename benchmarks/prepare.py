@@ -22,6 +22,8 @@ for source in (repo / "src").rglob("*.luau"):
     text = source.read_text(encoding="utf8")
     dest.write_text(text.replace("@noinline\nlocal function Format", "local function Format"), encoding="utf8")
 
-baseline = "5795f32b986a1ee43f8eec154f6ea6e103d8c321"
-(build / "Before.luau").write_bytes(check_output(["git", "show", baseline + ":src/AesGcm.luau"], cwd=root))
-(build / "OldBlake.luau").write_bytes(check_output(["git", "show", baseline + ":src/Blake3.luau"], cwd=root))
+baseline = "f8c8a886aee20116f11dfdb04f0cabb6deeabb1f"
+for module in ("Sha256", "Sha512", "Blake3", "AesGcm"):
+    (build / f"Old{module}.luau").write_bytes(
+        check_output(["git", "show", f"{baseline}:src/{module}.luau"], cwd=root)
+    )

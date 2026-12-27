@@ -40,6 +40,22 @@ local vectors = {
 	[102400] = "bc3e3d41a1146b069abffad3c0d44860cf664390afce4d9661f7902e7943e085",
 }
 return function()
+	-- Check the one-shot chunk path against independent incremental block splits.
+	for _, byte in { 0, 255 } do
+		local data = buffer.create(1025)
+		buffer.fill(data, 0, byte)
+		local stream = M.newBlake3()
+		local one = buffer.create(1)
+		buffer.writeu8(one, 0, byte)
+		for size = 0, 1025 do
+			if size % 64 <= 1 or size % 64 == 63 then
+				local prefix = buffer.create(size)
+				buffer.copy(prefix, 0, data, 0, size)
+				assert(M.encoding.hex(M.blake3(prefix)) == M.encoding.hex(stream:digest()))
+			end
+			stream:update(one)
+		end
+	end
 	for size, expected in vectors do
 		local input = buffer.create(size)
 		for i = 0, size - 1 do

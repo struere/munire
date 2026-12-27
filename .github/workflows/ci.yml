@@ -9,6 +9,8 @@ on:
 permissions: {}
 
 env:
+  STYLUA_VERSION: "2.6.0"
+  STYLUA_SHA256: "a485f72bbfa22e4642e77a84b5edc2611a5cab7477b34e2e709dd8f78e919895"
   LUNE_VERSION: "0.10.4"
   LUNE_SHA256: "ffba0bd404ae078c9543ef5ac12479938a741aab255768a11a08517ae963b288"
   ARGON_VERSION: "2.0.29"
@@ -33,6 +35,10 @@ jobs:
           trap 'rm -rf "$tmp"' EXIT
           mkdir -p "$HOME/.local/bin"
 
+          curl -fsSL -o "$tmp/stylua.zip" "https://github.com/JohnnyMorganz/StyLua/releases/download/v${STYLUA_VERSION}/stylua-linux-x86_64.zip"
+          echo "${STYLUA_SHA256}  $tmp/stylua.zip" | sha256sum -c -
+          unzip -o "$tmp/stylua.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/stylua"
+
           curl -fsSL -o "$tmp/lune.zip" "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip"
           echo "${LUNE_SHA256}  $tmp/lune.zip" | sha256sum -c -
           unzip -o "$tmp/lune.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/lune"
@@ -47,6 +53,13 @@ jobs:
           unzip -o "$tmp/luau-lsp.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/luau-lsp"
 
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify generated SHA compression code
+        run: |
+          python3 tools/gen_sha256.py
+          python3 tools/gen_sha512.py
+          stylua src/Sha512.luau
+          git diff --exit-code -- src/Sha256.luau src/Sha512.luau
 
       - name: Check types and run tests
         run: |

@@ -1,15 +1,33 @@
 # Munire performance
 
-The [paired comparison](comparison.csv) measures standalone Luau 0.748.0 with
-`--codegen -O2` on a Core i7-12700F under Windows. Each result is throughput
-in MiB/s. Higher is faster. This does not measure Roblox EncodingService.
+The paired comparisons measure standalone Luau 0.748.0 at `-O2` on a Core
+i7-12700F under Windows, with [native code generation](comparison.csv) and
+[interpreted](comparison-interpreted.csv). Each result is throughput in MiB/s.
+Higher is faster. This does not measure Roblox EncodingService.
 
-At 65,536 bytes, median AES-256-GCM sealing went from 12.898 to 24.120 MiB/s
-and BLAKE3 from 52.293 to 93.749 MiB/s compared with
-[5795f32](https://github.com/struere/munire/commit/5795f32b986a1ee43f8eec154f6ea6e103d8c321).
-[rbx-cryptography v6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937)
-was faster in all four operations at all three sizes. These results apply to
-the tested APIs, inputs, runtime and machine. They do not evaluate security.
+Medians at 65,536 bytes, against Munire's previous version
+[f8c8a88](https://github.com/struere/munire/commit/f8c8a886aee20116f11dfdb04f0cabb6deeabb1f) and
+[rbx-cryptography v6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937):
+
+| Mode | Operation | Previous | Munire | rbx-cryptography |
+| --- | --- | ---: | ---: | ---: |
+| Native | SHA-256 | 58.8 | 135.7 | 364.1 |
+| Native | SHA-512 | 44.0 | 76.2 | 142.5 |
+| Native | BLAKE3 | 95.6 | 187.6 | 938.5 |
+| Native | AES-256-GCM seal | 24.0 | 33.1 | 150.9 |
+| Interpreted | SHA-256 | 7.5 | 9.6 | 5.0 |
+| Interpreted | SHA-512 | 3.9 | 4.5 | 2.5 |
+| Interpreted | BLAKE3 | 9.4 | 16.8 | 7.1 |
+| Interpreted | AES-256-GCM seal | 3.5 | 3.4 | 2.9 |
+
+At all three sizes, rbx-cryptography is faster in every operation with native
+code generation, and Munire is faster in every operation when interpreted.
+These results apply to the tested APIs, inputs, runtime and machine. They do
+not evaluate security.
+
+The hash results reflect a design choice. Wrapping every 32-bit addition in
+`bit32.bor` lets native code use integer arithmetic, but costs the interpreter
+an extra call each time. Munire's hashes sum several words before truncating.
 
 ## Reproduce
 
@@ -20,6 +38,7 @@ first, then run each benchmark separately on an idle machine.
 ```powershell
 python benchmarks/prepare.py
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau --codegen -O2 benchmarks/compare.luau
+powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/compare.luau
 ```
 
 The preparation script checks out the pinned reference under ignored `build/`
