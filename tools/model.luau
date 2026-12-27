@@ -8,8 +8,12 @@ local function check(module, path)
 	assert(module.Source:gsub("\r\n", "\n") == fs.readFile(path):gsub("\r\n", "\n"), path)
 end
 check(root, "src/init.luau")
-assert(#root:GetChildren() == 8)
-for _, name in { "Sha256", "Sha512", "Blake2s", "Blake3", "ChaCha20Poly1305", "Native", "Encoding", "Checksum" } do
-	check(root:FindFirstChild(name), "src/" .. name .. ".luau")
+local children = 0
+for _, name in fs.readDir("src") do
+	if name ~= "init.luau" and name:match("%.luau$") then
+		check(root:FindFirstChild(name:sub(1, -6)), "src/" .. name)
+		children += 1
+	end
 end
-print("Munire model contains all nine source modules")
+assert(#root:GetChildren() == children)
+print(`Munire model contains all {children + 1} source modules`)

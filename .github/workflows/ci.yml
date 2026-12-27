@@ -50,10 +50,11 @@ jobs:
 
       - name: Check types and run tests
         run: |
-          luau-lsp analyze --platform=standard src tests
+          luau-lsp analyze --platform=standard src tests benchmarks
           lune run tests/run.luau
           python3 tests/interop.py
           node tests/aead.mjs
+          node tests/curves.mjs
 
       - name: Build and inspect model
         run: |

@@ -1,15 +1,14 @@
 # Munire
 
 *Munire*, Latin for “to fortify”. Strictly typed, dependency-free hashing,
-authenticated encryption, message authentication, binary encoding and checksums for Roblox and standalone
-Luau. Part of [Struere](https://github.com/struere).
+authenticated encryption, signatures, key agreement, message authentication,
+binary encoding and checksums for Roblox and standalone Luau. Part of [Struere](https://github.com/struere).
 
 **Experimental and unaudited.** Roblox uses EncodingService for one-shot
 SHA-256, BLAKE3 and standard Base64 encoding. Standalone Luau uses portable implementations.
 Streaming hashes, HMAC, HKDF and strict decoding are portable on both runtimes.
 It makes no constant-time or secure memory erasure guarantees. It does not provide
-password storage. Keep secret keys on trusted
-servers. CRC-32 and Adler-32 detect accidental corruption only.
+password storage. Keep secret keys on trusted servers. CRC-32 and Adler-32 detect accidental corruption only.
 
 ## Getting started
 
@@ -62,7 +61,10 @@ Use `pcall` to handle malformed transport data and limit input sizes before deco
 ## Authenticated encryption
 
 `Munire.chacha20poly1305` implements [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439).
-All arguments are buffers. Supply a secret 32-byte key and a 12-byte nonce.
+It requires a 32-byte key. `Munire.aesgcm` implements
+[NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) with 16, 24 or
+32-byte keys. AES uses secret-dependent table lookups and is not constant time.
+Both APIs take buffers and require a 12-byte nonce.
 **Never reuse a nonce with the same key**, including after a restart or across
 servers. The caller must manage keys and nonces. Munire does not generate them.
 
@@ -73,15 +75,38 @@ servers. The caller must manage keys and nonces. Munire does not generate them.
 - Associated data (`aad`) is authenticated but remains visible. Pass the same
   bytes on both calls, using `buffer.create(0)` for an empty value.
 
+## Signatures and key agreement
+
+These buffer APIs require separate, independently generated secret keys.
+Use a trusted source of cryptographic randomness. Munire does not generate keys.
+The portable implementations have no timing guarantees. Use audited platform
+cryptography for production secrets.
+
+- `ed25519.publicKey(seed)` derives a 32-byte public key from a 32-byte seed.
+  `ed25519.sign(seed, message)` returns a 64-byte [Ed25519](https://www.rfc-editor.org/rfc/rfc8032)
+  signature. `ed25519.verify(publicKey, message, signature)` returns a boolean.
+  These are the pure Ed25519 operations without prehashing or context.
+  Verification requires canonical encodings and non-identity prime-order
+  public keys and commitments. Some permissive implementations accept more inputs.
+- `x25519.publicKey(privateKey)` derives a 32-byte public key.
+  `x25519.sharedSecret(privateKey, peerPublicKey)` accepts two 32-byte inputs
+  and returns a 32-byte [X25519](https://www.rfc-editor.org/rfc/rfc7748) result
+  or `nil` for an all-zero result. Abort on failure. Authenticate the peer
+  independently and use a protocol-defined KDF that binds both public keys
+  before using the result for encryption.
+
 ## Benchmarks
 
-[Windows measurements](benchmarks/results.csv) use Luau 0.748.0 with native
-code generation on a Core i7-12700F. Each operation processes a 64 KiB buffer,
-with five warmups and seven timed samples of at least 100 ms each. The CSV
-reports minimum, median and maximum throughput. These standalone measurements
+Compare [interpreted Luau](benchmarks/interpreted.csv) with
+[native code generation](benchmarks/results.csv) on Windows, Luau 0.748.0,
+Core i7-12700F. Hash, HMAC and cipher throughput uses 64 KiB inputs with
+empty associated data. Curve operations report milliseconds per call,
+with 64-byte messages for signing and verification. Each row summarizes seven
+samples of at least 100 ms after five warmups. These standalone measurements
 exclude Roblox EncodingService. Run the tests before timing on an idle system.
 
 ```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/throughput.luau
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau --codegen -O2 benchmarks/throughput.luau
 ```
 
@@ -97,6 +122,7 @@ luau tests/run.luau
 lune run tests/run.luau
 python tests/interop.py
 node tests/aead.mjs
+node tests/curves.mjs
 mkdir build
 argon build default.project.json -o build/Munire.rbxm
 lune run tools/model.luau
@@ -105,7 +131,8 @@ lune run tools/model.luau
 Tests cover SHA-256, SHA-512, BLAKE2s and HKDF known answers, [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231)
 HMAC vectors, altered tags, snapshot isolation and strict codec handling.
 The interoperability suite compares deterministic binary inputs against Python
-hashlib, hmac, zlib and base64. Node crypto checks 261 authenticated encryption cases. All 35 official BLAKE3
+hashlib, hmac, zlib and base64. Node crypto checks 1,044 authenticated encryption cases
+and 14 Ed25519 and X25519 cases. All 35 official BLAKE3
 vectors exercise both one-shot and streaming hashes. The model check compares packaged sources
 with the files on disk.
 

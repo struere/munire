@@ -6,6 +6,9 @@ local Sha512 = require("@self/Sha512")
 local Blake2s = require("@self/Blake2s")
 local Blake3 = require("@self/Blake3")
 local ChaCha20Poly1305 = require("@self/ChaCha20Poly1305")
+local Curve25519 = require("@self/Curve25519")
+local Ed25519 = require("@self/Ed25519")
+local AesGcm = require("@self/AesGcm")
 local Native = require("@self/Native")
 local Encoding = table.clone(require("@self/Encoding"))
 Encoding.base64 = Native.base64 or Encoding.base64
@@ -121,6 +124,12 @@ return table.freeze({
 	blake3 = blake3,
 	newBlake3 = Blake3.new,
 	chacha20poly1305 = ChaCha20Poly1305,
+	aesgcm = AesGcm,
+	ed25519 = Ed25519,
+	x25519 = table.freeze({
+		publicKey = Curve25519.publicKey,
+		sharedSecret = Curve25519.sharedSecret,
+	}),
 	hmacSha512 = hmacSha512,
 	verifyHmacSha512 = verifyHmacSha512,
 	sha256 = sha256,

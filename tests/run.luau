@@ -2,6 +2,7 @@
 local M = require("../src")
 require("./blake3")()
 require("./aead")()
+require("./standards")()
 local hex = M.encoding.hex
 local bytes = buffer.fromstring
 require("./encoding")(M.encoding)
