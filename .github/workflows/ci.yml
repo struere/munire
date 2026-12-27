@@ -1,0 +1,67 @@
+name: Verify and build models
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+env:
+  LUNE_VERSION: "0.10.4"
+  LUNE_SHA256: "ffba0bd404ae078c9543ef5ac12479938a741aab255768a11a08517ae963b288"
+  ARGON_VERSION: "2.0.29"
+  ARGON_SHA256: "a0c19a38953934cd3229bdc189be0537b46026c8096ac2a9c93a9bdfcfcafe13"
+  LUAU_LSP_VERSION: "1.70.1"
+  LUAU_LSP_SHA256: "1a2ea1ae4f98f8946cefd970a4b54853e11ab4775e6932faa7f60cf920346567"
+
+jobs:
+  build_model:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install pinned toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          mkdir -p "$HOME/.local/bin"
+
+          curl -fsSL -o "$tmp/lune.zip" "https://github.com/lune-org/lune/releases/download/v${LUNE_VERSION}/lune-${LUNE_VERSION}-linux-x86_64.zip"
+          echo "${LUNE_SHA256}  $tmp/lune.zip" | sha256sum -c -
+          unzip -o "$tmp/lune.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/lune"
+
+
+          curl -fsSL -o "$tmp/argon.zip" "https://github.com/argon-rbx/argon/releases/download/${ARGON_VERSION}/argon-${ARGON_VERSION}-linux-x86_64.zip"
+          echo "${ARGON_SHA256}  $tmp/argon.zip" | sha256sum -c -
+          unzip -o "$tmp/argon.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/argon"
+
+          curl -fsSL -o "$tmp/luau-lsp.zip" "https://github.com/JohnnyMorganz/luau-lsp/releases/download/${LUAU_LSP_VERSION}/luau-lsp-linux-x86_64.zip"
+          echo "${LUAU_LSP_SHA256}  $tmp/luau-lsp.zip" | sha256sum -c -
+          unzip -o "$tmp/luau-lsp.zip" -d "$HOME/.local/bin" && chmod +x "$HOME/.local/bin/luau-lsp"
+
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Check types and run tests
+        run: |
+          luau-lsp analyze --platform=standard src tests
+          lune run tests/run.luau
+          python3 tests/interop.py
+
+      - name: Build and inspect model
+        run: |
+          mkdir -p build
+          argon build default.project.json -o build/Munire.rbxm
+          lune run tools/model.luau
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Munire
+          path: build/Munire.rbxm
+          if-no-files-found: error
