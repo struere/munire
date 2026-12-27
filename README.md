@@ -10,6 +10,8 @@ Streaming hashes, HMAC, HKDF and strict decoding are portable on both runtimes.
 It makes no constant-time or secure memory erasure guarantees. It does not provide
 password storage. Keep secret keys on trusted servers. CRC-32 and Adler-32 detect accidental corruption only.
 
+[Developer API guide](docs/API.md) · [Library comparisons](benchmarks/README.md)
+
 ## Getting started
 
 In Roblox, import the Munire model from the [CI artifact](https://github.com/struere/munire/actions/workflows/ci.yml)
@@ -131,7 +133,7 @@ lune run tools/model.luau
 Tests cover SHA-256, SHA-512, BLAKE2s and HKDF known answers, [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231)
 HMAC vectors, altered tags, snapshot isolation and strict codec handling.
 The interoperability suite compares deterministic binary inputs against Python
-hashlib, hmac, zlib and base64. Node crypto checks 1,044 authenticated encryption cases
+hashlib, hmac, zlib and base64. Node crypto checks 1,104 authenticated encryption cases
 and 14 Ed25519 and X25519 cases. All 35 official BLAKE3
 vectors exercise both one-shot and streaming hashes. The model check compares packaged sources
 with the files on disk.

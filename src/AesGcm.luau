@@ -16,10 +16,10 @@ local readu32, writeu32 = buffer.readu32, buffer.writeu32
 
 -- The S-box and the combined SubBytes/MixColumns tables are indexed from 0.
 local SBOX: { number } = table.create(256, 0)
-local T0: { number } = table.create(256, 0)
-local T1: { number } = table.create(256, 0)
-local T2: { number } = table.create(256, 0)
-local T3: { number } = table.create(256, 0)
+local T0 = buffer.create(256 * 4)
+local T1 = buffer.create(256 * 4)
+local T2 = buffer.create(256 * 4)
+local T3 = buffer.create(256 * 4)
 
 do
 	local function double(x: number): number
@@ -46,10 +46,10 @@ do
 
 		local s2 = double(s)
 		local word = bor(lshift(s2, 24), lshift(s, 16), lshift(s, 8), bxor(s2, s))
-		T0[i] = word
-		T1[i] = rrotate(word, 8)
-		T2[i] = rrotate(word, 16)
-		T3[i] = rrotate(word, 24)
+		writeu32(T0, i * 4, word)
+		writeu32(T1, i * 4, rrotate(word, 8))
+		writeu32(T2, i * 4, rrotate(word, 16))
+		writeu32(T3, i * 4, rrotate(word, 24))
 	end
 end
 
@@ -82,6 +82,16 @@ local function substitute(word: number): number
 	)
 end
 
+-- For longer inputs, process a byte per step to amortize the larger key table.
+local REDUCE8 = buffer.create(256 * 4)
+for i = 0, 255 do
+	local a, b, c, d = 0, 0, 0, i
+	for _ = 1, 8 do
+		a, b, c, d = mulX(a, b, c, d)
+	end
+	writeu32(REDUCE8, i * 4, a)
+end
+
 -- Returns the round keys as big-endian words.
 local function expandKey(key: buffer): { number }
 	local nk = buffer.len(key) // 4
@@ -112,31 +122,31 @@ local function encrypt(rk: { number }, s0: number, s1: number, s2: number, s3: n
 	local last = #rk - 3
 	for at = 5, last - 4, 4 do
 		local t0 = bxor(
-			T0[rshift(s0, 24)],
-			T1[band(rshift(s1, 16), 0xff)],
-			T2[band(rshift(s2, 8), 0xff)],
-			T3[band(s3, 0xff)],
+			readu32(T0, (rshift(s0, 24)) * 4),
+			readu32(T1, (band(rshift(s1, 16), 0xff)) * 4),
+			readu32(T2, (band(rshift(s2, 8), 0xff)) * 4),
+			readu32(T3, (band(s3, 0xff)) * 4),
 			rk[at]
 		)
 		local t1 = bxor(
-			T0[rshift(s1, 24)],
-			T1[band(rshift(s2, 16), 0xff)],
-			T2[band(rshift(s3, 8), 0xff)],
-			T3[band(s0, 0xff)],
+			readu32(T0, (rshift(s1, 24)) * 4),
+			readu32(T1, (band(rshift(s2, 16), 0xff)) * 4),
+			readu32(T2, (band(rshift(s3, 8), 0xff)) * 4),
+			readu32(T3, (band(s0, 0xff)) * 4),
 			rk[at + 1]
 		)
 		local t2 = bxor(
-			T0[rshift(s2, 24)],
-			T1[band(rshift(s3, 16), 0xff)],
-			T2[band(rshift(s0, 8), 0xff)],
-			T3[band(s1, 0xff)],
+			readu32(T0, (rshift(s2, 24)) * 4),
+			readu32(T1, (band(rshift(s3, 16), 0xff)) * 4),
+			readu32(T2, (band(rshift(s0, 8), 0xff)) * 4),
+			readu32(T3, (band(s1, 0xff)) * 4),
 			rk[at + 2]
 		)
 		local t3 = bxor(
-			T0[rshift(s3, 24)],
-			T1[band(rshift(s0, 16), 0xff)],
-			T2[band(rshift(s1, 8), 0xff)],
-			T3[band(s2, 0xff)],
+			readu32(T0, (rshift(s3, 24)) * 4),
+			readu32(T1, (band(rshift(s0, 16), 0xff)) * 4),
+			readu32(T2, (band(rshift(s1, 8), 0xff)) * 4),
+			readu32(T3, (band(s2, 0xff)) * 4),
 			rk[at + 3]
 		)
 		s0, s1, s2, s3 = t0, t1, t2, t3
@@ -230,22 +240,52 @@ local function authenticate(
 		end
 	end
 
+	-- Amortize the 4 KiB byte table only when enough blocks follow.
+	local wide = length + buffer.len(aad) >= 1024
+	local products = if wide then buffer.create(4096) else nil
+	if products then
+		-- In reflected order, the low nibble contributes the shifted multiple.
+		for lo = 0, 15 do
+			local a, b, c, d = m0[lo], m1[lo], m2[lo], m3[lo]
+			for _ = 1, 4 do
+				a, b, c, d = mulX(a, b, c, d)
+			end
+			for hi = 0, 15 do
+				local at = (hi * 16 + lo) * 16
+				writeu32(products, at, bxor(m0[hi], a))
+				writeu32(products, at + 4, bxor(m1[hi], b))
+				writeu32(products, at + 8, bxor(m2[hi], c))
+				writeu32(products, at + 12, bxor(m3[hi], d))
+			end
+		end
+	end
 	local y0, y1, y2, y3 = 0, 0, 0, 0
 
 	-- Adds one block to the accumulator and multiplies it by the hash key.
 	local function absorb(b0: number, b1: number, b2: number, b3: number)
 		local x0, x1, x2, x3 = bxor(y0, b0), bxor(y1, b1), bxor(y2, b2), bxor(y3, b3)
 		local z0, z1, z2, z3 = 0, 0, 0, 0
-		-- Horner's method from the highest degree nibble, which is in x3.
+		-- Horner's method from the highest degree byte or nibble, which is in x3.
 		for index = 1, 4 do
 			local word = if index == 1 then x3 elseif index == 2 then x2 elseif index == 3 then x1 else x0
-			for shift = 0, 28, 4 do
-				local nibble = band(rshift(word, shift), 0xf)
-				local carry = REDUCE[band(z3, 0xf)]
-				z3 = bxor(bor(rshift(z3, 4), lshift(z2, 28)), m3[nibble])
-				z2 = bxor(bor(rshift(z2, 4), lshift(z1, 28)), m2[nibble])
-				z1 = bxor(bor(rshift(z1, 4), lshift(z0, 28)), m1[nibble])
-				z0 = bxor(rshift(z0, 4), carry, m0[nibble])
+			if products then
+				for shift = 0, 24, 8 do
+					local at = band(rshift(word, shift), 255) * 16
+					local carry = readu32(REDUCE8, band(z3, 255) * 4)
+					z3 = bxor(rshift(z3, 8), lshift(z2, 24), readu32(products, at + 12))
+					z2 = bxor(rshift(z2, 8), lshift(z1, 24), readu32(products, at + 8))
+					z1 = bxor(rshift(z1, 8), lshift(z0, 24), readu32(products, at + 4))
+					z0 = bxor(rshift(z0, 8), carry, readu32(products, at))
+				end
+			else
+				for shift = 0, 28, 4 do
+					local nibble = band(rshift(word, shift), 0xf)
+					local carry = REDUCE[band(z3, 0xf)]
+					z3 = bxor(bor(rshift(z3, 4), lshift(z2, 28)), m3[nibble])
+					z2 = bxor(bor(rshift(z2, 4), lshift(z1, 28)), m2[nibble])
+					z1 = bxor(bor(rshift(z1, 4), lshift(z0, 28)), m1[nibble])
+					z0 = bxor(rshift(z0, 4), carry, m0[nibble])
+				end
 			end
 		end
 		y0, y1, y2, y3 = z0, z1, z2, z3
