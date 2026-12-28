@@ -31,21 +31,21 @@ def encode_group(indent: str, data_at: str, out_at: str) -> list[str]:
 
 def generated_encode() -> str:
     lines: list[str] = []
-    # 96-byte encode chunks: 32 groups. The last group still has a 4th readable
-    # byte because a chunk starts only when at least 97 bytes remain.
+    # 48-byte encode chunks: 16 groups. The last group still has a fourth
+    # readable byte because a chunk starts only when at least 49 bytes remain.
     lines += [
-        "\tif length >= 97 then",
-        "\t\tlocal chunks = (length - 1) // 96",
-        "\t\tlocal stop = (chunks - 1) * 128",
-        "\t\tfor outAt = 0, stop, 128 do",
-        "\t\t\tlocal inAt = outAt * 3 // 4",
+        "\tif length >= 49 then",
+        "\t\tlocal chunks = (length - 1) // 48",
+        "\t\tlocal stop = (chunks - 1) * 64",
+        "\t\tfor outAt = 0, stop, 64 do",
+        "\t\t\tlocal inAt = outAt * 0.75",
     ]
-    for g in range(32):
+    for g in range(16):
         lines += encode_group("\t\t\t", at("inAt", g * 3), at("outAt", g * 4))
     lines += [
         "\t\tend",
-        "\t\ti = chunks * 96",
-        "\t\tat = chunks * 128",
+        "\t\ti = chunks * 48",
+        "\t\tat = chunks * 64",
         "\tend",
         "\twhile i <= length - 13 do",
     ]
@@ -59,22 +59,27 @@ def generated_encode() -> str:
     return "\n".join(lines) + "\n"
 
 
-def generated_decode() -> str:
-    # Multiplication avoids a bit32 call in the interpreter. Using shifts for
-    # the other three indices keeps native code on integer operations.
+def decode_loop(groups: int) -> list[str]:
+    step = groups * 4
     lines = [
-        "for offset = 0, length - 17, 16 do",
+        f"for offset = i, length - {step + 1}, {step} do",
         "local put = offset * 0.75",
     ]
-    for group in range(4):
-        start = group * 4
-        terms = [f"readu32(t0, readu8(input, {at('offset', start)}) * 4)"]
-        for k in range(1, 4):
-            pos = at("offset", start + k)
-            terms.append(f"readu32(t{k}, lshift(readu8(input, {pos}), 2))")
+    for group in range(groups):
+        terms = [
+            f"readu32(t{k}, lshift(readu8(input, {at('offset', group * 4 + k)}), 2))"
+            for k in range(4)
+        ]
         lines.append(f"local v{group} = bor({', '.join(terms)})")
         lines.append(f"writeu32(out, {at('put', group * 3)}, v{group})")
-    lines += ["invalid = bor(invalid, v0, v1, v2, v3)", "i = offset + 16", "end"]
+        # Fold the flag before decoding the next quartet to shorten the word's live range.
+        lines.append(f"invalid = bor(invalid, v{group})")
+    lines += [f"i = offset + {step}", "end"]
+    return lines
+
+
+def generated_decode() -> str:
+    lines = decode_loop(16) + decode_loop(4)
     return "\n".join(lines) + "\n"
 
 

@@ -70,14 +70,19 @@ local function expectCorrect(library: any, label: string)
 		assert(hex(library.sha256(input)) == hex(Munire.sha256(input)), `{label}: sha256`)
 		assert(hex(library.blake3(input)) == hex(Munire.blake3(input)), `{label}: blake3`)
 		assert(library.encoding.base64(input) == Munire.encoding.base64(input), `{label}: base64`)
+		assert(
+			library.encoding.base64(buffer.fromstring(input)) == Munire.encoding.base64(input),
+			`{label}: base64 buffer`
+		)
 	end
 end
 
 do
 	local library, calls = load({ base64 = correctBase64 })
 	local before = calls.hash
+	local beforeBase64 = calls.base64
 	expectCorrect(library, "working engine")
-	assert(calls.hash == before + 6 and calls.base64 >= 3, "the engine is used when it works")
+	assert(calls.hash == before + 6 and calls.base64 == beforeBase64 + 6, "the engine is used when it works")
 
 	-- HMAC and streaming stay portable.
 	before = calls.hash

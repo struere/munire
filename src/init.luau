@@ -485,7 +485,10 @@ local x25519: X25519 = {
 
 local function decoder(name: string, decode: (string) -> (buffer?, string?)): (string) -> buffer
 	return function(text: string): buffer
-		local data, problem = decode(Input.text(text, name))
+		if type(text) ~= "string" then
+			Input.text(text, name)
+		end
+		local data, problem = decode(text)
 		if not data then
 			error(`Munire.{name}: {problem}`, 2)
 		end
@@ -499,10 +502,16 @@ local encoding: Encoding = {
 	end,
 	unhex = decoder("encoding.unhex", Encoding.unhex),
 	base64 = function(data: Bytes): string
+		if type(data) == "buffer" then
+			return engineBase64(data)
+		end
 		return engineBase64(bytes(data, "encoding.base64", "data"))
 	end,
 	unbase64 = decoder("encoding.unbase64", Encoding.unbase64),
 	base64url = function(data: Bytes): string
+		if type(data) == "buffer" then
+			return Encoding.base64url(data)
+		end
 		return Encoding.base64url(bytes(data, "encoding.base64url", "data"))
 	end,
 	unbase64url = decoder("encoding.unbase64url", Encoding.unbase64url),

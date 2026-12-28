@@ -207,11 +207,11 @@ local function encode(data: buffer, alphabet: buffer, pairs: buffer, padded: boo
 	local s = 0
 	do
 		-- BEGIN GENERATED: tools/gen_base64.py encode
-		if length >= 97 then
-			local chunks = (length - 1) // 96
-			local stop = (chunks - 1) * 128
-			for outAt = 0, stop, 128 do
-				local inAt = outAt * 3 // 4
+		if length >= 49 then
+			local chunks = (length - 1) // 48
+			local stop = (chunks - 1) * 64
+			for outAt = 0, stop, 64 do
+				local inAt = outAt * 0.75
 				s = byteswap(readu32(data, inAt))
 				writeu16(out, outAt, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
 				writeu16(out, outAt + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
@@ -260,57 +260,9 @@ local function encode(data: buffer, alphabet: buffer, pairs: buffer, padded: boo
 				s = byteswap(readu32(data, inAt + 45))
 				writeu16(out, outAt + 60, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
 				writeu16(out, outAt + 60 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 48))
-				writeu16(out, outAt + 64, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 64 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 51))
-				writeu16(out, outAt + 68, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 68 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 54))
-				writeu16(out, outAt + 72, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 72 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 57))
-				writeu16(out, outAt + 76, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 76 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 60))
-				writeu16(out, outAt + 80, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 80 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 63))
-				writeu16(out, outAt + 84, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 84 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 66))
-				writeu16(out, outAt + 88, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 88 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 69))
-				writeu16(out, outAt + 92, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 92 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 72))
-				writeu16(out, outAt + 96, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 96 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 75))
-				writeu16(out, outAt + 100, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 100 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 78))
-				writeu16(out, outAt + 104, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 104 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 81))
-				writeu16(out, outAt + 108, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 108 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 84))
-				writeu16(out, outAt + 112, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 112 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 87))
-				writeu16(out, outAt + 116, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 116 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 90))
-				writeu16(out, outAt + 120, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 120 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
-				s = byteswap(readu32(data, inAt + 93))
-				writeu16(out, outAt + 124, readu16(pairs, band(rshift(s, 19), 0x1ffe)))
-				writeu16(out, outAt + 124 + 2, readu16(pairs, band(rshift(s, 7), 0x1ffe)))
 			end
-			i = chunks * 96
-			at = chunks * 128
+			i = chunks * 48
+			at = chunks * 64
 		end
 		while i <= length - 13 do
 			s = byteswap(readu32(data, i))
@@ -367,7 +319,7 @@ end
 -- `length` is the number of leading characters of `text` that carry data.
 -- Both callers have excluded empty input and lengths congruent to 1 modulo 4.
 local function decode(
-	text: string,
+	input: buffer,
 	length: number,
 	values: buffer,
 	t0: buffer,
@@ -378,46 +330,180 @@ local function decode(
 	local remainder = length % 4
 
 	-- Any bad character sets bit 31 (FLAG_INVALID).
-	local input = buffer.fromstring(text)
 	local out = buffer.create(length * 3 // 4)
 	local invalid = 0
 	local whole = length - remainder
-	-- Both loops leave at least one data character after their last quartet.
+	-- The loops leave at least one data character after their last quartet.
 	-- The next quartet or partial tail will overwrite the extra byte of each u32 store.
 	local i = 0
-	-- Decode four quartets per block and combine their error flags once.
+	-- Decode sixteen or four quartets per block, folding each error flag as it is read.
 	-- BEGIN GENERATED: tools/gen_base64.py decode
-	for offset = 0, length - 17, 16 do
+	for offset = i, length - 65, 64 do
 		local put = offset * 0.75
 		local v0 = bor(
-			readu32(t0, readu8(input, offset) * 4),
+			readu32(t0, lshift(readu8(input, offset), 2)),
 			readu32(t1, lshift(readu8(input, offset + 1), 2)),
 			readu32(t2, lshift(readu8(input, offset + 2), 2)),
 			readu32(t3, lshift(readu8(input, offset + 3), 2))
 		)
 		writeu32(out, put, v0)
+		invalid = bor(invalid, v0)
 		local v1 = bor(
-			readu32(t0, readu8(input, offset + 4) * 4),
+			readu32(t0, lshift(readu8(input, offset + 4), 2)),
 			readu32(t1, lshift(readu8(input, offset + 5), 2)),
 			readu32(t2, lshift(readu8(input, offset + 6), 2)),
 			readu32(t3, lshift(readu8(input, offset + 7), 2))
 		)
 		writeu32(out, put + 3, v1)
+		invalid = bor(invalid, v1)
 		local v2 = bor(
-			readu32(t0, readu8(input, offset + 8) * 4),
+			readu32(t0, lshift(readu8(input, offset + 8), 2)),
 			readu32(t1, lshift(readu8(input, offset + 9), 2)),
 			readu32(t2, lshift(readu8(input, offset + 10), 2)),
 			readu32(t3, lshift(readu8(input, offset + 11), 2))
 		)
 		writeu32(out, put + 6, v2)
+		invalid = bor(invalid, v2)
 		local v3 = bor(
-			readu32(t0, readu8(input, offset + 12) * 4),
+			readu32(t0, lshift(readu8(input, offset + 12), 2)),
 			readu32(t1, lshift(readu8(input, offset + 13), 2)),
 			readu32(t2, lshift(readu8(input, offset + 14), 2)),
 			readu32(t3, lshift(readu8(input, offset + 15), 2))
 		)
 		writeu32(out, put + 9, v3)
-		invalid = bor(invalid, v0, v1, v2, v3)
+		invalid = bor(invalid, v3)
+		local v4 = bor(
+			readu32(t0, lshift(readu8(input, offset + 16), 2)),
+			readu32(t1, lshift(readu8(input, offset + 17), 2)),
+			readu32(t2, lshift(readu8(input, offset + 18), 2)),
+			readu32(t3, lshift(readu8(input, offset + 19), 2))
+		)
+		writeu32(out, put + 12, v4)
+		invalid = bor(invalid, v4)
+		local v5 = bor(
+			readu32(t0, lshift(readu8(input, offset + 20), 2)),
+			readu32(t1, lshift(readu8(input, offset + 21), 2)),
+			readu32(t2, lshift(readu8(input, offset + 22), 2)),
+			readu32(t3, lshift(readu8(input, offset + 23), 2))
+		)
+		writeu32(out, put + 15, v5)
+		invalid = bor(invalid, v5)
+		local v6 = bor(
+			readu32(t0, lshift(readu8(input, offset + 24), 2)),
+			readu32(t1, lshift(readu8(input, offset + 25), 2)),
+			readu32(t2, lshift(readu8(input, offset + 26), 2)),
+			readu32(t3, lshift(readu8(input, offset + 27), 2))
+		)
+		writeu32(out, put + 18, v6)
+		invalid = bor(invalid, v6)
+		local v7 = bor(
+			readu32(t0, lshift(readu8(input, offset + 28), 2)),
+			readu32(t1, lshift(readu8(input, offset + 29), 2)),
+			readu32(t2, lshift(readu8(input, offset + 30), 2)),
+			readu32(t3, lshift(readu8(input, offset + 31), 2))
+		)
+		writeu32(out, put + 21, v7)
+		invalid = bor(invalid, v7)
+		local v8 = bor(
+			readu32(t0, lshift(readu8(input, offset + 32), 2)),
+			readu32(t1, lshift(readu8(input, offset + 33), 2)),
+			readu32(t2, lshift(readu8(input, offset + 34), 2)),
+			readu32(t3, lshift(readu8(input, offset + 35), 2))
+		)
+		writeu32(out, put + 24, v8)
+		invalid = bor(invalid, v8)
+		local v9 = bor(
+			readu32(t0, lshift(readu8(input, offset + 36), 2)),
+			readu32(t1, lshift(readu8(input, offset + 37), 2)),
+			readu32(t2, lshift(readu8(input, offset + 38), 2)),
+			readu32(t3, lshift(readu8(input, offset + 39), 2))
+		)
+		writeu32(out, put + 27, v9)
+		invalid = bor(invalid, v9)
+		local v10 = bor(
+			readu32(t0, lshift(readu8(input, offset + 40), 2)),
+			readu32(t1, lshift(readu8(input, offset + 41), 2)),
+			readu32(t2, lshift(readu8(input, offset + 42), 2)),
+			readu32(t3, lshift(readu8(input, offset + 43), 2))
+		)
+		writeu32(out, put + 30, v10)
+		invalid = bor(invalid, v10)
+		local v11 = bor(
+			readu32(t0, lshift(readu8(input, offset + 44), 2)),
+			readu32(t1, lshift(readu8(input, offset + 45), 2)),
+			readu32(t2, lshift(readu8(input, offset + 46), 2)),
+			readu32(t3, lshift(readu8(input, offset + 47), 2))
+		)
+		writeu32(out, put + 33, v11)
+		invalid = bor(invalid, v11)
+		local v12 = bor(
+			readu32(t0, lshift(readu8(input, offset + 48), 2)),
+			readu32(t1, lshift(readu8(input, offset + 49), 2)),
+			readu32(t2, lshift(readu8(input, offset + 50), 2)),
+			readu32(t3, lshift(readu8(input, offset + 51), 2))
+		)
+		writeu32(out, put + 36, v12)
+		invalid = bor(invalid, v12)
+		local v13 = bor(
+			readu32(t0, lshift(readu8(input, offset + 52), 2)),
+			readu32(t1, lshift(readu8(input, offset + 53), 2)),
+			readu32(t2, lshift(readu8(input, offset + 54), 2)),
+			readu32(t3, lshift(readu8(input, offset + 55), 2))
+		)
+		writeu32(out, put + 39, v13)
+		invalid = bor(invalid, v13)
+		local v14 = bor(
+			readu32(t0, lshift(readu8(input, offset + 56), 2)),
+			readu32(t1, lshift(readu8(input, offset + 57), 2)),
+			readu32(t2, lshift(readu8(input, offset + 58), 2)),
+			readu32(t3, lshift(readu8(input, offset + 59), 2))
+		)
+		writeu32(out, put + 42, v14)
+		invalid = bor(invalid, v14)
+		local v15 = bor(
+			readu32(t0, lshift(readu8(input, offset + 60), 2)),
+			readu32(t1, lshift(readu8(input, offset + 61), 2)),
+			readu32(t2, lshift(readu8(input, offset + 62), 2)),
+			readu32(t3, lshift(readu8(input, offset + 63), 2))
+		)
+		writeu32(out, put + 45, v15)
+		invalid = bor(invalid, v15)
+		i = offset + 64
+	end
+	for offset = i, length - 17, 16 do
+		local put = offset * 0.75
+		local v0 = bor(
+			readu32(t0, lshift(readu8(input, offset), 2)),
+			readu32(t1, lshift(readu8(input, offset + 1), 2)),
+			readu32(t2, lshift(readu8(input, offset + 2), 2)),
+			readu32(t3, lshift(readu8(input, offset + 3), 2))
+		)
+		writeu32(out, put, v0)
+		invalid = bor(invalid, v0)
+		local v1 = bor(
+			readu32(t0, lshift(readu8(input, offset + 4), 2)),
+			readu32(t1, lshift(readu8(input, offset + 5), 2)),
+			readu32(t2, lshift(readu8(input, offset + 6), 2)),
+			readu32(t3, lshift(readu8(input, offset + 7), 2))
+		)
+		writeu32(out, put + 3, v1)
+		invalid = bor(invalid, v1)
+		local v2 = bor(
+			readu32(t0, lshift(readu8(input, offset + 8), 2)),
+			readu32(t1, lshift(readu8(input, offset + 9), 2)),
+			readu32(t2, lshift(readu8(input, offset + 10), 2)),
+			readu32(t3, lshift(readu8(input, offset + 11), 2))
+		)
+		writeu32(out, put + 6, v2)
+		invalid = bor(invalid, v2)
+		local v3 = bor(
+			readu32(t0, lshift(readu8(input, offset + 12), 2)),
+			readu32(t1, lshift(readu8(input, offset + 13), 2)),
+			readu32(t2, lshift(readu8(input, offset + 14), 2)),
+			readu32(t3, lshift(readu8(input, offset + 15), 2))
+		)
+		writeu32(out, put + 9, v3)
+		invalid = bor(invalid, v3)
 		i = offset + 16
 	end
 	-- END GENERATED decode
@@ -437,7 +523,7 @@ local function decode(
 	local trailing = 0
 	if remainder == 0 then
 		local v = bor(
-			readu32(t0, readu8(input, whole - 4) * 4),
+			readu32(t0, lshift(readu8(input, whole - 4), 2)),
 			readu32(t1, lshift(readu8(input, whole - 3), 2)),
 			readu32(t2, lshift(readu8(input, whole - 2), 2)),
 			readu32(t3, lshift(readu8(input, whole - 1), 2))
@@ -490,27 +576,29 @@ local function base64url(data: buffer): string
 end
 
 local function unbase64(text: string): (buffer?, string?)
-	local length = #text
+	local length = string.len(text)
 	if length % 4 ~= 0 then
 		return nil, "bad length"
 	end
-	-- At most two padding characters; any other "=" is a bad character.
-	if length > 0 and string.byte(text, length) == PAD then
-		length -= if string.byte(text, length - 1) == PAD then 2 else 1
-	end
 	if length == 0 then
 		return buffer.create(0)
+	end
+	local input = buffer.fromstring(text)
+	-- The length check above leaves at least four bytes, so both reads are in range.
+	-- At most two padding characters; any other "=" is a bad character.
+	if readu8(input, length - 1) == PAD then
+		length -= if readu8(input, length - 2) == PAD then 2 else 1
 	end
 	local t0, t1, t2, t3 = stdD0, stdD1, stdD2, stdD3
 	if not t0 then
 		t0, t1, t2, t3 = buildDecodeTables(STANDARD_TEXT)
 		stdD0, stdD1, stdD2, stdD3 = t0, t1, t2, t3
 	end
-	return decode(text, length, STANDARD_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
+	return decode(input, length, STANDARD_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
 end
 
 local function unbase64url(text: string): (buffer?, string?)
-	local length = #text
+	local length = string.len(text)
 	if length == 0 then
 		return buffer.create(0)
 	end
@@ -522,7 +610,7 @@ local function unbase64url(text: string): (buffer?, string?)
 		t0, t1, t2, t3 = buildDecodeTables(URL_TEXT)
 		urlD0, urlD1, urlD2, urlD3 = t0, t1, t2, t3
 	end
-	return decode(text, length, URL_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
+	return decode(buffer.fromstring(text), length, URL_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
 end
 
 return table.freeze({
