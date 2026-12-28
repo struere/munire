@@ -1,4 +1,4 @@
-"""Summarize luau-compile function statistics for Munire's five curve modules."""
+"""Summarize luau-compile function statistics for every Munire src module."""
 import csv
 import json
 import pathlib
@@ -6,7 +6,9 @@ import subprocess
 import sys
 import tempfile
 
-MODULES = ("Ed25519", "Edwards25519", "Field25519", "Invert25519", "Split25519", "X25519")
+
+def modules(root):
+    return sorted(pathlib.Path(root).glob("*.luau"))
 
 
 def main():
@@ -18,9 +20,9 @@ def main():
         stats = pathlib.Path(temp) / "stats.json"
         for root in roots or ["src"]:
             for target in ("x64_ms", "a64"):
-                files = [pathlib.Path(root) / (name + ".luau") for name in MODULES]
-                # Earlier snapshots predate some modules.
-                files = [path for path in files if path.exists()]
+                files = modules(root)
+                if not files:
+                    raise RuntimeError(f"no modules in {root}")
                 subprocess.run([compiler, "-O2", "--codegennull", "--target=" + target,
                                 "--record-stats=function", "--stats-file=" + str(stats), *files],
                                stdout=subprocess.DEVNULL, check=True)

@@ -1,15 +1,91 @@
 --!strict
 -- Prints what loading one library costs, then what its calls allocate, as CSV. Loading can only
 -- be measured once per process, so run it once for each library:
---   luau [--codegen] -O2 benchmarks/footprint.luau -a <munire|original|previous> [cold]
+--   luau [--codegen] -O2 benchmarks/footprint.luau -a <munire|original|previous|rbx-cryptography> [cold]
 local arguments: { string? } = { ... }
 local library = arguments[1] or "munire"
 local load = require
+local reference = library == "rbx-cryptography"
 
 collectgarbage("collect")
 local before = gcinfo()
 local start = os.clock()
-local Munire: any = load(if library == "munire" then "../src" else "../build/" .. library)
+local Munire: any
+if reference then
+	-- Load the modules Munire is compared with. The package root is lazy and would hide them.
+	local sha256 = load("../build/compat/Hashing/SHA2/SHA256")
+	local sha512 = load("../build/compat/Hashing/SHA2/SHA512")
+	local blake3 = load("../build/compat/Hashing/Blake3")
+	-- Resolve lazy HMAC and HKDF during load, as Munire loads Hmac with the package.
+	local _hmac256, _hkdf, _hmac512 = sha256.NewHMAC, sha256.HKDF, sha512.NewHMAC
+	local aes = load("../build/compat/Encryption/AES")
+	local chacha = load("../build/compat/Encryption/AEAD").ChaCha20Poly1305
+	local ed25519 = load("../build/compat/Verification/Ed25519")
+	local x25519 = load("../build/compat/Verification/X25519")
+	local base64 = load("../build/compat/Utilities/Base64")
+	local empty = buffer.create(0)
+	local function join(cipher: any, nonce: buffer, data: buffer): buffer
+		local ciphertext, tag = cipher.Encrypt(data, nonce, empty)
+		local size = buffer.len(data)
+		local out = buffer.create(size + 16)
+		buffer.copy(out, 0, ciphertext)
+		buffer.copy(out, size, tag)
+		return out
+	end
+	Munire = {
+		ed25519 = {
+			publicKey = ed25519.PublicKey,
+			sign = function(key: buffer, message: buffer)
+				return ed25519.NewSigner(key).Sign(message)
+			end,
+			verify = function(publicKey: buffer, message: buffer, signature: buffer)
+				local verifier = ed25519.NewVerifier(publicKey)
+				return verifier ~= nil and verifier.Verify(message, signature)
+			end,
+			prepare = function(publicKey: buffer): ((buffer, buffer) -> boolean)?
+				local verifier = ed25519.NewVerifier(publicKey)
+				if not verifier then
+					return nil
+				end
+				return function(message: buffer, signature: buffer): boolean
+					return verifier.Verify(message, signature)
+				end
+			end,
+		},
+		x25519 = {
+			sharedSecret = function(privateKey: buffer, peer: buffer)
+				local handle = x25519.NewPeer(peer)
+				return if handle then handle.Exchange(privateKey) else nil
+			end,
+		},
+		sha256 = sha256.Digest,
+		sha512 = sha512.Digest,
+		blake3 = blake3.Digest,
+		hmacSha256 = function(key: buffer, message: buffer)
+			return sha256.NewHMAC(key).Compute(message)
+		end,
+		hkdfSha256 = function(ikm: buffer, salt: buffer?, info: buffer?, length: number)
+			return sha256.HKDF(ikm, length, info, salt)
+		end,
+		chacha20poly1305 = {
+			seal = function(key: buffer, nonce: buffer, data: buffer)
+				return join(chacha.New(key), nonce, data)
+			end,
+		},
+		aesgcm = {
+			seal = function(key: buffer, nonce: buffer, data: buffer)
+				return join(aes.New(key), nonce, data)
+			end,
+		},
+		encoding = {
+			unbase64 = function(text: string)
+				return assert(base64.Decode(buffer.fromstring(text)))
+			end,
+		},
+	}
+else
+	Munire = load(if library == "munire" then "../src" else "../build/" .. library)
+end
 local loaded = os.clock() - start
 print("library,measure,value")
 print(string.format("%s,load ms,%.3f", library, loaded * 1000))
@@ -19,86 +95,109 @@ print(`{library},retained KiB after load,{gcinfo() - before}`)
 local key, nonce, data = buffer.create(32), buffer.create(12), buffer.create(1024)
 buffer.fill(key, 0, 7)
 local public, signature = nil, nil
+local function measure(name: string, call: () -> ()): { any }
+	return { name, call }
+end
 local first: { { any } } = {
-	{
-		"ed25519.publicKey",
-		function()
-			public = Munire.ed25519.publicKey(key)
-		end,
-	},
-	{
-		"ed25519.sign",
-		function()
-			signature = Munire.ed25519.sign(key, data)
-		end,
-	},
-	{
-		"ed25519.verify",
-		function()
-			Munire.ed25519.verify(public, data, signature)
-		end,
-	},
-	{
-		"x25519.sharedSecret",
-		function()
-			Munire.x25519.sharedSecret(key, public)
-		end,
-	},
-	{
-		"sha256",
-		function()
-			Munire.sha256(data)
-		end,
-	},
-	{
-		"sha512",
-		function()
-			Munire.sha512(data)
-		end,
-	},
-	{
-		"blake3",
-		function()
-			Munire.blake3(data)
-		end,
-	},
-	{
-		"hmacSha256",
-		function()
-			Munire.hmacSha256(key, data)
-		end,
-	},
-	{
-		"hkdfSha256",
-		function()
-			Munire.hkdfSha256(key, nil, nil, 64)
-		end,
-	},
-	{
-		"chacha20poly1305.seal",
-		function()
-			Munire.chacha20poly1305.seal(key, nonce, data)
-		end,
-	},
-	{
-		"aesgcm.seal",
-		function()
-			Munire.aesgcm.seal(key, nonce, data)
-		end,
-	},
-	{
-		"crc32",
-		function()
-			Munire.checksum.crc32(data)
-		end,
-	},
-	{
-		"unbase64",
-		function()
-			Munire.encoding.unbase64("TXVuaXJl")
-		end,
-	},
+	measure("ed25519.publicKey", function()
+		public = Munire.ed25519.publicKey(key)
+	end),
+	measure("ed25519.sign", function()
+		signature = Munire.ed25519.sign(key, data)
+	end),
+	measure("ed25519.verify", function()
+		Munire.ed25519.verify(public, data, signature)
+	end),
+	measure("x25519.sharedSecret", function()
+		Munire.x25519.sharedSecret(key, public)
+	end),
+	measure("sha256", function()
+		Munire.sha256(data)
+	end),
+	measure("sha512", function()
+		Munire.sha512(data)
+	end),
+	measure("blake3", function()
+		Munire.blake3(data)
+	end),
+	measure("hmacSha256", function()
+		Munire.hmacSha256(key, data)
+	end),
+	measure("hkdfSha256", function()
+		Munire.hkdfSha256(key, nil, nil, 64)
+	end),
+	measure("chacha20poly1305.seal", function()
+		Munire.chacha20poly1305.seal(key, nonce, data)
+	end),
+	measure("aesgcm.seal", function()
+		Munire.aesgcm.seal(key, nonce, data)
+	end),
 }
+if Munire.chacha12poly1305 then
+	table.insert(
+		first,
+		measure("chacha12poly1305.seal", function()
+			Munire.chacha12poly1305.seal(key, nonce, data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("chacha8poly1305.seal", function()
+			Munire.chacha8poly1305.seal(key, nonce, data)
+		end)
+	)
+end
+if Munire.chacha20 then
+	table.insert(
+		first,
+		measure("chacha20.xor", function()
+			Munire.chacha20.xor(key, nonce, data, 0)
+		end)
+	)
+	table.insert(
+		first,
+		measure("chacha12.xor", function()
+			Munire.chacha12.xor(key, nonce, data, 0)
+		end)
+	)
+	table.insert(
+		first,
+		measure("chacha8.xor", function()
+			Munire.chacha8.xor(key, nonce, data, 0)
+		end)
+	)
+end
+if Munire.chaskey12 then
+	local chaskeyKey = buffer.create(16)
+	buffer.fill(chaskeyKey, 0, 7)
+	local preparedMac = Munire.chaskey12.prepare(chaskeyKey)
+	table.insert(
+		first,
+		measure("chaskey12.mac", function()
+			Munire.chaskey12.mac(chaskeyKey, data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("chaskey12 prepared mac", function()
+			preparedMac.mac(data)
+		end)
+	)
+end
+if not reference then
+	table.insert(
+		first,
+		measure("crc32", function()
+			Munire.checksum.crc32(data)
+		end)
+	)
+end
+table.insert(
+	first,
+	measure("unbase64", function()
+		Munire.encoding.unbase64("TXVuaXJl")
+	end)
+)
 for _, entry in first do
 	local at = os.clock()
 	entry[2]()
@@ -121,12 +220,12 @@ if Munire.ed25519.prepare then
 	print(`{library},sampled heap growth KiB during setup,{math.max(afterPrepare, afterVerify) - heap}`)
 	collectgarbage("collect")
 	print(`{library},retained KiB with verifier and base table,{gcinfo() - heap}`)
-	first[#first + 1] = {
-		"prepared verify",
-		function()
+	table.insert(
+		first,
+		measure("prepared verify", function()
 			assert(verify(data, signature))
-		end,
-	}
+		end)
+	)
 end
 
 -- Repeated process launches can skip the unrelated allocation workload.

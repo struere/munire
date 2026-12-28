@@ -1,0 +1,28 @@
+library,measure,value
+pass10/merged3,load ms,215.228
+pass10/merged3,retained KiB after load,1404
+pass10/merged3,first ed25519.publicKey us,895.4
+pass10/merged3,first ed25519.sign us,65.7
+pass10/merged3,first ed25519.verify us,288.0
+pass10/merged3,first x25519.sharedSecret us,74.5
+pass10/merged3,first sha256 us,5.2
+pass10/merged3,first sha512 us,7.9
+pass10/merged3,first blake3 us,2.7
+pass10/merged3,first hmacSha256 us,6.0
+pass10/merged3,first hkdfSha256 us,5.7
+pass10/merged3,first chacha20poly1305.seal us,7.8
+pass10/merged3,first aesgcm.seal us,19.0
+pass10/merged3,first chacha12poly1305.seal us,3.7
+pass10/merged3,first chacha8poly1305.seal us,2.9
+pass10/merged3,first chacha20.xor us,3.9
+pass10/merged3,first chacha12.xor us,1.5
+pass10/merged3,first chacha8.xor us,1.2
+pass10/merged3,first chaskey12.mac us,3.3
+pass10/merged3,first chaskey12 prepared mac us,2.7
+pass10/merged3,first crc32 us,30.0
+pass10/merged3,first unbase64 us,4.7
+pass10/merged3,retained KiB after first calls,1545
+pass10/merged3,first prepare us,689.7
+pass10/merged3,first prepared verify us,755.8
+pass10/merged3,sampled heap growth KiB during setup,1024
+pass10/merged3,retained KiB with verifier and base table,145

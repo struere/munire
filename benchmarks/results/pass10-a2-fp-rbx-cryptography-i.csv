@@ -1,0 +1,20 @@
+library,measure,value
+rbx-cryptography,load ms,66.726
+rbx-cryptography,retained KiB after load,780
+rbx-cryptography,first ed25519.publicKey us,16429.0
+rbx-cryptography,first ed25519.sign us,1492.0
+rbx-cryptography,first ed25519.verify us,4251.5
+rbx-cryptography,first x25519.sharedSecret us,1710.7
+rbx-cryptography,first sha256 us,207.9
+rbx-cryptography,first sha512 us,444.3
+rbx-cryptography,first blake3 us,11363.2
+rbx-cryptography,first hmacSha256 us,248.7
+rbx-cryptography,first hkdfSha256 us,173.4
+rbx-cryptography,first chacha20poly1305.seal us,173.7
+rbx-cryptography,first aesgcm.seal us,3161.2
+rbx-cryptography,first unbase64 us,242.8
+rbx-cryptography,retained KiB after first calls,1621
+rbx-cryptography,first prepare us,137.1
+rbx-cryptography,first prepared verify us,1848.7
+rbx-cryptography,sampled heap growth KiB during setup,4
+rbx-cryptography,retained KiB with verifier and base table,0

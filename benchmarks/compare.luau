@@ -1,9 +1,10 @@
 --!strict
 -- Compares Munire with earlier versions of itself and with rbx-cryptography, as CSV.
 -- Run benchmarks/prepare.py first. See benchmarks/README.md.
---   luau [--codegen] -O2 benchmarks/compare.luau -a <group> [rounds] [ms] [sizes]
--- `group` is hash, mac, aead, envelope, curve, encoding, checksum, stream or all. Use prepared or changing for separate curve workloads. `sizes` is
--- primary (64 B, 1 KiB, 64 KiB), small, or large.
+--   luau [--codegen] -O2 benchmarks/compare.luau -a <group> [rounds] [ms] [sizes] [snapshot]
+-- `group` is hash, mac, aead, xor, envelope, curve, encoding, checksum, stream or all. Use prepared or changing for separate curve workloads. `sizes` is
+-- primary (64 B, 1 KiB, 64 KiB), small, or large. An optional snapshot under build/, such as pass10/start, replaces previous.
+-- Pass none as the snapshot to time only original, munire and the reference.
 local Munire = require("../src")
 
 local arguments: { string? } = { ... }
@@ -23,17 +24,24 @@ local function prepared(path: string): any
 	return load("../build/" .. path)
 end
 local Original: typeof(Munire) = prepared("original")
--- An optional pre-edit source snapshot under build/, such as ed-before3 or rw-start.
--- "checkpoint" names build/curve-start.
-local snapshot = if GROUP == "curve" or GROUP == "changing" or GROUP == "prepared" then arguments[5] else nil
+-- An optional pre-edit source snapshot under build/, such as ed-before3, rw-start or pass10/start.
+-- "checkpoint" names build/curve-start. "none" skips both previous and a checkpoint.
+local snapshotArg = arguments[5]
+local skipPrior = snapshotArg == "none"
+local snapshot = if skipPrior then nil else snapshotArg
 local checkpoint = snapshot ~= nil
 local previousName = if checkpoint then "checkpoint" else "previous"
-local Previous: typeof(Munire) =
-	prepared(if snapshot == "checkpoint" then "curve-start" elseif snapshot then snapshot else "previous")
+local Previous: typeof(Munire) = if skipPrior
+	then Munire
+	else prepared(if snapshot == "checkpoint" then "curve-start" elseif snapshot then snapshot else "previous")
 local Aes = prepared("compat/Encryption/AES")
 local ChaCha = prepared("compat/Encryption/AEAD")
 local Ed25519 = prepared("compat/Verification/Ed25519")
 local X25519 = prepared("compat/Verification/X25519")
+-- NewHMAC and HKDF come from the SHA-2 modules and call Hashing/HMAC and Hashing/HKDF.
+local RefSha256 = prepared("compat/Hashing/SHA2/SHA256")
+local RefSha512 = prepared("compat/Hashing/SHA2/SHA512")
+local RefBase64 = prepared("compat/Utilities/Base64")
 local HASHES: { [string]: { string } } = {
 	["SHA-256"] = { "sha256", "Hashing/SHA2/SHA256" },
 	["SHA-512"] = { "sha512", "Hashing/SHA2/SHA512" },
@@ -45,8 +53,13 @@ local HASHES: { [string]: { string } } = {
 local LIBRARIES = { previousName, "original", "munire", "rbx-cryptography", "rbx-cryptography split" }
 
 local key, nonce, longNonce = buffer.create(32), buffer.create(12), buffer.create(24)
+local chaskeyKey = buffer.create(16)
 local empty = buffer.create(0)
+local hkdfSalt, hkdfInfo = buffer.fromstring("salt"), buffer.fromstring("info")
 buffer.fill(key, 0, 7)
+buffer.fill(chaskeyKey, 0, 7)
+-- Prepared Chaskey keeps key setup outside the timed call.
+local chaskeyPrepared = Munire.chaskey12.prepare(chaskeyKey)
 local counter = 0
 local function advance()
 	counter += 1
@@ -139,7 +152,11 @@ local function versions(call: (library: typeof(Munire)) -> any, sincePrevious: b
 			return call(Original)
 		end,
 	}
-	if sincePrevious and (arguments[4] or "primary") == "primary" then
+	local includePrior = if skipPrior
+		then false
+		elseif checkpoint then true
+		else sincePrevious and (arguments[4] or "primary") == "primary"
+	if includePrior then
 		runs[previousName] = function()
 			return call(Previous)
 		end
@@ -199,20 +216,32 @@ for _, size in sizes do
 	end
 
 	if wants("mac") then
-		compare(
-			"HMAC-SHA256",
-			size,
-			versions(function(library)
-				return library.hmacSha256(key, data)
-			end, true)
-		)
-		compare(
-			"HMAC-SHA512",
-			size,
-			versions(function(library)
-				return library.hmacSha512(key, data)
-			end, true)
-		)
+		local hmac256 = versions(function(library)
+			return library.hmacSha256(key, data)
+		end, true)
+		-- Create a handle for each call, as Munire derives the key for each call.
+		hmac256["rbx-cryptography"] = function()
+			return RefSha256.NewHMAC(key).Compute(data)
+		end
+		compare("HMAC-SHA256", size, hmac256)
+		local hmac512 = versions(function(library)
+			return library.hmacSha512(key, data)
+		end, true)
+		hmac512["rbx-cryptography"] = function()
+			return RefSha512.NewHMAC(key).Compute(data)
+		end
+		compare("HMAC-SHA512", size, hmac512)
+		-- Reduced-round and prepared MACs exist only on the current tree.
+		compare("Chaskey-12", size, {
+			munire = function()
+				return Munire.chaskey12.mac(chaskeyKey, data)
+			end,
+		})
+		compare("Chaskey-12 prepared", size, {
+			munire = function()
+				return chaskeyPrepared.mac(data)
+			end,
+		})
 	end
 
 	if wants("aead") then
@@ -240,6 +269,18 @@ for _, size in sizes do
 			return runs
 		end
 		compare("ChaCha20-Poly1305", size, ciphers("chacha20poly1305", ChaCha.ChaCha20Poly1305, nonce, true))
+		compare("ChaCha12-Poly1305", size, {
+			munire = function()
+				advance()
+				return Munire.chacha12poly1305.seal(key, nonce, data, empty)
+			end,
+		})
+		compare("ChaCha8-Poly1305", size, {
+			munire = function()
+				advance()
+				return Munire.chacha8poly1305.seal(key, nonce, data, empty)
+			end,
+		})
 		compare("XChaCha20-Poly1305", size, ciphers("xchacha20poly1305", ChaCha.XChaCha20Poly1305, longNonce))
 		compare("AES-256-GCM", size, ciphers("aesgcm", Aes, nonce, true))
 		local sealed = Munire.chacha20poly1305.seal(key, nonce, data)
@@ -251,6 +292,17 @@ for _, size in sizes do
 				return library.chacha20poly1305.open(key, iv, sealed)
 			end)
 		)
+	end
+
+	if wants("xor") then
+		for _, name in { "chacha20", "chacha12", "chacha8" } do
+			compare(`{name}.xor`, size, {
+				munire = function()
+					advance()
+					return (Munire :: any)[name].xor(key, nonce, data, 0)
+				end,
+			})
+		end
 	end
 
 	if wants("envelope") then
@@ -275,20 +327,24 @@ for _, size in sizes do
 	if wants("encoding") and size <= 1048576 then
 		for _, field in { "hex", "base64", "base64url" } do
 			local encoded = (Munire.encoding :: any)[field](data)
-			compare(
-				field,
-				size,
-				versions(function(library)
-					return (library.encoding :: any)[field](data)
-				end)
-			)
-			compare(
-				"un" .. field,
-				size,
-				versions(function(library)
-					return (library.encoding :: any)["un" .. field](encoded)
-				end)
-			)
+			local encode = versions(function(library)
+				return (library.encoding :: any)[field](data)
+			end)
+			local decode = versions(function(library)
+				return (library.encoding :: any)["un" .. field](encoded)
+			end)
+			if field == "base64" then
+				-- The reference returns a buffer. Compare checks the bytes.
+				encode["rbx-cryptography"] = function()
+					return RefBase64.Encode(data)
+				end
+				local encodedBytes = buffer.fromstring(encoded)
+				decode["rbx-cryptography"] = function()
+					return assert(RefBase64.Decode(encodedBytes))
+				end
+			end
+			compare(field, size, encode)
+			compare("un" .. field, size, decode)
 		end
 	end
 
@@ -315,13 +371,13 @@ end
 
 if wants("mac") then
 	for _, length in { 32, 256 } do
-		compare(
-			`HKDF-SHA256 to {length} bytes`,
-			nil,
-			versions(function(library)
-				return library.hkdfSha256(key, "salt", "info", length)
-			end)
-		)
+		local runs = versions(function(library)
+			return library.hkdfSha256(key, "salt", "info", length)
+		end)
+		runs["rbx-cryptography"] = function()
+			return RefSha256.HKDF(key, length, hkdfInfo, hkdfSalt)
+		end
+		compare(`HKDF-SHA256 to {length} bytes`, nil, runs)
 	end
 end
 
@@ -441,7 +497,9 @@ if wants("curve") or GROUP == "changing" then
 				local expected = printable(entry.call(Munire, input))
 				assert(expected == printable(entry.reference(input)))
 				assert(expected == printable(entry.call(Original, input)))
-				assert(expected == printable(entry.call(Previous, input)))
+				if not skipPrior then
+					assert(expected == printable(entry.call(Previous, input)))
+				end
 			end
 		end
 		if GROUP ~= "changing" then
@@ -462,7 +520,11 @@ if wants("curve") or GROUP == "changing" then
 			end
 		end
 		local runs: Runs = { ["rbx-cryptography"] = rotate(entry.reference) }
-		for name, library in { munire = Munire, original = Original, [previousName] = Previous } do
+		local libraries: { [string]: typeof(Munire) } = { munire = Munire, original = Original }
+		if not skipPrior then
+			libraries[previousName] = Previous
+		end
+		for name, library in libraries do
 			runs[name] = rotate(function(input)
 				return entry.call(library, input)
 			end)

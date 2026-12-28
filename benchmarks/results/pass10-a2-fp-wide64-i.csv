@@ -1,0 +1,28 @@
+library,measure,value
+wide64,load ms,70.434
+wide64,retained KiB after load,1410
+wide64,first ed25519.publicKey us,8057.2
+wide64,first ed25519.sign us,1515.3
+wide64,first ed25519.verify us,3501.2
+wide64,first x25519.sharedSecret us,1633.3
+wide64,first sha256 us,145.9
+wide64,first sha512 us,300.6
+wide64,first blake3 us,91.8
+wide64,first hmacSha256 us,171.9
+wide64,first hkdfSha256 us,89.9
+wide64,first chacha20poly1305.seal us,236.8
+wide64,first aesgcm.seal us,262.4
+wide64,first chacha12poly1305.seal us,94.5
+wide64,first chacha8poly1305.seal us,72.2
+wide64,first chacha20.xor us,117.5
+wide64,first chacha12.xor us,73.0
+wide64,first chacha8.xor us,50.5
+wide64,first chaskey12.mac us,64.0
+wide64,first chaskey12 prepared mac us,63.3
+wide64,first crc32 us,117.2
+wide64,first unbase64 us,175.6
+wide64,retained KiB after first calls,1611
+wide64,first prepare us,8595.5
+wide64,first prepared verify us,8514.2
+wide64,sampled heap growth KiB during setup,1024
+wide64,retained KiB with verifier and base table,145

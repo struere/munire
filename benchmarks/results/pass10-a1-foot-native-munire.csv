@@ -1,0 +1,49 @@
+library,measure,value
+munire,load ms,225.286
+munire,retained KiB after load,1401
+munire,first ed25519.publicKey us,818.2
+munire,first ed25519.sign us,69.0
+munire,first ed25519.verify us,282.9
+munire,first x25519.sharedSecret us,74.1
+munire,first sha256 us,5.8
+munire,first sha512 us,7.8
+munire,first blake3 us,3.6
+munire,first hmacSha256 us,6.9
+munire,first hkdfSha256 us,7.1
+munire,first chacha20poly1305.seal us,8.4
+munire,first aesgcm.seal us,19.4
+munire,first chacha12poly1305.seal us,3.5
+munire,first chacha8poly1305.seal us,2.7
+munire,first chacha20.xor us,3.1
+munire,first chacha12.xor us,1.6
+munire,first chacha8.xor us,1.2
+munire,first chaskey12.mac us,3.3
+munire,first chaskey12 prepared mac us,2.6
+munire,first crc32 us,36.6
+munire,first unbase64 us,4.6
+munire,retained KiB after first calls,1542
+munire,first prepare us,709.8
+munire,first prepared verify us,872.2
+munire,sampled heap growth KiB during setup,1024
+munire,retained KiB with verifier and base table,145
+munire,allocated bytes per ed25519.publicKey,2304
+munire,allocated bytes per ed25519.sign,3552
+munire,allocated bytes per ed25519.verify,3312
+munire,allocated bytes per x25519.sharedSecret,2384
+munire,allocated bytes per sha256,32
+munire,allocated bytes per sha512,64
+munire,allocated bytes per blake3,32
+munire,allocated bytes per hmacSha256,112
+munire,allocated bytes per hkdfSha256,512
+munire,allocated bytes per chacha20poly1305.seal,1088
+munire,allocated bytes per aesgcm.seal,1088
+munire,allocated bytes per chacha12poly1305.seal,1088
+munire,allocated bytes per chacha8poly1305.seal,1088
+munire,allocated bytes per chacha20.xor,1024
+munire,allocated bytes per chacha12.xor,1024
+munire,allocated bytes per chacha8.xor,1024
+munire,allocated bytes per chaskey12.mac,16
+munire,allocated bytes per chaskey12 prepared mac,16
+munire,allocated bytes per crc32,0
+munire,allocated bytes per unbase64,32
+munire,allocated bytes per prepared verify,2592

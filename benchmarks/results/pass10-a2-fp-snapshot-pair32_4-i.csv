@@ -1,0 +1,28 @@
+library,measure,value
+snapshot-pair32_4,load ms,71.885
+snapshot-pair32_4,retained KiB after load,1404
+snapshot-pair32_4,first ed25519.publicKey us,7962.8
+snapshot-pair32_4,first ed25519.sign us,1617.2
+snapshot-pair32_4,first ed25519.verify us,3420.2
+snapshot-pair32_4,first x25519.sharedSecret us,1670.7
+snapshot-pair32_4,first sha256 us,147.4
+snapshot-pair32_4,first sha512 us,306.8
+snapshot-pair32_4,first blake3 us,94.2
+snapshot-pair32_4,first hmacSha256 us,171.7
+snapshot-pair32_4,first hkdfSha256 us,92.9
+snapshot-pair32_4,first chacha20poly1305.seal us,151.2
+snapshot-pair32_4,first aesgcm.seal us,259.4
+snapshot-pair32_4,first chacha12poly1305.seal us,95.4
+snapshot-pair32_4,first chacha8poly1305.seal us,73.5
+snapshot-pair32_4,first chacha20.xor us,117.0
+snapshot-pair32_4,first chacha12.xor us,72.7
+snapshot-pair32_4,first chacha8.xor us,50.5
+snapshot-pair32_4,first chaskey12.mac us,63.2
+snapshot-pair32_4,first chaskey12 prepared mac us,62.8
+snapshot-pair32_4,first crc32 us,121.5
+snapshot-pair32_4,first unbase64 us,167.3
+snapshot-pair32_4,retained KiB after first calls,1574
+snapshot-pair32_4,first prepare us,8126.1
+snapshot-pair32_4,first prepared verify us,8770.7
+snapshot-pair32_4,sampled heap growth KiB during setup,1023
+snapshot-pair32_4,retained KiB with verifier and base table,144
