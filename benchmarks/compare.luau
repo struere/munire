@@ -424,7 +424,9 @@ end
 if wants("mac") then
 	for _, length in { 32, 256 } do
 		local runs = versions(function(library)
-			return library.hkdfSha256(key, "salt", "info", length)
+			-- Both libraries get the same prebuilt salt and info buffers, so neither pays a
+			-- string conversion the other does not. Before Pass 11 only Munire got strings.
+			return library.hkdfSha256(key, hkdfSalt, hkdfInfo, length)
 		end)
 		runs["rbx-cryptography"] = function()
 			return RefSha256.HKDF(key, length, hkdfInfo, hkdfSalt)
