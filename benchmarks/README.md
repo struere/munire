@@ -1,6 +1,6 @@
 # Munire performance
 
-The [curve report](PASS7.md) compares the current source with 0.1.0 and the reference.
+The [curve report](PASS9.md) compares the current source with 0.1.0 and the reference.
 The tables below record the 0.1.0 release.
 
 Measured in standalone Luau 0.748.0 at `-O2` on a Core i7-12700F under Windows, pinned to its

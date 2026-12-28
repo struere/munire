@@ -6,6 +6,7 @@
 
 local Edwards = require("./Edwards25519")
 local Sha512 = require("./Sha512")
+local Split = require("./Split25519")
 
 local KEY_SIZE = 32
 local SIGNATURE_SIZE = 64
@@ -1258,28 +1259,45 @@ local function matchesCommitment(expected: Edwards.Projective, commitment: buffe
 	return difference == 0 and not isIdentity
 end
 
+local ZERO = buffer.create(KEY_SIZE)
+
+-- The encoding of the identity, which has order 1.
+local IDENTITY = buffer.create(KEY_SIZE)
+buffer.writeu8(IDENTITY, 0, 1)
+
+local function isIdentityEncoding(bytes: buffer): boolean
+	for offset = 0, KEY_SIZE - 4, 4 do
+		if buffer.readu32(bytes, offset) ~= buffer.readu32(IDENTITY, offset) then
+			return false
+		end
+	end
+	return true
+end
+
 -- Checks a signature. A key or signature of the wrong length yields false.
 --
 -- Stricter than RFC 8032 requires: the public key A and commitment R must be canonical
 -- encodings of points of order exactly L, and the equation S B = R + k A is checked without
--- multiplying by the cofactor.
+-- multiplying by the cofactor. With k = c / d modulo L and d odd, the check d S B = d R + c A
+-- is equivalent and needs half the doublings. See docs/DESIGN.md.
 local function verify(public: buffer, message: buffer, signature: buffer): boolean
 	if buffer.len(public) ~= KEY_SIZE or buffer.len(signature) ~= SIGNATURE_SIZE then
 		return false
 	end
 	local commitment, response = slice(signature, 0), slice(signature, KEY_SIZE)
-	if not isReducedScalar(response) then
+	if not isReducedScalar(response) or isIdentityEncoding(commitment) then
 		return false
 	end
 	local point = Edwards.decode(public)
 	if not point then
 		return false
 	end
-	local expected = Edwards.subtractMultiple(response, hashToScalar(join(commitment, public), message), point)
-	if not expected then
+	local r = Edwards.decode(commitment)
+	if not r or not Edwards.inPrimeOrderSubgroup(point) then
 		return false
 	end
-	return matchesCommitment(expected, commitment)
+	local c, cNegative, d = Split.split(hashToScalar(join(commitment, public), message))
+	return Edwards.checkSplit(multiplyAdd(d, response, ZERO), c, cNegative, d, point, r)
 end
 
 -- A public key checked once, with the comb that speeds up its multiples.

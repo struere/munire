@@ -5532,8 +5532,11 @@ end
 -- END GENERATED
 
 -- Returns a^(2^250 - 1) for the square-root exponentiation.
+-- Scratch for powRoot, whose callers pass public values only. The result is fresh.
+local CHAIN_A11, CHAIN_U, CHAIN_V = element(), element(), element()
+
 local function powChain(a: buffer): buffer
-	local a11, t, u, v = element(), element(), element(), element()
+	local a11, t, u, v = CHAIN_A11, element(), CHAIN_U, CHAIN_V
 	square(t, a) -- 2
 	squareTimes(u, t, 2) -- 8
 	mul(u, u, a) -- 9

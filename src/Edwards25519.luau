@@ -39,6 +39,9 @@ Field.scale(D2, D, 2)
 local SQRT_MINUS_ONE = constant("b0a00e4a271beec478e42fad0618432fa7d7fb3d99004d2b0bdfc14f8024832b")
 local BASE_X = constant("1ad5258f602d56c9b2a7259560c72c695cdcd6fd31e2a4c0fe536ecdd3366921")
 local BASE_Y = constant("5866666666666666666666666666666666666666666666666666666666666666")
+-- 2^127 B, from tests/Spec/split.py, for the upper half of a split verification scalar.
+local HIGH_BASE_X = constant("93033681ace42009354c45b21e4c1421e6e98a7b8dfe1ec63ec135fae7704e1d")
+local HIGH_BASE_Y = constant("612ec2dd9557d1ab80e86317b548e48a119e72be858d510af29fe01ca907287b")
 
 -- Constants for the subgroup test in `inPrimeOrderSubgroup`. The isogenous curve is
 -- y^2 = x (x^2 - 2 A x + A^2 - 4), with A = 486662. Q = (Q_X, Q_Y) is a point of order 4 on it
@@ -369,12 +372,28 @@ end
 
 -- Rewrites a scalar below 2^253 as signed odd digits, at least `width` bits apart and
 -- below 2^(width - 1) in size. Byte i has weight 2^i.
-local function signedDigits(scalar: buffer, width: number, sign: number): buffer
-	local digits = buffer.create(256)
+local function signedDigits(scalar: buffer, width: number, sign: number, into: buffer?): (buffer, number)
+	local digits = into or buffer.create(256)
+	if into then
+		buffer.fill(into, 0, 0)
+	end
 	local carry = 0
 	local i = 0
+	local top = 0
 	local radix = 2 ^ width
+	-- Every bit from `length` up is zero.
+	local length = 0
+	for at = 31, 0, -1 do
+		local byte = buffer.readu8(scalar, at)
+		if byte ~= 0 then
+			length = 8 * at + 32 - bit32.countlz(byte)
+			break
+		end
+	end
 	while i < 256 do
+		if i >= length and carry == 0 then
+			break
+		end
 		local at = math.min(i // 8, 30)
 		local bits = bit32.rshift(buffer.readu16(scalar, at), i - 8 * at)
 		if bit32.band(bits, 1) == carry then
@@ -384,9 +403,10 @@ local function signedDigits(scalar: buffer, width: number, sign: number): buffer
 		local digit = bit32.band(bits, radix - 1) + carry
 		carry = digit // (radix / 2)
 		buffer.writei8(digits, i, sign * (digit - carry * radix))
+		top = i + 1
 		i += width
 	end
-	return digits
+	return digits, top
 end
 
 local POINT_WIDTH = 5
@@ -534,26 +554,40 @@ local function encodeBasePair(secret: buffer, nonce: buffer): (buffer, buffer)
 end
 
 -- Decodes a point, or returns nil if the encoding is not canonical or not on the curve.
-local function decode(bytes: buffer): Point?
-	local sign = buffer.readbits(bytes, 255, 1)
-	local y = Field.decode(bytes)
-	local canonical = Field.encode(y)
-	buffer.writebits(canonical, 255, 1, sign)
-	for offset = 0, KEY_SIZE - 4, 4 do
-		if buffer.readu32(canonical, offset) ~= buffer.readu32(bytes, offset) then
-			return nil
+-- Whether the low 255 bits are below p = 2^255 - 19, comparing 32-bit words from the top.
+local function isCanonical(bytes: buffer): boolean
+	if bit32.band(buffer.readu32(bytes, 28), 0x7FFFFFFF) ~= 0x7FFFFFFF then
+		return true
+	end
+	for offset = 24, 4, -4 do
+		if buffer.readu32(bytes, offset) ~= 0xFFFFFFFF then
+			return true
 		end
 	end
+	return buffer.readu32(bytes, 0) < 0xFFFFFFED
+end
+
+-- Scratch for decoding and the subgroup test, which only see public values.
+local DECODE_U, DECODE_V, DECODE_UV3, DECODE_CHECK = element(), element(), element(), element()
+local SUBGROUP_D, SUBGROUP_N, SUBGROUP_K, SUBGROUP_M = element(), element(), element(), element()
+local SUBGROUP_SHIFTED, SUBGROUP_DD = element(), element()
+
+local function decode(bytes: buffer): Point?
+	if not isCanonical(bytes) then
+		return nil
+	end
+	local sign = buffer.readbits(bytes, 255, 1)
+	local y = Field.decode(bytes)
 
 	-- x^2 = u / v, with u = y^2 - 1 and v = d y^2 + 1.
-	local u, v, x, t = element(), element(), element(), element()
+	local u, v, x, t = DECODE_U, DECODE_V, element(), element()
 	square(t, y)
 	sub(u, t, ONE)
 	mul(v, t, D)
 	add(v, v, ONE)
 
 	-- The candidate root is u v^3 (u v^7)^((p - 5) / 8).
-	local uv3 = element()
+	local uv3 = DECODE_UV3
 	square(t, v)
 	mul(uv3, t, v)
 	mul(uv3, uv3, u)
@@ -563,7 +597,7 @@ local function decode(bytes: buffer): Point?
 	mul(x, t, uv3)
 
 	-- v x^2 is u for a root, or -u for a root after multiplying by sqrt(-1).
-	local check = element()
+	local check = DECODE_CHECK
 	square(check, x)
 	mul(check, check, v)
 	sub(t, check, u)
@@ -597,7 +631,7 @@ local function inPrimeOrderSubgroup(a: Point): boolean
 	if isZero(x) then
 		return false
 	end
-	local v, t, check = element(), element(), element()
+	local v, t, check = DECODE_U, DECODE_V, DECODE_CHECK
 	square(v, y)
 	mul(v, v, D)
 	add(v, v, ONE)
@@ -616,7 +650,7 @@ local function inPrimeOrderSubgroup(a: Point): boolean
 	end
 
 	-- x(A') = N / D and y(A') = 2 i x t N / D^2, with D = 1 - y.
-	local d, n, k, m = element(), element(), element(), element()
+	local d, n, k, m = SUBGROUP_D, SUBGROUP_N, SUBGROUP_K, SUBGROUP_M
 	sub(d, ONE, y)
 	add(n, ONE, y)
 	add(n, n, n)
@@ -626,14 +660,14 @@ local function inPrimeOrderSubgroup(a: Point): boolean
 	add(n, n, k)
 	Field.scale(n, n, 1)
 	-- N - (A + 2) D = 4 y + 2 c i t.
-	local shifted = element()
+	local shifted = SUBGROUP_SHIFTED
 	add(shifted, y, y)
 	add(shifted, shifted, shifted)
 	add(shifted, shifted, k)
 	Field.scale(shifted, shifted, 1)
 
 	-- M = D^2 l(A') = 2 i x t N - Q_Y D^2 - TANGENT D (N - Q_X D).
-	local dd = element()
+	local dd = SUBGROUP_DD
 	square(dd, d)
 	mul(m, x, t)
 	mul(m, m, TWO_I)
@@ -701,7 +735,151 @@ local function subtractMultiple(response: buffer, challenge: buffer, a: Point): 
 	end
 
 	local digits = signedDigits(challenge, POINT_WIDTH, -1)
-	return multiplyPublic(digits, entries, signedDigits(response, BASE_WIDTH, 1))
+	return multiplyPublic(digits, entries, (signedDigits(response, BASE_WIDTH, 1)))
+end
+
+-- Scratch for public verification values only. Verification never yields, so one set
+-- serves every call. Entry 1 of each table is affine and has no z2.
+local function cachedTable(): { Cached }
+	local entries: { Cached } = table.create(8)
+	for i = 1, 8 do
+		entries[i] = { plus = element(), minus = element(), t2d = element(), z2 = if i > 1 then element() else nil }
+	end
+	return entries
+end
+local POINT_TABLE, COMMITMENT_TABLE = cachedTable(), cachedTable()
+local LOW, HIGH = buffer.create(32), buffer.create(32)
+local LOW_DIGITS, HIGH_DIGITS, C_DIGITS, D_DIGITS =
+	buffer.create(256), buffer.create(256), buffer.create(256), buffer.create(256)
+local VERIFY = buffer.create(FENCE + 1)
+local CHECK = element()
+
+-- Writes the workspace point into `entry` as the cached second operand of an addition.
+local function cacheWorkspace(w: buffer, entry: Cached)
+	local plus, minus, t2d, z2 = entry.plus, entry.minus, entry.t2d, entry.z2 :: buffer
+	for i = 0, ELEMENT_SIZE - 8, 8 do
+		local x, y = readf64(w, i), readf64(w, ELEMENT_SIZE + i)
+		writef64(plus, i, y + x)
+		writef64(minus, i, y - x)
+		writef64(z2, i, 2 * readf64(w, 2 * ELEMENT_SIZE + i))
+	end
+	buffer.copy(t2d, 0, w, 3 * ELEMENT_SIZE, ELEMENT_SIZE)
+	mul(t2d, t2d, D2)
+end
+
+-- Odd multiples 1, 3, ..., 15 of a public affine point from `decode`, written into
+-- `entries`. The workspace is left holding 15 times the point.
+local function oddCachedInto(a: Point, entries: { Cached }, w: buffer)
+	local first = entries[1]
+	add(first.plus, a.y, a.x)
+	sub(first.minus, a.y, a.x)
+	mul(first.t2d, a.t, D2)
+	local function load()
+		buffer.copy(w, 0, a.x)
+		buffer.copy(w, ELEMENT_SIZE, a.y)
+		buffer.copy(w, 2 * ELEMENT_SIZE, a.z)
+		buffer.copy(w, 3 * ELEMENT_SIZE, a.t)
+	end
+	load()
+	doublePoint(w, true, FENCE, 1)
+	-- The last entry doubles as the step until it is overwritten.
+	local step = entries[8]
+	cacheWorkspace(w, step)
+	load()
+	for i = 2, 8 do
+		addPublic(w, step, false, true)
+		cacheWorkspace(w, entries[i])
+	end
+end
+
+-- Odd multiples of 2^127 B, for the upper half of a split base scalar. Public use only.
+local oddHighBase: { Cached }? = nil
+local function getOddHighBase(): { Cached }
+	if oddHighBase then
+		return oddHighBase
+	end
+	local point = { x = element(), y = element(), z = one(), t = element() }
+	buffer.copy(point.x, 0, HIGH_BASE_X)
+	buffer.copy(point.y, 0, HIGH_BASE_Y)
+	mul(point.t, HIGH_BASE_X, HIGH_BASE_Y)
+	local entries = cacheAffine(oddMultiples(point, 2 ^ (BASE_WIDTH - 2)))
+	oddHighBase = entries
+	return entries
+end
+
+-- Adds the multiple of one digit, if any. Runs in variable time on public digits.
+local function addDigit(w: buffer, digit: number, entries: { Cached }, keepT: boolean)
+	if digit ~= 0 then
+		addPublic(w, entries[(math.abs(digit) + 1) // 2], digit < 0, keepT)
+	end
+end
+
+-- Whether low B + high 2^127 B + c A + d R is the identity, where `c` and `d` hold signed
+-- digits of the multipliers of A and R. Every input is public. A projective result
+-- (X : Y : Z) is the identity exactly when X = 0 and Y = Z.
+local function sumsToIdentity(
+	w: buffer,
+	top: number,
+	low: buffer,
+	high: buffer,
+	c: buffer,
+	a: { Cached },
+	d: buffer,
+	r: { Cached }
+): boolean
+	local base, highBase = getOddBase(), getOddHighBase()
+	local previous = 0
+	for i = top, 1, -1 do
+		local x, y = buffer.readi8(low, i - 1), buffer.readi8(high, i - 1)
+		local u, v = buffer.readi8(c, i - 1), buffer.readi8(d, i - 1)
+		if x == 0 and y == 0 and u == 0 and v == 0 then
+			continue
+		end
+		if previous ~= 0 then
+			doublePoint(w, true, FENCE, previous - i)
+		end
+		previous = i
+		addDigit(w, x, base, y ~= 0 or u ~= 0 or v ~= 0)
+		addDigit(w, y, highBase, u ~= 0 or v ~= 0)
+		addDigit(w, u, a, v ~= 0)
+		addDigit(w, v, r, false)
+	end
+	if previous > 1 then
+		doublePoint(w, false, FENCE, previous - 1)
+	end
+	buffer.copy(CHECK, 0, w, 0, ELEMENT_SIZE)
+	if not isZero(CHECK) then
+		return false
+	end
+	for i = 0, ELEMENT_SIZE - 8, 8 do
+		writef64(CHECK, i, readf64(w, ELEMENT_SIZE + i) - readf64(w, 2 * ELEMENT_SIZE + i))
+	end
+	return isZero(CHECK)
+end
+
+-- Checks S B = R + k A for public values, given A of order exactly L and k = c / d modulo
+-- L with d odd. `scaled` is d S modulo L. Multiplying by d preserves the check: d is a unit
+-- modulo L, and an odd multiple of a nonzero point of order 2, 4 or 8 is never the
+-- identity. So the 2-power torsion of R must vanish, as in the direct comparison.
+local function checkSplit(scaled: buffer, c: buffer, cNegative: boolean, d: buffer, a: Point, r: Point): boolean
+	local w = VERIFY
+	-- scaled = low + 2^127 high, with low below 2^127 and high below 2^126. The upper 16
+	-- bytes of both stay zero.
+	buffer.copy(LOW, 0, scaled, 0, 16)
+	buffer.writeu8(LOW, 15, bit32.band(buffer.readu8(LOW, 15), 0x7F))
+	for at = 0, 12, 4 do
+		buffer.writeu32(HIGH, at, buffer.readbits(scaled, 127 + 8 * at, 32))
+	end
+	oddCachedInto(a, POINT_TABLE, w)
+	oddCachedInto(r, COMMITMENT_TABLE, w)
+	buffer.fill(w, 0, 0)
+	setIdentity(w)
+	local low, lowTop = signedDigits(LOW, BASE_WIDTH, 1, LOW_DIGITS)
+	local high, highTop = signedDigits(HIGH, BASE_WIDTH, 1, HIGH_DIGITS)
+	local cDigits, cTop = signedDigits(c, POINT_WIDTH, if cNegative then 1 else -1, C_DIGITS)
+	local dDigits, dTop = signedDigits(d, POINT_WIDTH, -1, D_DIGITS)
+	local top = math.max(lowTop, highTop, cTop, dTop)
+	return sumsToIdentity(w, top, low, high, cDigits, POINT_TABLE, dDigits, COMMITMENT_TABLE)
 end
 
 -- The u-coordinate of the matching point on curve25519, (1 + y) / (1 - y).
@@ -724,6 +902,8 @@ return table.freeze({
 	decode = decode,
 	multiplyBase = multiplyBase,
 	subtractMultiple = subtractMultiple,
+	checkSplit = checkSplit,
+	signedDigits = signedDigits,
 	inPrimeOrderSubgroup = inPrimeOrderSubgroup,
 	buildComb = buildComb,
 	subtractMultipleWithComb = subtractMultipleWithComb,

@@ -1,0 +1,35 @@
+library,measure,value
+pass9/start,load ms,168.509
+pass9/start,retained KiB after load,1066
+pass9/start,first ed25519.publicKey us,829.5
+pass9/start,first ed25519.sign us,65.8
+pass9/start,first ed25519.verify us,228.8
+pass9/start,first x25519.sharedSecret us,74.3
+pass9/start,first sha256 us,4.4
+pass9/start,first sha512 us,8.0
+pass9/start,first blake3 us,2.8
+pass9/start,first hmacSha256 us,6.8
+pass9/start,first hkdfSha256 us,5.8
+pass9/start,first chacha20poly1305.seal us,7.4
+pass9/start,first aesgcm.seal us,18.9
+pass9/start,first crc32 us,30.4
+pass9/start,first unbase64 us,4.8
+pass9/start,retained KiB after first calls,1173
+pass9/start,first prepare us,673.2
+pass9/start,first prepared verify us,809.0
+pass9/start,sampled heap growth KiB during setup,1026
+pass9/start,retained KiB with verifier and base table,144
+pass9/start,allocated bytes per ed25519.publicKey,2672
+pass9/start,allocated bytes per ed25519.sign,4032
+pass9/start,allocated bytes per ed25519.verify,12864
+pass9/start,allocated bytes per x25519.sharedSecret,2384
+pass9/start,allocated bytes per sha256,32
+pass9/start,allocated bytes per sha512,64
+pass9/start,allocated bytes per blake3,32
+pass9/start,allocated bytes per hmacSha256,80
+pass9/start,allocated bytes per hkdfSha256,480
+pass9/start,allocated bytes per chacha20poly1305.seal,1088
+pass9/start,allocated bytes per aesgcm.seal,1088
+pass9/start,allocated bytes per crc32,0
+pass9/start,allocated bytes per unbase64,32
+pass9/start,allocated bytes per prepared verify,2816

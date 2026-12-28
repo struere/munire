@@ -294,7 +294,7 @@ Preparation is expensive. Each live verifier retains a 72 KiB table and 32 bytes
 key data plus runtime overhead. The first prepared verification builds another 72 KiB
 table shared by the module. Release the function to let the collector reclaim its key
 and table. Bound any collection of verifiers yourself. For occasional messages, use
-`verify`. See the [measurements](../benchmarks/PASS7.md) for setup and reuse costs.
+`verify`. See the [measurements](../benchmarks/PASS9.md#prepared-keys) for setup and reuse costs.
 
 This is pure Ed25519, without the prehash (`Ed25519ph`) or context (`Ed25519ctx`) variants. Verification is stricter than some libraries: the public key and `R` must be canonical, non-identity points of prime order, `S` must be reduced, and the check is cofactorless.
 

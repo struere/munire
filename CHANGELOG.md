@@ -4,6 +4,12 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made one-shot Ed25519 verification 1.19× faster in native code and 1.29×
+  faster in the interpreter by checking d S B = d R + c A, with k = c / d modulo L and
+  d odd, which halves the doublings. Acceptance is unchanged: the key and
+  commitment must still be canonical points of order exactly L, and odd d
+  keeps every torsion component of R. See the [verification measurements](benchmarks/PASS9.md).
+
 - Reduced first-use latency for Ed25519 and X25519 key derivation and
   Ed25519 verifier preparation by reusing doubled points and normalizing
   all tables together. See the [setup measurements](benchmarks/PASS7.md).

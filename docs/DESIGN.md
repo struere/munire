@@ -119,14 +119,26 @@ routine with the optional projective Z multiplication. The fixed-base scan overw
 selected-coordinate buffers with X, Y and Z before returning them to the caller,
 which wipes them after encoding. T stays in the wiped workspace.
 
-One-shot verification uses width five for the variable point and width eight for
-the public base point. The latter uses 64 cached odd multiples. Each nonzero
-digit has magnitude at most 127. Verification stores signed digits in two
-256-byte buffers, groups consecutive doublings and computes T only before
-an addition. Only public values use this
-variable-time path. One-shot verification checks the subgroup on every call. During
-table initialization, batch inversion reuses the discarded T coordinates for
-prefix products. It consumes its private inputs and retains no secret values.
+One-shot verification writes the challenge k as c / d modulo L, with c and d near
+2^127 and d odd, and checks d S B = d R + c A. That needs about 127 doublings
+instead of 253. `Split25519.luau` runs the extended Euclidean algorithm on L and k
+and stops once the remainder falls below 2^126 (Pornin, ePrint 2020/454). Lehmer's
+method batches the leading quotients in double precision. Every update is an
+integer combination of the two lattice vectors, so the relation c = d k modulo L
+holds whatever the quotients, and only the lengths depend on them. When the last
+cofactor is even, the shorter of its two neighbours is used. Both are odd because
+the two basis vectors have determinant L. Over 20,000 uniform challenges and edge
+cases, the longer half had at most 126 bits in 71% of cases and at most 129 bits in
+99.3%.
+
+The product d S modulo L splits at bit 127 into halves for B and 2^127 B. Each
+uses 64 cached odd multiples with width eight. A and R use width five over
+their first eight odd multiples, built in the private workspace into reused
+tables. 2^127 B is an embedded constant from `tests/Spec/split.py`. Consecutive
+doublings are grouped, and T is computed only before an addition. Only public values use this variable-time path and its module-level
+scratch, which verification fills afresh on every call and never yields across.
+During table initialization, batch inversion reuses the discarded T coordinates
+for prefix products. It consumes its private inputs and retains no secret values.
 
 The Ed25519 scalar generator uses 21-bit limbs with fixed offsets. Its bounds
 checks cover reduction of 64-byte digests and the product plus nonce used for
@@ -174,10 +186,21 @@ use. Each call uses a private workspace and eight rounds. Only the public respon
 and the challenge index these tables. Signing and key generation scan all entries.
 Reduced scalars are below L, so adding L to an even scalar cannot overflow 256 bits.
 
-Both paths require a reduced response and compare the canonical encoding of the
-computed point with the entire supplied commitment. The computed point belongs
-to the prime-order subgroup by construction. Rejecting the identity then enforces
+Both paths require a reduced response. The prepared path compares the canonical
+encoding of S B - k A with the entire supplied commitment. That point belongs to
+the prime-order subgroup by construction. Rejecting the identity then enforces
 exact prime order for the commitment without decoding it separately.
+
+One-shot verification decodes R instead, rejecting non-canonical and off-curve
+encodings and the identity encoding, as the comparison would. With A of order L,
+write R = R' + τ, where R' has order dividing L and τ order dividing 8. Then
+d (S B - k A - R) is the identity exactly when d (S B - k A - R') and d τ both are.
+The first holds exactly when S B - k A = R', because d is a unit modulo L. The
+second holds exactly when τ is the identity, because d is odd and the order of τ
+is a power of two. So the check accepts exactly the signatures the comparison
+accepts. The split spec tests this on all eight torsion cosets of R and against
+the direct comparison, which `Edwards25519` keeps as the reference. A projective
+result (X : Y : Z) is the identity when X = 0 and Y = Z.
 
 Signing derives the public key again each time. An API that took it as an argument would
 leak the secret key when given the wrong one.

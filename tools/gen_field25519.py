@@ -583,7 +583,7 @@ def prove():
     for i, bound in enumerate(join(m, k)):
         assert bound < 1 << (WEIGHT[i] + 52), "subgroup test encoding"
 
-    # Edwards25519.subtractMultiple: Y - Z, and every power chain takes a product.
+    # Edwards25519.subtractMultiple and checkSplit: Y - Z, and every power chain takes a product.
     for i, limb in enumerate(add(y, z)):
         check(limb, WEIGHT[i], f"identity check: limb {i}")
     mul(z, z, "inversion")

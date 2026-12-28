@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-MODULES = ("Ed25519", "Edwards25519", "Field25519", "Invert25519", "X25519")
+MODULES = ("Ed25519", "Edwards25519", "Field25519", "Invert25519", "Split25519", "X25519")
 
 
 def main():
@@ -19,6 +19,8 @@ def main():
         for root in roots or ["src"]:
             for target in ("x64_ms", "a64"):
                 files = [pathlib.Path(root) / (name + ".luau") for name in MODULES]
+                # Earlier snapshots predate some modules.
+                files = [path for path in files if path.exists()]
                 subprocess.run([compiler, "-O2", "--codegennull", "--target=" + target,
                                 "--record-stats=function", "--stats-file=" + str(stats), *files],
                                stdout=subprocess.DEVNULL, check=True)
