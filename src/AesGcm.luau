@@ -65,6 +65,11 @@ local STATE_SCRATCH = buffer.create(36)
 local RK_SCRATCH = buffer.create(240)
 local BLOCK_SCRATCH = buffer.create(BLOCK_SIZE)
 local TAG_SCRATCH = buffer.create(TAG_SIZE)
+-- Short GHASH stores a pair of nibble tables with one plane per word.
+local SHORT_PRODUCT0 = buffer.create(128)
+local SHORT_PRODUCT1 = buffer.create(128)
+local SHORT_PRODUCT2 = buffer.create(128)
+local SHORT_PRODUCT3 = buffer.create(128)
 local PRODUCTS_SCRATCH = buffer.create(32 * 256)
 -- 32 KiB byte table for the first eight GHASH bytes, filled on large calls and wiped after.
 local BYTE_SCRATCH = buffer.create(8 * 256 * 16)
@@ -2019,6 +2024,8 @@ local function absorbWide(
 end
 
 -- First eight bytes use the 32 KiB byte table; the last eight stay on nibble tables.
+-- Group four products per word and keep the table sub-offsets integral for native code.
+-- BEGIN GENERATED: tools/gen_ghash.py (hybrid)
 local function absorbHybrid(
 	y0: number,
 	y1: number,
@@ -2031,134 +2038,326 @@ local function absorbHybrid(
 	blocks: number
 ): (number, number, number, number)
 	for at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
-		local w0 = bxor(y0, byteswap(readu32(data, at)))
-		local w1 = bxor(y1, byteswap(readu32(data, at + 4)))
-		local w2 = bxor(y2, byteswap(readu32(data, at + 8)))
-		local w3 = bxor(y3, byteswap(readu32(data, at + 12)))
-		local e = lshift(rshift(w0, 24), 4)
-		local z0 = readu32(bytes, e)
-		local z1 = readu32(bytes, e + 4)
-		local z2 = readu32(bytes, e + 8)
-		local z3 = readu32(bytes, e + 12)
-		e = bor(lshift(band(rshift(w0, 16), 0xff), 4), 4096)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-		e = bor(lshift(band(rshift(w0, 8), 0xff), 4), 8192)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-		e = bor(lshift(band(w0, 0xff), 4), 12288)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-		e = bor(lshift(rshift(w1, 24), 4), 16384)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-		e = bor(lshift(band(rshift(w1, 16), 0xff), 4), 20480)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-		e = bor(lshift(band(rshift(w1, 8), 0xff), 4), 24576)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-		e = bor(lshift(band(w1, 0xff), 4), 28672)
-		z0 = bxor(z0, readu32(bytes, e))
-		z1 = bxor(z1, readu32(bytes, e + 4))
-		z2 = bxor(z2, readu32(bytes, e + 8))
-		z3 = bxor(z3, readu32(bytes, e + 12))
-
-		local a, b = bor(band(rshift(w2, 24), 0xf0), 4096), bor(band(rshift(w2, 20), 0xf0), 4352)
-		local c, d = bor(band(rshift(w2, 16), 0xf0), 4608), bor(band(rshift(w2, 12), 0xf0), 4864)
-		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
-		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
-		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
-		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
-		a, b = bor(band(rshift(w2, 8), 0xf0), 5120), bor(band(rshift(w2, 4), 0xf0), 5376)
-		c, d = bor(band(w2, 0xf0), 5632), bor(band(lshift(w2, 4), 0xf0), 5888)
-		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
-		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
-		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
-		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
-
-		a, b = bor(band(rshift(w3, 24), 0xf0), 6144), bor(band(rshift(w3, 20), 0xf0), 6400)
-		c, d = bor(band(rshift(w3, 16), 0xf0), 6656), bor(band(rshift(w3, 12), 0xf0), 6912)
-		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
-		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
-		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
-		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
-		a, b = bor(band(rshift(w3, 8), 0xf0), 7168), bor(band(rshift(w3, 4), 0xf0), 7424)
-		c, d = bor(band(w3, 0xf0), 7680), bor(band(lshift(w3, 4), 0xf0), 7936)
-		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
-		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
-		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
-		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
+		local w = bxor(y0, byteswap(readu32(data, at)))
+		local e0 = band(rshift(w, 20), 0xff0)
+		local e1 = bor(band(rshift(w, 12), 0xff0), 4096)
+		local e2 = bor(band(rshift(w, 4), 0xff0), 8192)
+		local e3 = bor(band(lshift(w, 4), 0xff0), 12288)
+		local z0 = bxor(readu32(bytes, e0), readu32(bytes, e1), readu32(bytes, e2), readu32(bytes, e3))
+		local z1 = bxor(
+			readu32(bytes, bor(e0 + 4, 0)),
+			readu32(bytes, bor(e1 + 4, 0)),
+			readu32(bytes, bor(e2 + 4, 0)),
+			readu32(bytes, bor(e3 + 4, 0))
+		)
+		local z2 = bxor(
+			readu32(bytes, bor(e0 + 8, 0)),
+			readu32(bytes, bor(e1 + 8, 0)),
+			readu32(bytes, bor(e2 + 8, 0)),
+			readu32(bytes, bor(e3 + 8, 0))
+		)
+		local z3 = bxor(
+			readu32(bytes, bor(e0 + 12, 0)),
+			readu32(bytes, bor(e1 + 12, 0)),
+			readu32(bytes, bor(e2 + 12, 0)),
+			readu32(bytes, bor(e3 + 12, 0))
+		)
+		local w = bxor(y1, byteswap(readu32(data, at + 4)))
+		local e0 = bor(band(rshift(w, 20), 0xff0), 16384)
+		local e1 = bor(band(rshift(w, 12), 0xff0), 20480)
+		local e2 = bor(band(rshift(w, 4), 0xff0), 24576)
+		local e3 = bor(band(lshift(w, 4), 0xff0), 28672)
+		z0 = bxor(z0, readu32(bytes, e0), readu32(bytes, e1), readu32(bytes, e2), readu32(bytes, e3))
+		z1 = bxor(
+			z1,
+			readu32(bytes, bor(e0 + 4, 0)),
+			readu32(bytes, bor(e1 + 4, 0)),
+			readu32(bytes, bor(e2 + 4, 0)),
+			readu32(bytes, bor(e3 + 4, 0))
+		)
+		z2 = bxor(
+			z2,
+			readu32(bytes, bor(e0 + 8, 0)),
+			readu32(bytes, bor(e1 + 8, 0)),
+			readu32(bytes, bor(e2 + 8, 0)),
+			readu32(bytes, bor(e3 + 8, 0))
+		)
+		z3 = bxor(
+			z3,
+			readu32(bytes, bor(e0 + 12, 0)),
+			readu32(bytes, bor(e1 + 12, 0)),
+			readu32(bytes, bor(e2 + 12, 0)),
+			readu32(bytes, bor(e3 + 12, 0))
+		)
+		local w = bxor(y2, byteswap(readu32(data, at + 8)))
+		local e0 = bor(band(rshift(w, 24), 0xf0), 4096)
+		local e1 = bor(band(rshift(w, 20), 0xf0), 4352)
+		local e2 = bor(band(rshift(w, 16), 0xf0), 4608)
+		local e3 = bor(band(rshift(w, 12), 0xf0), 4864)
+		z0 = bxor(z0, readu32(p, e0), readu32(p, e1), readu32(p, e2), readu32(p, e3))
+		z1 = bxor(
+			z1,
+			readu32(p, bor(e0 + 4, 0)),
+			readu32(p, bor(e1 + 4, 0)),
+			readu32(p, bor(e2 + 4, 0)),
+			readu32(p, bor(e3 + 4, 0))
+		)
+		z2 = bxor(
+			z2,
+			readu32(p, bor(e0 + 8, 0)),
+			readu32(p, bor(e1 + 8, 0)),
+			readu32(p, bor(e2 + 8, 0)),
+			readu32(p, bor(e3 + 8, 0))
+		)
+		z3 = bxor(
+			z3,
+			readu32(p, bor(e0 + 12, 0)),
+			readu32(p, bor(e1 + 12, 0)),
+			readu32(p, bor(e2 + 12, 0)),
+			readu32(p, bor(e3 + 12, 0))
+		)
+		local e0 = bor(band(rshift(w, 8), 0xf0), 5120)
+		local e1 = bor(band(rshift(w, 4), 0xf0), 5376)
+		local e2 = bor(band(w, 0xf0), 5632)
+		local e3 = bor(band(lshift(w, 4), 0xf0), 5888)
+		z0 = bxor(z0, readu32(p, e0), readu32(p, e1), readu32(p, e2), readu32(p, e3))
+		z1 = bxor(
+			z1,
+			readu32(p, bor(e0 + 4, 0)),
+			readu32(p, bor(e1 + 4, 0)),
+			readu32(p, bor(e2 + 4, 0)),
+			readu32(p, bor(e3 + 4, 0))
+		)
+		z2 = bxor(
+			z2,
+			readu32(p, bor(e0 + 8, 0)),
+			readu32(p, bor(e1 + 8, 0)),
+			readu32(p, bor(e2 + 8, 0)),
+			readu32(p, bor(e3 + 8, 0))
+		)
+		z3 = bxor(
+			z3,
+			readu32(p, bor(e0 + 12, 0)),
+			readu32(p, bor(e1 + 12, 0)),
+			readu32(p, bor(e2 + 12, 0)),
+			readu32(p, bor(e3 + 12, 0))
+		)
+		local w = bxor(y3, byteswap(readu32(data, at + 12)))
+		local e0 = bor(band(rshift(w, 24), 0xf0), 6144)
+		local e1 = bor(band(rshift(w, 20), 0xf0), 6400)
+		local e2 = bor(band(rshift(w, 16), 0xf0), 6656)
+		local e3 = bor(band(rshift(w, 12), 0xf0), 6912)
+		z0 = bxor(z0, readu32(p, e0), readu32(p, e1), readu32(p, e2), readu32(p, e3))
+		z1 = bxor(
+			z1,
+			readu32(p, bor(e0 + 4, 0)),
+			readu32(p, bor(e1 + 4, 0)),
+			readu32(p, bor(e2 + 4, 0)),
+			readu32(p, bor(e3 + 4, 0))
+		)
+		z2 = bxor(
+			z2,
+			readu32(p, bor(e0 + 8, 0)),
+			readu32(p, bor(e1 + 8, 0)),
+			readu32(p, bor(e2 + 8, 0)),
+			readu32(p, bor(e3 + 8, 0))
+		)
+		z3 = bxor(
+			z3,
+			readu32(p, bor(e0 + 12, 0)),
+			readu32(p, bor(e1 + 12, 0)),
+			readu32(p, bor(e2 + 12, 0)),
+			readu32(p, bor(e3 + 12, 0))
+		)
+		local e0 = bor(band(rshift(w, 8), 0xf0), 7168)
+		local e1 = bor(band(rshift(w, 4), 0xf0), 7424)
+		local e2 = bor(band(w, 0xf0), 7680)
+		local e3 = bor(band(lshift(w, 4), 0xf0), 7936)
+		z0 = bxor(z0, readu32(p, e0), readu32(p, e1), readu32(p, e2), readu32(p, e3))
+		z1 = bxor(
+			z1,
+			readu32(p, bor(e0 + 4, 0)),
+			readu32(p, bor(e1 + 4, 0)),
+			readu32(p, bor(e2 + 4, 0)),
+			readu32(p, bor(e3 + 4, 0))
+		)
+		z2 = bxor(
+			z2,
+			readu32(p, bor(e0 + 8, 0)),
+			readu32(p, bor(e1 + 8, 0)),
+			readu32(p, bor(e2 + 8, 0)),
+			readu32(p, bor(e3 + 8, 0))
+		)
+		z3 = bxor(
+			z3,
+			readu32(p, bor(e0 + 12, 0)),
+			readu32(p, bor(e1 + 12, 0)),
+			readu32(p, bor(e2 + 12, 0)),
+			readu32(p, bor(e3 + 12, 0))
+		)
 		y0, y1, y2, y3 = z0, z1, z2, z3
 	end
 	return y0, y1, y2, y3
 end
+-- END GENERATED: tools/gen_ghash.py (hybrid)
+
+-- Each Shoup step consumes a pair of nibbles. The table at offset 64 holds
+-- the low-nibble products shifted by x^4. The same REDUCE table is read
+-- twice to reduce the eight shifted-out bits without an 8-bit lookup.
+-- BEGIN GENERATED: tools/gen_ghash.py (short)
+local function buildShortMultiples(
+	p0: buffer,
+	p1: buffer,
+	p2: buffer,
+	p3: buffer,
+	h0: number,
+	h1: number,
+	h2: number,
+	h3: number,
+	groups: number
+)
+	local v0, v1, v2, v3 = h0, h1, h2, h3
+	for group = 0, (groups - 1) * 64, 64 do
+		local b8_0, b8_1, b8_2, b8_3 = v0, v1, v2, v3
+		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
+		local b4_0, b4_1, b4_2, b4_3 = v0, v1, v2, v3
+		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
+		local b2_0, b2_1, b2_2, b2_3 = v0, v1, v2, v3
+		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
+		local b1_0, b1_1, b1_2, b1_3 = v0, v1, v2, v3
+		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
+		writeu32(p0, group + 4, b1_0)
+		writeu32(p0, group + 8, b2_0)
+		writeu32(p0, group + 12, bxor(b2_0, b1_0))
+		writeu32(p0, group + 16, b4_0)
+		writeu32(p0, group + 20, bxor(b4_0, b1_0))
+		writeu32(p0, group + 24, bxor(b4_0, b2_0))
+		writeu32(p0, group + 28, bxor(b4_0, b2_0, b1_0))
+		writeu32(p0, group + 32, b8_0)
+		writeu32(p0, group + 36, bxor(b8_0, b1_0))
+		writeu32(p0, group + 40, bxor(b8_0, b2_0))
+		writeu32(p0, group + 44, bxor(b8_0, b2_0, b1_0))
+		writeu32(p0, group + 48, bxor(b8_0, b4_0))
+		writeu32(p0, group + 52, bxor(b8_0, b4_0, b1_0))
+		writeu32(p0, group + 56, bxor(b8_0, b4_0, b2_0))
+		writeu32(p0, group + 60, bxor(b8_0, b4_0, b2_0, b1_0))
+		writeu32(p1, group + 4, b1_1)
+		writeu32(p1, group + 8, b2_1)
+		writeu32(p1, group + 12, bxor(b2_1, b1_1))
+		writeu32(p1, group + 16, b4_1)
+		writeu32(p1, group + 20, bxor(b4_1, b1_1))
+		writeu32(p1, group + 24, bxor(b4_1, b2_1))
+		writeu32(p1, group + 28, bxor(b4_1, b2_1, b1_1))
+		writeu32(p1, group + 32, b8_1)
+		writeu32(p1, group + 36, bxor(b8_1, b1_1))
+		writeu32(p1, group + 40, bxor(b8_1, b2_1))
+		writeu32(p1, group + 44, bxor(b8_1, b2_1, b1_1))
+		writeu32(p1, group + 48, bxor(b8_1, b4_1))
+		writeu32(p1, group + 52, bxor(b8_1, b4_1, b1_1))
+		writeu32(p1, group + 56, bxor(b8_1, b4_1, b2_1))
+		writeu32(p1, group + 60, bxor(b8_1, b4_1, b2_1, b1_1))
+		writeu32(p2, group + 4, b1_2)
+		writeu32(p2, group + 8, b2_2)
+		writeu32(p2, group + 12, bxor(b2_2, b1_2))
+		writeu32(p2, group + 16, b4_2)
+		writeu32(p2, group + 20, bxor(b4_2, b1_2))
+		writeu32(p2, group + 24, bxor(b4_2, b2_2))
+		writeu32(p2, group + 28, bxor(b4_2, b2_2, b1_2))
+		writeu32(p2, group + 32, b8_2)
+		writeu32(p2, group + 36, bxor(b8_2, b1_2))
+		writeu32(p2, group + 40, bxor(b8_2, b2_2))
+		writeu32(p2, group + 44, bxor(b8_2, b2_2, b1_2))
+		writeu32(p2, group + 48, bxor(b8_2, b4_2))
+		writeu32(p2, group + 52, bxor(b8_2, b4_2, b1_2))
+		writeu32(p2, group + 56, bxor(b8_2, b4_2, b2_2))
+		writeu32(p2, group + 60, bxor(b8_2, b4_2, b2_2, b1_2))
+		writeu32(p3, group + 4, b1_3)
+		writeu32(p3, group + 8, b2_3)
+		writeu32(p3, group + 12, bxor(b2_3, b1_3))
+		writeu32(p3, group + 16, b4_3)
+		writeu32(p3, group + 20, bxor(b4_3, b1_3))
+		writeu32(p3, group + 24, bxor(b4_3, b2_3))
+		writeu32(p3, group + 28, bxor(b4_3, b2_3, b1_3))
+		writeu32(p3, group + 32, b8_3)
+		writeu32(p3, group + 36, bxor(b8_3, b1_3))
+		writeu32(p3, group + 40, bxor(b8_3, b2_3))
+		writeu32(p3, group + 44, bxor(b8_3, b2_3, b1_3))
+		writeu32(p3, group + 48, bxor(b8_3, b4_3))
+		writeu32(p3, group + 52, bxor(b8_3, b4_3, b1_3))
+		writeu32(p3, group + 56, bxor(b8_3, b4_3, b2_3))
+		writeu32(p3, group + 60, bxor(b8_3, b4_3, b2_3, b1_3))
+	end
+end
 
 local function absorbShoup(
+	p0: buffer,
+	p1: buffer,
+	p2: buffer,
+	p3: buffer,
 	y0: number,
 	y1: number,
 	y2: number,
 	y3: number,
-	products: buffer,
 	data: buffer,
 	offset: number,
 	blocks: number
 ): (number, number, number, number)
-	local reduceTable = REDUCE
+	local reduce = REDUCE
 	for at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
-		local w0 = bxor(y0, byteswap(readu32(data, at)))
-		local w1 = bxor(y1, byteswap(readu32(data, at + 4)))
-		local w2 = bxor(y2, byteswap(readu32(data, at + 8)))
-		local w3 = bxor(y3, byteswap(readu32(data, at + 12)))
 		local z0, z1, z2, z3 = 0, 0, 0, 0
-		for shift = 0, 28, 4 do
-			local entry = lshift(band(rshift(w3, shift), 15), 4)
-			local reduction = readu32(reduceTable, lshift(band(z3, 15), 2))
-			z3 = bxor(bor(rshift(z3, 4), lshift(z2, 28)), readu32(products, entry + 12))
-			z2 = bxor(bor(rshift(z2, 4), lshift(z1, 28)), readu32(products, entry + 8))
-			z1 = bxor(bor(rshift(z1, 4), lshift(z0, 28)), readu32(products, entry + 4))
-			z0 = bxor(rshift(z0, 4), reduction, readu32(products, entry))
+		local w = bxor(y3, byteswap(readu32(data, at + 12)))
+		for shift = 0, 24, 8 do
+			local byte = rshift(w, shift)
+			local hi = band(rshift(byte, 2), 0x3c)
+			local lo = band(lshift(byte, 2), 0x3c) + 64
+			local highReduce = readu32(reduce, band(rshift(z3, 2), 0x3c))
+			local lowReduce = readu32(reduce, band(lshift(z3, 2), 0x3c))
+			z3 = bxor(rshift(z3, 8), lshift(z2, 24), readu32(p3, hi), readu32(p3, lo))
+			z2 = bxor(rshift(z2, 8), lshift(z1, 24), readu32(p2, hi), readu32(p2, lo))
+			z1 = bxor(rshift(z1, 8), lshift(z0, 24), readu32(p1, hi), readu32(p1, lo))
+			z0 = bxor(rshift(z0, 8), highReduce, rshift(lowReduce, 4), readu32(p0, hi), readu32(p0, lo))
 		end
-		for shift = 0, 28, 4 do
-			local entry = lshift(band(rshift(w2, shift), 15), 4)
-			local reduction = readu32(reduceTable, lshift(band(z3, 15), 2))
-			z3 = bxor(bor(rshift(z3, 4), lshift(z2, 28)), readu32(products, entry + 12))
-			z2 = bxor(bor(rshift(z2, 4), lshift(z1, 28)), readu32(products, entry + 8))
-			z1 = bxor(bor(rshift(z1, 4), lshift(z0, 28)), readu32(products, entry + 4))
-			z0 = bxor(rshift(z0, 4), reduction, readu32(products, entry))
+		local w = bxor(y2, byteswap(readu32(data, at + 8)))
+		for shift = 0, 24, 8 do
+			local byte = rshift(w, shift)
+			local hi = band(rshift(byte, 2), 0x3c)
+			local lo = band(lshift(byte, 2), 0x3c) + 64
+			local highReduce = readu32(reduce, band(rshift(z3, 2), 0x3c))
+			local lowReduce = readu32(reduce, band(lshift(z3, 2), 0x3c))
+			z3 = bxor(rshift(z3, 8), lshift(z2, 24), readu32(p3, hi), readu32(p3, lo))
+			z2 = bxor(rshift(z2, 8), lshift(z1, 24), readu32(p2, hi), readu32(p2, lo))
+			z1 = bxor(rshift(z1, 8), lshift(z0, 24), readu32(p1, hi), readu32(p1, lo))
+			z0 = bxor(rshift(z0, 8), highReduce, rshift(lowReduce, 4), readu32(p0, hi), readu32(p0, lo))
 		end
-		for shift = 0, 28, 4 do
-			local entry = lshift(band(rshift(w1, shift), 15), 4)
-			local reduction = readu32(reduceTable, lshift(band(z3, 15), 2))
-			z3 = bxor(bor(rshift(z3, 4), lshift(z2, 28)), readu32(products, entry + 12))
-			z2 = bxor(bor(rshift(z2, 4), lshift(z1, 28)), readu32(products, entry + 8))
-			z1 = bxor(bor(rshift(z1, 4), lshift(z0, 28)), readu32(products, entry + 4))
-			z0 = bxor(rshift(z0, 4), reduction, readu32(products, entry))
+		local w = bxor(y1, byteswap(readu32(data, at + 4)))
+		for shift = 0, 24, 8 do
+			local byte = rshift(w, shift)
+			local hi = band(rshift(byte, 2), 0x3c)
+			local lo = band(lshift(byte, 2), 0x3c) + 64
+			local highReduce = readu32(reduce, band(rshift(z3, 2), 0x3c))
+			local lowReduce = readu32(reduce, band(lshift(z3, 2), 0x3c))
+			z3 = bxor(rshift(z3, 8), lshift(z2, 24), readu32(p3, hi), readu32(p3, lo))
+			z2 = bxor(rshift(z2, 8), lshift(z1, 24), readu32(p2, hi), readu32(p2, lo))
+			z1 = bxor(rshift(z1, 8), lshift(z0, 24), readu32(p1, hi), readu32(p1, lo))
+			z0 = bxor(rshift(z0, 8), highReduce, rshift(lowReduce, 4), readu32(p0, hi), readu32(p0, lo))
 		end
-		for shift = 0, 28, 4 do
-			local entry = lshift(band(rshift(w0, shift), 15), 4)
-			local reduction = readu32(reduceTable, lshift(band(z3, 15), 2))
-			z3 = bxor(bor(rshift(z3, 4), lshift(z2, 28)), readu32(products, entry + 12))
-			z2 = bxor(bor(rshift(z2, 4), lshift(z1, 28)), readu32(products, entry + 8))
-			z1 = bxor(bor(rshift(z1, 4), lshift(z0, 28)), readu32(products, entry + 4))
-			z0 = bxor(rshift(z0, 4), reduction, readu32(products, entry))
+		local w = bxor(y0, byteswap(readu32(data, at)))
+		for shift = 0, 24, 8 do
+			local byte = rshift(w, shift)
+			local hi = band(rshift(byte, 2), 0x3c)
+			local lo = band(lshift(byte, 2), 0x3c) + 64
+			local highReduce = readu32(reduce, band(rshift(z3, 2), 0x3c))
+			local lowReduce = readu32(reduce, band(lshift(z3, 2), 0x3c))
+			z3 = bxor(rshift(z3, 8), lshift(z2, 24), readu32(p3, hi), readu32(p3, lo))
+			z2 = bxor(rshift(z2, 8), lshift(z1, 24), readu32(p2, hi), readu32(p2, lo))
+			z1 = bxor(rshift(z1, 8), lshift(z0, 24), readu32(p1, hi), readu32(p1, lo))
+			z0 = bxor(rshift(z0, 8), highReduce, rshift(lowReduce, 4), readu32(p0, hi), readu32(p0, lo))
 		end
 		y0, y1, y2, y3 = z0, z1, z2, z3
 	end
 	return y0, y1, y2, y3
 end
+-- END GENERATED: tools/gen_ghash.py (short)
 
 -- Absorbs the first `length` bytes of `data`, zero padded to a whole block.
 local function absorbPadded(
@@ -2179,7 +2378,19 @@ local function absorbPadded(
 		elseif wide then
 			y0, y1, y2, y3 = absorbWide(y0, y1, y2, y3, products, data, 0, blocks)
 		else
-			y0, y1, y2, y3 = absorbShoup(y0, y1, y2, y3, products, data, 0, blocks)
+			y0, y1, y2, y3 = absorbShoup(
+				SHORT_PRODUCT0,
+				SHORT_PRODUCT1,
+				SHORT_PRODUCT2,
+				SHORT_PRODUCT3,
+				y0,
+				y1,
+				y2,
+				y3,
+				data,
+				0,
+				blocks
+			)
 		end
 	end
 
@@ -2194,7 +2405,19 @@ local function absorbPadded(
 		elseif wide then
 			y0, y1, y2, y3 = absorbWide(y0, y1, y2, y3, products, scratch, 0, 1)
 		else
-			y0, y1, y2, y3 = absorbShoup(y0, y1, y2, y3, products, scratch, 0, 1)
+			y0, y1, y2, y3 = absorbShoup(
+				SHORT_PRODUCT0,
+				SHORT_PRODUCT1,
+				SHORT_PRODUCT2,
+				SHORT_PRODUCT3,
+				y0,
+				y1,
+				y2,
+				y3,
+				scratch,
+				0,
+				1
+			)
 		end
 	end
 	return y0, y1, y2, y3
@@ -2212,24 +2435,31 @@ local function authenticateInto(
 	tagOut: buffer,
 	tagOffset: number
 )
-	-- The hash key is the encryption of the zero block.
+	local aadLength = buffer.len(aad)
 	local scratch = BLOCK_SCRATCH
 	writef64(scratch, 0, 0)
 	writef64(scratch, 8, 0)
+	-- With no AAD or ciphertext, the length block and GHASH result are zero.
+	if aadLength == 0 and length == 0 then
+		xorBlocks(rk, last, nonce, 1, scratch, 0, tagOut, tagOffset, 1)
+		return
+	end
+
+	-- The hash key is the encryption of the zero block.
 	xorBlocks(rk, last, ZERO12, 0, scratch, 0, scratch, 0, 1)
 
-	local aadLength = buffer.len(aad)
 	local wide = aadLength + length >= WIDE_THRESHOLD
 	local products = PRODUCTS_SCRATCH
-	local groups = if wide then GROUPS else 1
-	buildMultiples(
-		products,
+	local h0, h1, h2, h3 =
 		byteswap(readu32(scratch, 0)),
 		byteswap(readu32(scratch, 4)),
 		byteswap(readu32(scratch, 8)),
-		byteswap(readu32(scratch, 12)),
-		groups
-	)
+		byteswap(readu32(scratch, 12))
+	if wide then
+		buildMultiples(products, h0, h1, h2, h3, GROUPS)
+	else
+		buildShortMultiples(SHORT_PRODUCT0, SHORT_PRODUCT1, SHORT_PRODUCT2, SHORT_PRODUCT3, h0, h1, h2, h3, 2)
+	end
 
 	local halfBytes = wide and aadLength + length >= BYTE_THRESHOLD
 	if halfBytes then
@@ -2248,7 +2478,8 @@ local function authenticateInto(
 	elseif wide then
 		y0, y1, y2, y3 = absorbWide(y0, y1, y2, y3, products, scratch, 0, 1)
 	else
-		y0, y1, y2, y3 = absorbShoup(y0, y1, y2, y3, products, scratch, 0, 1)
+		y0, y1, y2, y3 =
+			absorbShoup(SHORT_PRODUCT0, SHORT_PRODUCT1, SHORT_PRODUCT2, SHORT_PRODUCT3, y0, y1, y2, y3, scratch, 0, 1)
 	end
 
 	-- Encrypt the result with the reserved counter value 1 straight into tagOut.
@@ -2258,7 +2489,14 @@ local function authenticateInto(
 	writeu32(scratch, 12, byteswap(y3))
 	xorBlocks(rk, last, nonce, 1, scratch, 0, tagOut, tagOffset, 1)
 
-	buffer.fill(products, 0, 0, groups * GROUP_SIZE)
+	if wide then
+		buffer.fill(products, 0, 0)
+	else
+		buffer.fill(SHORT_PRODUCT0, 0, 0)
+		buffer.fill(SHORT_PRODUCT1, 0, 0)
+		buffer.fill(SHORT_PRODUCT2, 0, 0)
+		buffer.fill(SHORT_PRODUCT3, 0, 0)
+	end
 	if halfBytes then
 		buffer.fill(BYTE_SCRATCH, 0, 0)
 	end
