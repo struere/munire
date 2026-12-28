@@ -147,7 +147,41 @@ assert(C.adler32(buffer.fromstring("Wikipedia")) == 0x11e60398, "Adler-32 buffer
 
 -- Boundary lengths and error positions for unrolled / lookup-table paths.
 do
-	local lengths = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 63, 64, 65, 255, 256, 1024, 5551, 5552, 5553, 11104 }
+	local lengths = {
+		0,
+		1,
+		2,
+		3,
+		4,
+		5,
+		6,
+		7,
+		8,
+		9,
+		15,
+		16,
+		17,
+		63,
+		64,
+		65,
+		11,
+		12,
+		13,
+		18,
+		19,
+		95,
+		96,
+		97,
+		127,
+		128,
+		255,
+		256,
+		1024,
+		5551,
+		5552,
+		5553,
+		11104,
+	}
 	for _, len in lengths do
 		local raw = buffer.create(len)
 		for i = 0, len - 1 do
@@ -176,6 +210,55 @@ do
 		local bad = string.sub(sampleB64, 1, pos - 1) .. "!" .. string.sub(sampleB64, pos + 1)
 		local ok, err = pcall(E.unbase64, bad)
 		assert(not ok and string.find(tostring(err), `position {pos}`, 1, true) ~= nil, `unbase64 bad pos={pos}`)
+	end
+
+	-- 2-quartet decode unroll: 8-character pairs, leftover quartets, and padding after a pair.
+	do
+		local function roundTrip(raw: string)
+			local data = buffer.fromstring(raw)
+			assert(buffer.tostring(E.unbase64(E.base64(data))) == raw, `unbase64 unroll round trip {#raw}`)
+			assert(buffer.tostring(E.unbase64url(E.base64url(data))) == raw, `unbase64url unroll round trip {#raw}`)
+		end
+		-- 3 bytes -> 4 chars; 6 -> 8; 7 -> 12 with padding; 9 -> 12; 12 -> 16.
+		for _, raw in { "abc", "abcdef", "abcdefg", "abcdefghi", "abcdefghijkl", "abcdefghijklm" } do
+			roundTrip(raw)
+		end
+
+		-- Padding sits in the last quartet of an unrolled pair: 7 bytes encodes to 12 chars ending in '='.
+		local padded = E.base64(buffer.fromstring("abcdefg"))
+		assert(padded == "YWJjZGVmZw==" or #padded == 12, "7-byte base64 length")
+		assert(string.sub(padded, -1) == "=", "7-byte base64 padding")
+		assert(buffer.tostring(E.unbase64(padded)) == "abcdefg", "unbase64 padding after unroll pair")
+		local paddedUrl = E.base64url(buffer.fromstring("abcdefg"))
+		assert(buffer.tostring(E.unbase64url(paddedUrl)) == "abcdefg", "unbase64url remainder after unroll pair")
+
+		-- Invalid character in each position of an 8-character pair and a 12-character padded body.
+		for _, sample in { "YWJjZGVm", "YWJjZGVmZw==", "YWJjZGVmZ2hp" } do
+			local lastData = if string.sub(sample, -1) == "=" then #sample - 2 else #sample
+			if string.sub(sample, -2) == "==" then
+				lastData = #sample - 2
+			elseif string.sub(sample, -1) == "=" then
+				lastData = #sample - 1
+			end
+			for pos = 1, lastData do
+				local bad = string.sub(sample, 1, pos - 1) .. "!" .. string.sub(sample, pos + 1)
+				local ok, err = pcall(E.unbase64, bad)
+				assert(
+					not ok and string.find(tostring(err), `position {pos}`, 1, true) ~= nil,
+					`unbase64 unroll bad pos={pos} in {sample}`
+				)
+			end
+		end
+		for _, sample in { "YWJjZGVm", "YWJjZGVmZw", "YWJjZGVmZ2hp" } do
+			for pos = 1, #sample do
+				local bad = string.sub(sample, 1, pos - 1) .. "!" .. string.sub(sample, pos + 1)
+				local ok, err = pcall(E.unbase64url, bad)
+				assert(
+					not ok and string.find(tostring(err), `position {pos}`, 1, true) ~= nil,
+					`unbase64url unroll bad pos={pos} in {sample}`
+				)
+			end
+		end
 	end
 
 	-- Worst-case all-0xff blocks crossing Adler-32 NMAX (5552) and slicing-by-8 tail.

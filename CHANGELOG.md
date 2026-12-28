@@ -4,6 +4,11 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made Base64 and Base64url encoding up to 2.1× faster in native code and 1.3× faster in the
+  interpreter, and strict decoding up to 1.6× faster native and 1.08× faster interpreted, with
+  unrolled loops from `tools/gen_base64.py` and no new tables. Decoding rejects exactly the
+  same inputs with the same messages. See the [Pass 10 measurements](benchmarks/PASS10.md).
+
 - Added `chacha8poly1305` and `chacha12poly1305` AEADs (RFC 8439 section 2.8
   construction with 8- or 12-round ChaCha) and raw `chacha8`, `chacha12` and
   `chacha20` stream ciphers (`StreamCipher.xor`), sharing the existing
