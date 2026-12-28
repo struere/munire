@@ -152,6 +152,8 @@ local function main()
 	step("other implementations")
 	runAll({
 		{ program = PYTHON, arguments = { "tests/Interop/hashes.py" } },
+		{ program = PYTHON, arguments = { "tools/convert_wycheproof.py", "--check" } },
+		{ program = PYTHON, arguments = { "tests/Interop/edge_hashes.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/chaskey.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/chacha.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/xoodyak.py" } },
@@ -160,6 +162,7 @@ local function main()
 		{ program = PYTHON, arguments = { "tests/Interop/sparkle.py", "luau", "--codegen", "-O2" } },
 		{ program = PYTHON, arguments = { "tests/Interop/ascon_interop.py" } },
 		{ program = "node", arguments = { "tests/Interop/aead.mjs" } },
+		{ program = "node", arguments = { "tests/Interop/edge_aead.mjs" } },
 		{ program = "node", arguments = { "tests/Interop/curves.mjs" } },
 	})
 
