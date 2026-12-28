@@ -1,0 +1,49 @@
+library,measure,value
+pass11/start,load ms,271.466
+pass11/start,retained KiB after load,1443
+pass11/start,first ed25519.publicKey us,821.8
+pass11/start,first ed25519.sign us,66.4
+pass11/start,first ed25519.verify us,286.0
+pass11/start,first x25519.sharedSecret us,77.6
+pass11/start,first sha256 us,6.9
+pass11/start,first sha512 us,8.0
+pass11/start,first blake3 us,3.6
+pass11/start,first hmacSha256 us,6.8
+pass11/start,first hkdfSha256 us,5.9
+pass11/start,first chacha20poly1305.seal us,9.2
+pass11/start,first aesgcm.seal us,20.9
+pass11/start,first chacha12poly1305.seal us,4.0
+pass11/start,first chacha8poly1305.seal us,3.4
+pass11/start,first chacha20.xor us,4.5
+pass11/start,first chacha12.xor us,1.7
+pass11/start,first chacha8.xor us,1.4
+pass11/start,first chaskey12.mac us,3.6
+pass11/start,first chaskey12 prepared mac us,3.9
+pass11/start,first crc32 us,30.1
+pass11/start,first unbase64 us,4.6
+pass11/start,retained KiB after first calls,1585
+pass11/start,first prepare us,716.8
+pass11/start,first prepared verify us,765.2
+pass11/start,sampled heap growth KiB during setup,1023
+pass11/start,retained KiB with verifier and base table,144
+pass11/start,allocated bytes per ed25519.publicKey,2304
+pass11/start,allocated bytes per ed25519.sign,3552
+pass11/start,allocated bytes per ed25519.verify,3312
+pass11/start,allocated bytes per x25519.sharedSecret,2384
+pass11/start,allocated bytes per sha256,48
+pass11/start,allocated bytes per sha512,80
+pass11/start,allocated bytes per blake3,48
+pass11/start,allocated bytes per hmacSha256,112
+pass11/start,allocated bytes per hkdfSha256,224
+pass11/start,allocated bytes per chacha20poly1305.seal,1088
+pass11/start,allocated bytes per aesgcm.seal,1088
+pass11/start,allocated bytes per chacha12poly1305.seal,1088
+pass11/start,allocated bytes per chacha8poly1305.seal,1088
+pass11/start,allocated bytes per chacha20.xor,1040
+pass11/start,allocated bytes per chacha12.xor,1040
+pass11/start,allocated bytes per chacha8.xor,1040
+pass11/start,allocated bytes per chaskey12.mac,32
+pass11/start,allocated bytes per chaskey12 prepared mac,32
+pass11/start,allocated bytes per crc32,0
+pass11/start,allocated bytes per unbase64,32
+pass11/start,allocated bytes per prepared verify,2608

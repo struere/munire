@@ -84,7 +84,8 @@ Other results worth keeping:
   compiler's limits, and it then runs interpreted, 20 times slower, without a warning. The
   release gate times each hot function both ways to catch this.
 - Copying module-level tables to locals before a loop made AES 10% faster.
-- Precomputing the SHA-512 schedule in a buffer was slower than sixteen rolling locals.
+- Precomputing all 80 SHA-512 schedule words before the rounds was slower than a rolling
+  window of sixteen, which `compress` keeps in its scratch buffer.
 
 ## Ascon
 
