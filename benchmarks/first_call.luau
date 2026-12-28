@@ -22,8 +22,11 @@ for i = 0, 63 do
 end
 local key, nonce = buffer.create(32), buffer.create(12)
 local chaskeyKey = buffer.create(16)
+local lwcKey, asconNonce, xoodyakNonce, schwaemmNonce =
+	buffer.create(16), buffer.create(16), buffer.create(16), buffer.create(32)
 buffer.fill(key, 0, 7)
 buffer.fill(chaskeyKey, 0, 7)
+buffer.fill(lwcKey, 0, 7)
 local empty = buffer.create(0)
 local reference = library == "rbx-cryptography"
 local m: any = if reference then nil else load(if library == "munire" then "../src" else "../build/" .. library)
@@ -119,6 +122,41 @@ elseif operation == "chaskey12.mac" then
 	run = function()
 		return m.chaskey12.mac(chaskeyKey, data)
 	end
+elseif operation == "asconAead128.seal" then
+	assert(not reference, "rbx-cryptography has no Ascon-AEAD128")
+	run = function()
+		return m.asconAead128.seal(lwcKey, asconNonce, data)
+	end
+elseif operation == "xoodyak.seal" then
+	assert(not reference, "rbx-cryptography has no Xoodyak")
+	run = function()
+		return m.xoodyak.seal(lwcKey, xoodyakNonce, data)
+	end
+elseif operation == "schwaemm256128.seal" then
+	assert(not reference, "rbx-cryptography has no Schwaemm256-128")
+	run = function()
+		return m.schwaemm256128.seal(lwcKey, schwaemmNonce, data)
+	end
+elseif operation == "asconHash256" then
+	assert(not reference, "rbx-cryptography has no Ascon-Hash256")
+	run = function()
+		return m.asconHash256(data)
+	end
+elseif operation == "asconXof128" then
+	assert(not reference, "rbx-cryptography has no Ascon-XOF128")
+	run = function()
+		return m.asconXof128(data, 32)
+	end
+elseif operation == "xoodyakHash" then
+	assert(not reference, "rbx-cryptography has no Xoodyak hash")
+	run = function()
+		return m.xoodyakHash(data)
+	end
+elseif operation == "esch256" then
+	assert(not reference, "rbx-cryptography has no Esch256")
+	run = function()
+		return m.esch256(data)
+	end
 elseif operation == "aesgcm.seal" then
 	local ref: any = if reference then load("../build/compat/Encryption/AES") else nil
 	run = function()
@@ -175,6 +213,20 @@ else
 		oracle = Munire.chacha8poly1305.seal(key, nonce, data)
 	elseif operation == "chaskey12.mac" then
 		oracle = Munire.chaskey12.mac(chaskeyKey, data)
+	elseif operation == "asconAead128.seal" then
+		oracle = Munire.asconAead128.seal(lwcKey, asconNonce, data)
+	elseif operation == "xoodyak.seal" then
+		oracle = Munire.xoodyak.seal(lwcKey, xoodyakNonce, data)
+	elseif operation == "schwaemm256128.seal" then
+		oracle = Munire.schwaemm256128.seal(lwcKey, schwaemmNonce, data)
+	elseif operation == "asconHash256" then
+		oracle = Munire.asconHash256(data)
+	elseif operation == "asconXof128" then
+		oracle = Munire.asconXof128(data, 32)
+	elseif operation == "xoodyakHash" then
+		oracle = Munire.xoodyakHash(data)
+	elseif operation == "esch256" then
+		oracle = Munire.esch256(data)
 	elseif operation == "aesgcm.seal" then
 		oracle = Munire.aesgcm.seal(key, nonce, data)
 	else

@@ -1,10 +1,10 @@
 """Regenerates the unrolled SPARKLE384 permutation in src/Sparkle.luau.
 
 SPARKLE384 uses 7 steps (slim) and 11 steps (big). Steps 0..6 are emitted as `sparkle7`
-and steps 7..10 as `sparkleTail4`, with `sparkle11` calling both. This keeps each function
-compact enough for Luau's native code generator while leaving the hot 7-step loop fully
-unrolled. Every 32-bit addition wraps with `bor(a + b, 0)`, and the branch permutation is
-tracked in the generator instead of emitting register moves. Run from the repository root:
+and steps 0..10 as `sparkle11`, each loading the 12-word state once and storing it once.
+The earlier split of `sparkle11` into `sparkle7` plus a 4-step tail wrote the state back
+between the two calls. Every 32-bit addition wraps with `bor(a + b, 0)`, and the branch
+permutation is tracked in the generator instead of emitting register moves. Run from the repository root:
 
     python tools/gen_sparkle.py
     stylua src
@@ -86,16 +86,7 @@ def emit_steps(name: str, start: int, stop: int) -> str:
 
 
 def emit_sparkle384() -> str:
-    return (
-        emit_steps("sparkle7", 0, 7)
-        + "\n\n"
-        + emit_steps("sparkleTail4", 7, 11)
-        + "\n\n"
-        + "local function sparkle11(state: buffer)\n"
-        + "\tsparkle7(state)\n"
-        + "\tsparkleTail4(state)\n"
-        + "end\n"
-    )
+    return emit_steps("sparkle7", 0, 7) + "\n\n" + emit_steps("sparkle11", 0, 11) + "\n"
 
 
 def main() -> None:

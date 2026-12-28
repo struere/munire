@@ -1,0 +1,17 @@
+name,best_ns
+asconHash256 64,1239.3
+asconHash256 1024,12349.1
+asconHash256 64k,747122.2
+asconXof128 64,1256.2
+ascon seal 64,829.4
+ascon seal 1024,7590.8
+xoodyak hash 64,652.5
+xoodyak hash 1024,6855.6
+xoodyak hash 64k,404426.3
+xoodyak seal 64,732.6
+xoodyak seal 1024,5281.3
+esch256 64,606.2
+esch256 1024,5347.6
+esch256 64k,308276.2
+schwaemm seal 64,509.3
+schwaemm seal 1024,3306.0

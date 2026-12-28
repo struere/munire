@@ -25,11 +25,31 @@ SYMMETRIC = (
     "chacha12poly1305.seal",
     "chacha8poly1305.seal",
     "chaskey12.mac",
+    "asconAead128.seal",
+    "xoodyak.seal",
+    "schwaemm256128.seal",
+    "asconHash256",
+    "asconXof128",
+    "xoodyakHash",
+    "esch256",
     "aesgcm.seal",
     "encrypt",
     "base64",
 )
-NO_REFERENCE = {"blake2s", "encrypt", "chacha12poly1305.seal", "chacha8poly1305.seal", "chaskey12.mac"}
+NO_REFERENCE = {
+    "blake2s",
+    "encrypt",
+    "chacha12poly1305.seal",
+    "chacha8poly1305.seal",
+    "chaskey12.mac",
+    "asconAead128.seal",
+    "xoodyak.seal",
+    "schwaemm256128.seal",
+    "asconHash256",
+    "asconXof128",
+    "xoodyakHash",
+    "esch256",
+}
 
 launches = 6
 operations = CURVES + SYMMETRIC

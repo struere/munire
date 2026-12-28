@@ -184,6 +184,53 @@ if Munire.chaskey12 then
 		end)
 	)
 end
+if Munire.asconAead128 then
+	local lwcKey, asconNonce, xoodyakNonce, schwaemmNonce =
+		buffer.create(16), buffer.create(16), buffer.create(16), buffer.create(32)
+	buffer.fill(lwcKey, 0, 7)
+	table.insert(
+		first,
+		measure("asconAead128.seal", function()
+			Munire.asconAead128.seal(lwcKey, asconNonce, data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("xoodyak.seal", function()
+			Munire.xoodyak.seal(lwcKey, xoodyakNonce, data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("schwaemm256128.seal", function()
+			Munire.schwaemm256128.seal(lwcKey, schwaemmNonce, data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("asconHash256", function()
+			Munire.asconHash256(data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("asconXof128", function()
+			Munire.asconXof128(data, 32)
+		end)
+	)
+	table.insert(
+		first,
+		measure("xoodyakHash", function()
+			Munire.xoodyakHash(data)
+		end)
+	)
+	table.insert(
+		first,
+		measure("esch256", function()
+			Munire.esch256(data)
+		end)
+	)
+end
 if not reference then
 	table.insert(
 		first,

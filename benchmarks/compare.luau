@@ -54,10 +54,13 @@ local LIBRARIES = { previousName, "original", "munire", "rbx-cryptography", "rbx
 
 local key, nonce, longNonce = buffer.create(32), buffer.create(12), buffer.create(24)
 local chaskeyKey = buffer.create(16)
+local lwcKey, asconNonce, xoodyakNonce, schwaemmNonce =
+	buffer.create(16), buffer.create(16), buffer.create(16), buffer.create(32)
 local empty = buffer.create(0)
 local hkdfSalt, hkdfInfo = buffer.fromstring("salt"), buffer.fromstring("info")
 buffer.fill(key, 0, 7)
 buffer.fill(chaskeyKey, 0, 7)
+buffer.fill(lwcKey, 0, 7)
 -- Prepared Chaskey keeps key setup outside the timed call.
 local chaskeyPrepared = Munire.chaskey12.prepare(chaskeyKey)
 local counter = 0
@@ -65,6 +68,9 @@ local function advance()
 	counter += 1
 	buffer.writeu32(nonce, 0, counter)
 	buffer.writeu32(longNonce, 0, counter)
+	buffer.writeu32(asconNonce, 0, counter)
+	buffer.writeu32(xoodyakNonce, 0, counter)
+	buffer.writeu32(schwaemmNonce, 0, counter)
 end
 
 type Run = () -> any
@@ -193,6 +199,27 @@ for _, size in sizes do
 				return library.sha256(text)
 			end)
 		)
+		-- Lightweight hashes exist only on the current tree.
+		compare("asconHash256", size, {
+			munire = function()
+				return Munire.asconHash256(data)
+			end,
+		})
+		compare("asconXof128", size, {
+			munire = function()
+				return Munire.asconXof128(data, 32)
+			end,
+		})
+		compare("xoodyakHash", size, {
+			munire = function()
+				return Munire.xoodyakHash(data)
+			end,
+		})
+		compare("esch256", size, {
+			munire = function()
+				return Munire.esch256(data)
+			end,
+		})
 	end
 
 	if wants("stream") then
@@ -283,6 +310,24 @@ for _, size in sizes do
 		})
 		compare("XChaCha20-Poly1305", size, ciphers("xchacha20poly1305", ChaCha.XChaCha20Poly1305, longNonce))
 		compare("AES-256-GCM", size, ciphers("aesgcm", Aes, nonce, true))
+		compare("asconAead128", size, {
+			munire = function()
+				advance()
+				return Munire.asconAead128.seal(lwcKey, asconNonce, data, empty)
+			end,
+		})
+		compare("xoodyak", size, {
+			munire = function()
+				advance()
+				return Munire.xoodyak.seal(lwcKey, xoodyakNonce, data, empty)
+			end,
+		})
+		compare("schwaemm256128", size, {
+			munire = function()
+				advance()
+				return Munire.schwaemm256128.seal(lwcKey, schwaemmNonce, data, empty)
+			end,
+		})
 		local sealed = Munire.chacha20poly1305.seal(key, nonce, data)
 		local iv = buffer.fromstring(buffer.tostring(nonce))
 		compare(
@@ -292,6 +337,13 @@ for _, size in sizes do
 				return library.chacha20poly1305.open(key, iv, sealed)
 			end)
 		)
+		local asconSealed = Munire.asconAead128.seal(lwcKey, asconNonce, data, empty)
+		local asconIv = buffer.fromstring(buffer.tostring(asconNonce))
+		compare("asconAead128 open", size, {
+			munire = function()
+				return Munire.asconAead128.open(lwcKey, asconIv, asconSealed, empty)
+			end,
+		})
 	end
 
 	if wants("xor") then

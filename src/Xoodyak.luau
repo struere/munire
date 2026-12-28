@@ -706,7 +706,18 @@ local function hash(message: buffer): buffer
 		if take > R_HASH then
 			take = R_HASH
 		end
-		down(state, message, offset, take, if first then 0x01 else 0)
+		if take == R_HASH then
+			writeu32(state, 0, bxor(readu32(state, 0), readu32(message, offset)))
+			writeu32(state, 4, bxor(readu32(state, 4), readu32(message, offset + 4)))
+			writeu32(state, 8, bxor(readu32(state, 8), readu32(message, offset + 8)))
+			writeu32(state, 12, bxor(readu32(state, 12), readu32(message, offset + 12)))
+			writeu8(state, R_HASH, bxor(readu8(state, R_HASH), 0x01))
+			if first then
+				writeu8(state, STATE_SIZE - 1, bxor(readu8(state, STATE_SIZE - 1), 0x01))
+			end
+		else
+			down(state, message, offset, take, if first then 0x01 else 0)
+		end
 		first = false
 		offset += take
 	until offset >= msgLen
@@ -742,19 +753,28 @@ local function seal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer):
 			take = R_KOUT
 		end
 		-- Encrypt and absorb plaintext in one pass (state[i] ^= p[i] equals ciphertext c[i]).
-		local words = take // 4
-		for i = 0, words - 1 do
-			local off = i * 4
-			local c = bxor(readu32(state, off), readu32(plaintext, offset + off))
-			writeu32(out, offset + off, c)
-			writeu32(state, off, c)
+		if take == R_KOUT then
+			for off = 0, 20, 4 do
+				local c = bxor(readu32(state, off), readu32(plaintext, offset + off))
+				writeu32(out, offset + off, c)
+				writeu32(state, off, c)
+			end
+			writeu8(state, R_KOUT, bxor(readu8(state, R_KOUT), 0x01))
+		else
+			local words = take // 4
+			for i = 0, words - 1 do
+				local off = i * 4
+				local c = bxor(readu32(state, off), readu32(plaintext, offset + off))
+				writeu32(out, offset + off, c)
+				writeu32(state, off, c)
+			end
+			for off = words * 4, take - 1 do
+				local c = bxor(readu8(state, off), readu8(plaintext, offset + off))
+				writeu8(out, offset + off, c)
+				writeu8(state, off, c)
+			end
+			writeu8(state, take, bxor(readu8(state, take), 0x01))
 		end
-		for off = words * 4, take - 1 do
-			local c = bxor(readu8(state, off), readu8(plaintext, offset + off))
-			writeu8(out, offset + off, c)
-			writeu8(state, off, c)
-		end
-		writeu8(state, take, bxor(readu8(state, take), 0x01))
 		offset += take
 	until offset >= ptLen
 
@@ -789,19 +809,28 @@ local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): bu
 			take = R_KOUT
 		end
 		-- Decrypt and absorb plaintext in one pass (state[i] ^= p[i] equals ciphertext c[i]).
-		local words = take // 4
-		for i = 0, words - 1 do
-			local off = i * 4
-			local c = readu32(sealed, offset + off)
-			writeu32(out, offset + off, bxor(readu32(state, off), c))
-			writeu32(state, off, c)
+		if take == R_KOUT then
+			for off = 0, 20, 4 do
+				local c = readu32(sealed, offset + off)
+				writeu32(out, offset + off, bxor(readu32(state, off), c))
+				writeu32(state, off, c)
+			end
+			writeu8(state, R_KOUT, bxor(readu8(state, R_KOUT), 0x01))
+		else
+			local words = take // 4
+			for i = 0, words - 1 do
+				local off = i * 4
+				local c = readu32(sealed, offset + off)
+				writeu32(out, offset + off, bxor(readu32(state, off), c))
+				writeu32(state, off, c)
+			end
+			for off = words * 4, take - 1 do
+				local c = readu8(sealed, offset + off)
+				writeu8(out, offset + off, bxor(readu8(state, off), c))
+				writeu8(state, off, c)
+			end
+			writeu8(state, take, bxor(readu8(state, take), 0x01))
 		end
-		for off = words * 4, take - 1 do
-			local c = readu8(sealed, offset + off)
-			writeu8(out, offset + off, bxor(readu8(state, off), c))
-			writeu8(state, off, c)
-		end
-		writeu8(state, take, bxor(readu8(state, take), 0x01))
 		offset += take
 	until offset >= ptLen
 

@@ -141,11 +141,87 @@ do
 	local s1a = Sparkle.schwaemmSeal(key, nonce, pt, aad)
 	local s2 = Sparkle.schwaemmSeal(key2, nonce, pt, aad)
 	local s1b = Sparkle.schwaemmSeal(key, nonce, pt, aad)
+	assert(s1a ~= s1b, "consecutive calls returned aliased buffer")
 	assert(hex(s1a) == hex(s1b), "consecutive calls with key1 differed")
 	assert(hex(s1a) ~= hex(s2), "different keys produced same output")
 	assert(Sparkle.schwaemmOpen(key2, nonce, s1a, aad) == nil, "key2 opened key1 ciphertext")
 	assert(Sparkle.schwaemmOpen(key, nonce, s2, aad) == nil, "key1 opened key2 ciphertext")
 	assert(Sparkle.isScratchZero(), "scratch dirty after cross-key checks")
+
+	-- Nonce byte flips and full-block/partial-block boundary tamper checks (SCHWAEMM_RATE = 32).
+	for _, boundaryLen in { 31, 32, 33, 64 } do
+		local bPt = buffer.create(boundaryLen)
+		for i = 0, boundaryLen - 1 do
+			buffer.writeu8(bPt, i, (i * 31 + 13) % 256)
+		end
+		local bAad = buffer.create(32) -- exactly SCHWAEMM_RATE
+		for i = 0, 31 do
+			buffer.writeu8(bAad, i, (i * 43 + 7) % 256)
+		end
+		local bSealed = Sparkle.schwaemmSeal(key, nonce, bPt, bAad)
+		assert(Sparkle.isScratchZero(), `scratch dirty after boundary seal len={boundaryLen}`)
+		local bOpened = Sparkle.schwaemmOpen(key, nonce, bSealed, bAad)
+		assert(
+			bOpened ~= nil and buffer.tostring(bOpened) == buffer.tostring(bPt),
+			`boundary open mismatch len={boundaryLen}`
+		)
+		for i = 0, 31 do
+			local badNonce = clone(nonce)
+			buffer.writeu8(badNonce, i, bit32.bxor(buffer.readu8(badNonce, i), 0x01))
+			assert(
+				Sparkle.schwaemmOpen(key, badNonce, bSealed, bAad) == nil,
+				`nonce byte {i} accepted len={boundaryLen}`
+			)
+			assert(Sparkle.isScratchZero(), `scratch dirty after nonce byte {i} len={boundaryLen}`)
+		end
+		for i = 0, 15 do
+			local badTag = clone(bSealed)
+			buffer.writeu8(badTag, boundaryLen + i, bit32.bxor(buffer.readu8(badTag, boundaryLen + i), 0x80))
+			assert(
+				Sparkle.schwaemmOpen(key, nonce, badTag, bAad) == nil,
+				`boundary tag byte {i} accepted len={boundaryLen}`
+			)
+			assert(Sparkle.isScratchZero(), `scratch dirty after boundary tag byte {i} len={boundaryLen}`)
+		end
+		local badCt = clone(bSealed)
+		buffer.writeu8(badCt, boundaryLen - 1, bit32.bxor(buffer.readu8(badCt, boundaryLen - 1), 0x01))
+		assert(Sparkle.schwaemmOpen(key, nonce, badCt, bAad) == nil, `boundary last ct byte accepted len={boundaryLen}`)
+		assert(Sparkle.isScratchZero(), `scratch dirty after boundary ct flip len={boundaryLen}`)
+	end
+end
+
+-- Large boundary round-trips, immutability, distinct outputs, and streaming boundary splits.
+do
+	local key = unhex("00112233445566778899aabbccddeeff")
+	local nonce = unhex("ffeeddccbbaa9988776655443322110000112233445566778899aabbccddeeff")
+	local aad = unhex(string.rep("a1b2c3d4", 9)) -- 36 bytes (> SCHWAEMM_RATE)
+	local keySnap, nonceSnap, aadSnap = clone(key), clone(nonce), clone(aad)
+
+	for _, len in { 15, 16, 17, 23, 24, 25, 31, 32, 33, 47, 48, 49, 1023, 1024, 1025, 4095, 4096, 4097, 65535, 65536 } do
+		local msg = buffer.create(len)
+		for i = 0, len - 1 do
+			buffer.writeu8(msg, i, (i * 67 + 23) % 256)
+		end
+		local msgSnap = clone(msg)
+		local h1 = Sparkle.esch256(msg)
+		local h2 = Sparkle.esch256(msg)
+		assert(h1 ~= h2 and buffer.tostring(h1) == buffer.tostring(h2), `esch256 alias/mismatch len={len}`)
+		assert(Sparkle.isScratchZero(), `scratch dirty after esch256 len={len}`)
+
+		local s1 = Sparkle.schwaemmSeal(key, nonce, msg, aad)
+		local s2 = Sparkle.schwaemmSeal(key, nonce, msg, aad)
+		assert(s1 ~= s2 and buffer.tostring(s1) == buffer.tostring(s2), `schwaemm seal alias/mismatch len={len}`)
+		local o = Sparkle.schwaemmOpen(key, nonce, s1, aad)
+		assert(o ~= nil and buffer.tostring(o) == buffer.tostring(msg), `schwaemm open mismatch len={len}`)
+		assert(Sparkle.isScratchZero(), `scratch dirty after large schwaemm len={len}`)
+		assert(buffer.tostring(msg) == buffer.tostring(msgSnap), `msg mutated len={len}`)
+	end
+	assert(
+		buffer.tostring(key) == buffer.tostring(keySnap)
+			and buffer.tostring(nonce) == buffer.tostring(nonceSnap)
+			and buffer.tostring(aad) == buffer.tostring(aadSnap),
+		"key/nonce/aad mutated"
+	)
 end
 
 -- Streaming Esch256 hasher checks: every 2-way split around block boundaries, repeated
@@ -198,9 +274,66 @@ do
 	h:update(sample)
 	local d1 = h:digest()
 	local d2 = h:digest()
+	assert(d1 ~= d2, "esch256 repeated digest aliased")
 	assert(hex(d1) == hex(d2) and hex(d1) == hex(Sparkle.esch256(sample)), "esch256 repeated digest")
 	buffer.writeu8(d1, 0, bit32.bxor(buffer.readu8(d1, 0), 0xff))
 	assert(hex(h:digest()) == hex(d2), "esch256 digest mutated by caller")
+
+	-- Mutating caller's input buffer after update must not alter pending bytes.
+	local mutChunk = buffer.fromstring("0123456789abcde") -- 15 bytes (< ESCH_RATE)
+	local mutExpected = hex(Sparkle.esch256(buffer.fromstring("0123456789abcdef")))
+	local mutH = Sparkle.newEsch256()
+	mutH:update(mutChunk)
+	buffer.writeu8(mutChunk, 0, 0xff)
+	mutH:update("f")
+	assert(hex(mutH:digest()) == mutExpected, "esch256 update aliased caller buffer")
+
+	-- 3-way and 4-way splits around block boundaries and large chunked streaming.
+	local bnd = { 0, 1, 15, 16, 17, 32 }
+	for _, total in { 16, 17, 32, 33, 48, 64 } do
+		local msg = buffer.create(total)
+		for i = 0, total - 1 do
+			buffer.writeu8(msg, i, (i * 61 + 17) % 256)
+		end
+		local expected = hex(Sparkle.esch256(msg))
+		for _, a in bnd do
+			if a <= total then
+				for _, b in bnd do
+					if a + b <= total then
+						for _, c in bnd do
+							if a + b + c <= total then
+								local d = total - a - b - c
+								local sh = Sparkle.newEsch256()
+								sh:update(slice(msg, 0, a))
+								sh:update(slice(msg, a, b))
+								sh:update(slice(msg, a + b, c))
+								sh:update(slice(msg, a + b + c, d))
+								assert(hex(sh:digest()) == expected, `esch256 4-way n={total} ({a},{b},{c},{d})`)
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+	for _, total in { 1025, 4097 } do
+		local msg = buffer.create(total)
+		for i = 0, total - 1 do
+			buffer.writeu8(msg, i, (i * 71 + 11) % 256)
+		end
+		local expected = hex(Sparkle.esch256(msg))
+		for _, cs in { 15, 16, 17, 24, 32 } do
+			local sh = Sparkle.newEsch256()
+			local off = 0
+			while off < total do
+				local take = math.min(cs, total - off)
+				sh:update(slice(msg, off, take))
+				off += take
+			end
+			assert(hex(sh:digest()) == expected, `esch256 chunked n={total} cs={cs}`)
+		end
+	end
+	assert(Sparkle.isScratchZero(), "scratch dirty after extended esch256 streaming checks")
 
 	-- Public API smoke check (string & buffer equivalence).
 	local Munire = require("../../src")
