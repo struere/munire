@@ -19,6 +19,13 @@ type Hash = {
 -- The padded key. Used only within `start`, which never yields and leaves it zero.
 local PAD = buffer.create(128)
 
+-- HKDF expand keeps these across blocks and calls. Extract HMAC uses its own allocations,
+-- so nested extract cannot clobber expand. Expand never yields and wipes before return.
+local HKDF_INNER = buffer.create(32)
+local HKDF_OUTER = buffer.create(32)
+local HKDF_STATE = buffer.create(32)
+local HKDF_BLOCK = buffer.create(32)
+
 local function xorPad(size: number, mask: number)
 	for offset = 0, size - 4, 4 do
 		buffer.writeu32(PAD, offset, bit32.bxor(buffer.readu32(PAD, offset), mask))
@@ -81,29 +88,29 @@ end
 -- RFC 5869 extract then expand. `length` must be an integer from 0 to HKDF_LIMIT.
 local function hkdfSha256(ikm: buffer, salt: buffer, info: buffer, length: number): buffer
 	local extracted = sha256(salt, ikm)
-	local inner, outer = buffer.create(32), buffer.create(32)
-	start(Sha256, 64, extracted, inner, outer)
+	start(Sha256, 64, extracted, HKDF_INNER, HKDF_OUTER)
 
 	-- Each block is the MAC of the previous block, `info` and a counter. The first one has no
-	-- previous block, so it starts 32 bytes later.
+	-- previous block, so it starts 32 bytes later. Inner and outer stay live across blocks.
 	local output = buffer.create(length)
 	local infoLength = buffer.len(info)
 	local input = buffer.create(32 + infoLength + 1)
 	buffer.copy(input, 32, info)
-	local state, block = buffer.create(32), buffer.create(32)
 	for offset = 0, length - 1, 32 do
 		buffer.writeu8(input, 32 + infoLength, offset // 32 + 1)
-		buffer.copy(state, 0, inner)
-		Sha256.finish(state, input, if offset == 0 then 32 else 0, 64)
-		buffer.copy(block, 0, outer)
-		Sha256.finish(block, state, 0, 64)
-		buffer.copy(input, 0, block)
-		buffer.copy(output, offset, block, 0, math.min(32, length - offset))
+		buffer.copy(HKDF_STATE, 0, HKDF_INNER)
+		Sha256.finish(HKDF_STATE, input, if offset == 0 then 32 else 0, 64)
+		buffer.copy(HKDF_BLOCK, 0, HKDF_OUTER)
+		Sha256.finish(HKDF_BLOCK, HKDF_STATE, 0, 64)
+		buffer.copy(input, 0, HKDF_BLOCK)
+		buffer.copy(output, offset, HKDF_BLOCK, 0, math.min(32, length - offset))
 	end
-	for _, secret in { extracted, inner, outer, state, block } do
-		buffer.fill(secret, 0, 0)
-	end
-	buffer.fill(input, 0, 0, 32)
+	buffer.fill(extracted, 0, 0)
+	buffer.fill(HKDF_INNER, 0, 0)
+	buffer.fill(HKDF_OUTER, 0, 0)
+	buffer.fill(HKDF_STATE, 0, 0)
+	buffer.fill(HKDF_BLOCK, 0, 0)
+	buffer.fill(input, 0, 0)
 	return output
 end
 

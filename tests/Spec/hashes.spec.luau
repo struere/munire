@@ -343,4 +343,31 @@ assert(
 	"SHA-256 of a million a"
 )
 
+-- Consecutive one-shot hashes reuse module scratch. Different lengths must not leak, and a
+-- held digest must stay independent of the next call.
+do
+	local first = Munire.sha256(pattern(64))
+	local held = buffer.create(32)
+	buffer.copy(held, 0, first)
+	local second = Munire.sha256(pattern(65))
+	assert(hex(Munire.sha256(pattern(64))) == hex(held), "SHA-256 reuse 64")
+	assert(hex(first) == hex(held), "SHA-256 digest independent of later calls")
+	assert(hex(second) ~= hex(held), "SHA-256 different lengths differ")
+
+	local first512 = Munire.sha512(pattern(64))
+	local held512 = buffer.create(64)
+	buffer.copy(held512, 0, first512)
+	Munire.sha512(pattern(128))
+	assert(hex(Munire.sha512(pattern(64))) == hex(held512), "SHA-512 reuse 64")
+	assert(hex(first512) == hex(held512), "SHA-512 digest independent of later calls")
+
+	local firstBlake = Munire.blake3(pattern(64))
+	local heldBlake = buffer.create(32)
+	buffer.copy(heldBlake, 0, firstBlake)
+	Munire.blake3(pattern(63))
+	Munire.blake3(pattern(65))
+	assert(hex(Munire.blake3(pattern(64))) == hex(heldBlake), "BLAKE3 reuse 64")
+	assert(hex(firstBlake) == hex(heldBlake), "BLAKE3 digest independent of later calls")
+end
+
 print("hashes spec passed")

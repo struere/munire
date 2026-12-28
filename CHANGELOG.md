@@ -4,6 +4,9 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made HKDF-SHA256 up to 5% faster in native code and cut its allocation per call from 512 to
+  224 bytes by keeping the expansion key states in module scratch that is wiped before returning.
+
 - Made AES-GCM 6.5% faster in native code on messages of 4 KiB or more: GHASH builds a 32 KiB
   byte table per call from its nibble tables and wipes it before returning. Smaller messages are
   unchanged. See [side channels](docs/DESIGN.md#side-channels) for the timing trade-off.

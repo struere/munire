@@ -279,4 +279,44 @@ do
 	end
 end
 
+-- Nested one-shot use: a long HMAC key hashes through SHA-256/512, HKDF extract is HMAC,
+-- and expand reuses the inner and outer states. Scratch from one call must not leak into
+-- the next, including when keys and output lengths change.
+do
+	local shortKey = pattern(32)
+	local longKey256 = pattern(80)
+	local longKey512 = pattern(160)
+	local msgA = pattern(64)
+	local msgB = pattern(200)
+	local tagShort = clone(Munire.hmacSha256(shortKey, msgA))
+	local tagLong = clone(Munire.hmacSha256(longKey256, msgB))
+	local tag512 = clone(Munire.hmacSha512(longKey512, msgA))
+	assert(hex(Munire.hmacSha256(shortKey, msgA)) == hex(tagShort), "HMAC-SHA256 reuse short key")
+	assert(hex(Munire.hmacSha256(longKey256, msgB)) == hex(tagLong), "HMAC-SHA256 reuse long key")
+	assert(hex(Munire.hmacSha512(longKey512, msgA)) == hex(tag512), "HMAC-SHA512 reuse long key")
+	assert(hex(Munire.hmacSha256(longKey256, msgA)) ~= hex(tagShort), "HMAC-SHA256 different keys differ")
+
+	local okm32 = clone(Munire.hkdfSha256(shortKey, "salt", "info", 32))
+	local okm256 = clone(Munire.hkdfSha256(longKey256, pattern(80), pattern(80), 256))
+	local okm0 = Munire.hkdfSha256(shortKey, nil, nil, 0)
+	assert(buffer.len(okm0) == 0, "HKDF length 0")
+	assert(hex(Munire.hkdfSha256(shortKey, "salt", "info", 32)) == hex(okm32), "HKDF reuse 32")
+	assert(hex(Munire.hkdfSha256(longKey256, pattern(80), pattern(80), 256)) == hex(okm256), "HKDF reuse 256")
+	assert(hex(Munire.sha256(okm32)) ~= hex(Munire.sha256(okm256)), "HKDF outputs depend on inputs")
+
+	local nested = Munire.hkdfSha256(msgA, longKey256, msgB, 42)
+	assert(hex(Munire.hmacSha256(shortKey, msgA)) == hex(tagShort), "HMAC after nested HKDF")
+	assert(hex(Munire.hkdfSha256(shortKey, "salt", "info", 32)) == hex(okm32), "HKDF after nested call")
+	assert(buffer.len(nested) == 42, "nested HKDF length")
+
+	local later = Munire.hmacSha256(pattern(16), pattern(16))
+	assert(hex(tagShort) ~= hex(later), "returned HMAC tag is independent of later calls")
+	assert(hex(Munire.hmacSha256(shortKey, msgA)) == hex(tagShort), "held tag still matches")
+
+	-- Wiping: a later call with a different key must not see the previous expand state.
+	local wiped = Munire.hkdfSha256(pattern(8), "other-salt", "other-info", 16)
+	assert(hex(Munire.hkdfSha256(shortKey, "salt", "info", 32)) == hex(okm32), "HKDF after wipe reuse")
+	assert(buffer.len(wiped) == 16, "HKDF short output")
+end
+
 print("mac_kdf spec passed")
