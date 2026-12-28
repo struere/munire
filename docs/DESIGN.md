@@ -292,9 +292,10 @@ full 16-byte block so `digest` never finalizes the hasher and `update` may follo
 
 `src/Sparkle.luau` implements the SPARKLE384 permutation, Esch256 hash and Schwaemm256-128
 AEAD from the NIST Lightweight Cryptography final-round submission (`sparkle.zip`).
-`tools/gen_sparkle.py` emits steps 0–6 as `sparkle7` and steps 7–10 as `sparkleTail4`,
-with `sparkle11` calling both so the hot 7-step loop stays compact enough for Luau's
-native compiler while tracking the branch swap in the generator. Every 32-bit addition
+`tools/gen_sparkle.py` emits the 7-step permutation as `sparkle7` and the 11-step one as
+`sparkle11`. Each loads the state into locals once and stores it once, and the generator
+tracks the branch swap across steps. Keeping all twelve words live raises x64 spills
+(107 to 156) but was 3–6% faster natively than storing between steps 6 and 7. Every 32-bit addition
 wraps with `bor(a + b, 0)`. An 80-byte module-level buffer holds the 48-byte state and a
 32-byte padding block, wiped before return. `schwaemmOpen` checks all four tag words
 without an early exit and wipes its output buffer on failure. `newEsch256()` holds back
