@@ -327,10 +327,16 @@ local asconAead128: Aead = {
 -- Hashes, message authentication and key derivation ----------------------------------------
 
 local function sha256(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return engineSha256(message)
+	end
 	return engineSha256(bytes(message, "sha256", "message"))
 end
 
 local function sha512(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return Sha512.hash(message)
+	end
 	return Sha512.hash(bytes(message, "sha512", "message"))
 end
 
@@ -339,6 +345,9 @@ local function blake2s(message: Bytes): buffer
 end
 
 local function blake3(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return engineBlake3(message)
+	end
 	return engineBlake3(bytes(message, "blake3", "message"))
 end
 
@@ -418,9 +427,9 @@ end
 
 local function hkdfSha256(ikm: Bytes, salt: Bytes?, info: Bytes?, length: number): buffer
 	local api = "hkdfSha256"
-	local ikmBytes = bytes(ikm, api, "ikm")
-	local saltBytes = if salt == nil then EMPTY else bytes(salt, api, "salt")
-	local infoBytes = if info == nil then EMPTY else bytes(info, api, "info")
+	local ikmBytes = if type(ikm) == "buffer" then ikm else bytes(ikm, api, "ikm")
+	local saltBytes = if salt == nil then EMPTY elseif type(salt) == "buffer" then salt else bytes(salt, api, "salt")
+	local infoBytes = if info == nil then EMPTY elseif type(info) == "buffer" then info else bytes(info, api, "info")
 	if type(length) ~= "number" or not (length >= 0 and length <= Hmac.HKDF_LIMIT and length % 1 == 0) then
 		error(`Munire.{api}: length must be an integer from 0 to {Hmac.HKDF_LIMIT}, got {length}`, 2)
 	end

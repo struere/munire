@@ -25,7 +25,7 @@ runner = sys.argv[1:] or ["lune", "run"]
 output = subprocess.check_output(
     [*runner, "tests/Interop/hashes.luau"], cwd=Path(__file__).resolve().parents[2], text=True
 )
-sizes = [*range(301), 4095, 4096, 4097, 65537]
+sizes = [*range(301), 1000, 1024, 1025, 2048, 4095, 4096, 4097, 65535, 65536, 65537]
 for size, line in zip(sizes, output.splitlines(), strict=True):
     data = pattern(size, 19)
     key = pattern(size % 133, 243)

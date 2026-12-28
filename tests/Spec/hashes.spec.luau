@@ -336,6 +336,50 @@ for _, algorithm in ALGORITHMS do
 	end
 end
 
+-- Lengths required for every modified primitive in this pass.
+local REQUIRED_LENGTHS = {
+	0,
+	1,
+	2,
+	3,
+	15,
+	16,
+	31,
+	32,
+	33,
+	55,
+	56,
+	63,
+	64,
+	65,
+	111,
+	112,
+	127,
+	128,
+	255,
+	1000,
+	1024,
+	1025,
+	2048,
+	2049,
+	3072,
+	4097,
+	65535,
+	65536,
+}
+for _, algorithm in ALGORITHMS do
+	for _, length in REQUIRED_LENGTHS do
+		local input = pattern(length)
+		local expected = hex(algorithm.hash(input))
+		local hasher = algorithm.new()
+		hasher:update(input)
+		assert(hex(hasher:digest()) == expected, `{algorithm.name} required len={length} streaming vs one-shot`)
+		local again = algorithm.hash(input)
+		assert(hex(again) == expected, `{algorithm.name} required len={length} repeat`)
+		assert(again ~= input, `{algorithm.name} required len={length} fresh digest`)
+	end
+end
+
 -- FIPS 180-4 example: one million times "a"
 assert(
 	Munire.encoding.hex(Munire.sha256(string.rep("a", 1000000)))

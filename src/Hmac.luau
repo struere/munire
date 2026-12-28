@@ -19,12 +19,17 @@ type Hash = {
 -- The padded key. Used only within `start`, which never yields and leaves it zero.
 local PAD = buffer.create(128)
 
--- HKDF expand keeps these across blocks and calls. Extract HMAC uses its own allocations,
--- so nested extract cannot clobber expand. Expand never yields and wipes before return.
+-- HKDF keeps these across blocks and calls. Extract uses its own scratch, so it cannot
+-- clobber expand. Neither path yields, and both wipe before return. The expand input is
+-- exact-length: Sha256.finish hashes buffer.len(data) - offset, so a reused scratch must
+-- be that long and no longer.
 local HKDF_INNER = buffer.create(32)
 local HKDF_OUTER = buffer.create(32)
 local HKDF_STATE = buffer.create(32)
-local HKDF_BLOCK = buffer.create(32)
+local HKDF_PRK = buffer.create(32)
+local EXTRACT_INNER = buffer.create(32)
+local EXTRACT_OUTER = buffer.create(32)
+local HKDF_INPUT = buffer.create(0)
 
 local function xorPad(size: number, mask: number)
 	for offset = 0, size - 4, 4 do
@@ -85,32 +90,52 @@ local function sha256Parts(key: buffer, parts: { buffer }): buffer
 	return outer
 end
 
+-- Exact-length expand input for `info`. Reused when the next call needs the same size.
+local function hkdfInput(infoLength: number): buffer
+	local need = 32 + infoLength + 1
+	if buffer.len(HKDF_INPUT) ~= need then
+		buffer.fill(HKDF_INPUT, 0, 0)
+		HKDF_INPUT = buffer.create(need)
+	end
+	return HKDF_INPUT
+end
+
 -- RFC 5869 extract then expand. `length` must be an integer from 0 to HKDF_LIMIT.
 local function hkdfSha256(ikm: buffer, salt: buffer, info: buffer, length: number): buffer
-	local extracted = sha256(salt, ikm)
-	start(Sha256, 64, extracted, HKDF_INNER, HKDF_OUTER)
+	-- Extract into scratch. sha256() would return a fresh buffer; the public HMAC
+	-- functions still do. finish's contract is unchanged.
+	start(Sha256, 64, salt, EXTRACT_INNER, EXTRACT_OUTER)
+	Sha256.finish(EXTRACT_INNER, ikm, 0, 64)
+	buffer.copy(HKDF_PRK, 0, EXTRACT_OUTER)
+	Sha256.finish(HKDF_PRK, EXTRACT_INNER, 0, 64)
+	buffer.fill(EXTRACT_INNER, 0, 0)
+	buffer.fill(EXTRACT_OUTER, 0, 0)
+	start(Sha256, 64, HKDF_PRK, HKDF_INNER, HKDF_OUTER)
 
 	-- Each block is the MAC of the previous block, `info` and a counter. The first one has no
-	-- previous block, so it starts 32 bytes later. Inner and outer stay live across blocks.
+	-- previous block, so it starts 32 bytes later. The outer digest is written over that
+	-- prefix, which is where the next block reads it. Inner and outer stay live across blocks.
 	local output = buffer.create(length)
-	local infoLength = buffer.len(info)
-	local input = buffer.create(32 + infoLength + 1)
-	buffer.copy(input, 32, info)
-	for offset = 0, length - 1, 32 do
-		buffer.writeu8(input, 32 + infoLength, offset // 32 + 1)
-		buffer.copy(HKDF_STATE, 0, HKDF_INNER)
-		Sha256.finish(HKDF_STATE, input, if offset == 0 then 32 else 0, 64)
-		buffer.copy(HKDF_BLOCK, 0, HKDF_OUTER)
-		Sha256.finish(HKDF_BLOCK, HKDF_STATE, 0, 64)
-		buffer.copy(input, 0, HKDF_BLOCK)
-		buffer.copy(output, offset, HKDF_BLOCK, 0, math.min(32, length - offset))
+	if length > 0 then
+		local infoLength = buffer.len(info)
+		local input = hkdfInput(infoLength)
+		if infoLength > 0 then
+			buffer.copy(input, 32, info)
+		end
+		for offset = 0, length - 1, 32 do
+			buffer.writeu8(input, 32 + infoLength, offset // 32 + 1)
+			buffer.copy(HKDF_STATE, 0, HKDF_INNER)
+			Sha256.finish(HKDF_STATE, input, if offset == 0 then 32 else 0, 64)
+			buffer.copy(input, 0, HKDF_OUTER)
+			Sha256.finish(input, HKDF_STATE, 0, 64)
+			buffer.copy(output, offset, input, 0, math.min(32, length - offset))
+		end
+		buffer.fill(input, 0, 0)
 	end
-	buffer.fill(extracted, 0, 0)
+	buffer.fill(HKDF_PRK, 0, 0)
 	buffer.fill(HKDF_INNER, 0, 0)
 	buffer.fill(HKDF_OUTER, 0, 0)
 	buffer.fill(HKDF_STATE, 0, 0)
-	buffer.fill(HKDF_BLOCK, 0, 0)
-	buffer.fill(input, 0, 0)
 	return output
 end
 

@@ -53,6 +53,6 @@ end
 for size = 0, 300 do
 	check(size)
 end
-for _, size in { 4095, 4096, 4097, 65537 } do
+for _, size in { 1000, 1024, 1025, 2048, 4095, 4096, 4097, 65535, 65536, 65537 } do
 	check(size)
 end

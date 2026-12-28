@@ -4,6 +4,11 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made HKDF-SHA256 up to 10% faster in native code and cut its allocation per call from 224
+  to 80 bytes: extraction now runs in wiped module scratch, and expansion reuses an exact-length
+  input. `sha256`, `sha512`, `blake3` and `hkdfSha256` skip argument conversion for buffer inputs,
+  which makes 64-byte SHA-256 and BLAKE3 2–7% faster natively.
+
 - Made one-shot Ed25519 verification 4.1% faster in native code and 3.5% faster in the
   interpreter, where it now beats rbx-cryptography. The strict subgroup check decides its
   fourth-power test with an exact Gaussian-integer quartic residue symbol (new
