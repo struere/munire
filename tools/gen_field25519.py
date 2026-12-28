@@ -175,43 +175,68 @@ def codec():
     emit("return out")
     emit("end")
     emit()
-    emit("-- Canonical little-endian encoding. Keep the twelve digits in locals.")
+    encode_pairs()
+
+
+def encode_pairs():
+    emit("-- Combine neighbouring limbs into six signed integers of 42 or 43 bits plus headroom.")
+    emit("-- Estimate the quotient from the top pair, then propagate 19 times that estimate")
+    emit("-- to get the exact floor(X/p). A second pass writes X - floor(X/p) p.")
     emit("local function encode(a: buffer): buffer")
-    for i, w in enumerate(WEIGHT[:-1]):
-        emit(f"local a{i} = readf64(a, {8*i}) * 2 ^ -{w}")
-    emit("local carry = 0")
-    for step in range(4):
-        if step == 2:
-            emit("-- Adding 19 overflows exactly for representatives at least p.")
-            emit("carry = 19")
-        elif step == 3:
-            emit("carry *= 19")
-        elif step:
-            emit("carry = 0")
-        for i, w in enumerate(WEIGHT[:-1]):
-            width = WEIGHT[i+1] - w
-            if step == 2:
-                emit(f"carry = math.floor((a{i} + carry) * 2 ^ -{width})")
-            else:
-                emit(f"a{i} += carry")
-                emit(f"carry = math.floor(a{i} * 2 ^ -{width})")
-                emit(f"a{i} -= carry * 2 ^ {width}")
-        if step < 2:
-            emit("a0 += carry * 19")
+    weights = WEIGHT[::2]
+    for i, w in enumerate(weights[:-1]):
+        emit(f"local a{i} = (readf64(a, {16*i}) + readf64(a, {16*i+8})) * 2 ^ -{w}")
+    emit("local carry = 19 * math.floor(a5 * 2 ^ -42 + 0.5)")
+    for i, w in enumerate(weights[:-1]):
+        emit(f"carry = math.floor((a{i} + carry) * 2 ^ -{weights[i+1]-w})")
+    emit("carry *= 19")
+    for i, w in enumerate(weights[:-1]):
+        emit(f"a{i} += carry")
+        emit(f"carry = math.floor(a{i} * 2 ^ -{weights[i+1]-w})")
+        emit(f"a{i} -= carry * 2 ^ {weights[i+1]-w}")
     emit("local bytes = buffer.create(KEY_SIZE)")
     for pos in range(0, 256, 32):
         terms = []
-        for i, w in enumerate(WEIGHT[:-1]):
-            if w >= pos + 32 or WEIGHT[i+1] <= pos:
+        for i, w in enumerate(weights[:-1]):
+            if w >= pos + 32 or weights[i+1] <= pos:
                 continue
             if w < pos:
-                terms.append(f"bit32.rshift(a{i}, {pos-w})")
+                terms.append(f"math.floor(a{i} * 2 ^ -{pos-w})")
+            elif w == pos:
+                terms.append(f"a{i}")
             else:
                 terms.append(f"bit32.lshift(a{i}, {w-pos})")
-        emit(f"buffer.writeu32(bytes, {pos//8}, bit32.bor({', '.join(terms)}))")
+        emit(f"buffer.writeu32(bytes, {pos//8}, {' + '.join(terms)})")
     emit("return bytes")
     emit("end")
     emit()
+
+
+def prove_encoding(bounds):
+    # Allow signed inputs with up to eight times the radix in each limb.
+    # This also covers sums, differences, and the raw inversion test values.
+    limits = [8 << w for w in WEIGHT[1:]]
+    assert all(bound <= limit for bound, limit in zip(bounds, limits))
+    radix = 1 << 255
+    # The five lower pairs total less than a quarter of 2^255 in magnitude.
+    # Rounding the high pair gives q with |X - q*2^255| < 3*2^253.
+    # Thus |X - q*p| < p. The sign of X - q*p determines whether
+    # floor(X/p) is q-1 or q, exactly floor((X + 19*q) / 2^255).
+    assert sum(limits[:-2]) < radix // 4
+    assert sum(limits[-2:]) < 9 * radix
+    assert sum(limits) < 10 * (radix - 19)
+    assert 3 * radix // 4 + 19 * 9 < radix - 19
+    # Each output word combines disjoint slices. At most one slice
+    # starts above bit zero, and bit32.lshift truncates it to 32 bits.
+    assert WEIGHT[::2] == [0, 43, 85, 128, 170, 213, 255]
+    for i in range(0, LIMBS, 2):
+        magnitude = limits[i] + limits[i+1]
+        # q and floor(X/p) have magnitude at most 9 and 10 respectively.
+        # The initial carry is at most 190. Each subsequent carry is at most 10.
+        check(magnitude + (190 << WEIGHT[i]), WEIGHT[i], "encoder pair and carry")
+        assert magnitude + (190 << WEIGHT[i]) < 10 << WEIGHT[i+2]
+        # Adding one half before floor on the top pair is exact too.
+        check(magnitude + (1 << (WEIGHT[i+2] - 1)), WEIGHT[i], "encoder estimate")
 
 
 def edwards():
@@ -289,8 +314,9 @@ def edwards():
     # Interleave six independent dot products. All sixteen entries are read.
     emit("-- Scan every entry, then negate by exchanging plus and minus and flipping T.")
     emit("local function choosePoint(minus: buffer, plus: buffer, t2d: buffer, comb: buffer, digit: number, negative: number)")
+    emit("local mask = bit32.lshift(1, digit)")
     for i in range(16):
-        emit(f"local f{i} = bit32.rshift(bit32.bxor({i}, digit) - 1, 31)")
+        emit(f"local f{i} = bit32.extract(mask, {i}, 1)")
     for coord, name in enumerate(("p", "m", "t")):
         for j in range(16):
             for k in range(6):
@@ -536,23 +562,28 @@ def prove():
     # Prepared inputs are reduced. Adding L never carries into the sentinel.
     assert 2 * (2**252 + 27742317777372353535851937790883648493) < 2**256
     assert 4 * 8 * 8 == 256
+    for digit in range(16):
+        assert [((1 << digit) >> i) & 1 for i in range(16)] == [int(i == digit) for i in range(16)]
     # Direct public selection and the full scan feed the same unpacking step.
     packed = join(add(affine, affine), mul(mul(affine, affine, "affine t"), d2, "affine t2d"))
     for i in range(0, LIMBS, 2):
         assert packed[i] < 4 << WEIGHT[i + 1]
         check(3 * (packed[i] + 8 * packed[i + 1]), WEIGHT[i], "packed pair selection")
 
+    # Preserve the coordinate bounds before reusing x for the decoded root.
+    encode_inputs = join(montgomery, encoded_x, encoded_y, add(z, y), decoded, x)
+
     # Edwards25519.decode: x from y.
     where = "decompression"
     yy = mul(decoded, decoded, where)
     u = add(yy, decoded)
     v = add(mul(yy, decoded, where), decoded)
-    vv = mul(v, v, where)
-    uv3 = mul(mul(vv, v, where), u, where)
-    uv7 = mul(mul(vv, vv, where), uv3, where)
-    power = mul(uv7, uv7, where)  # powRoot only multiplies products and uv7
-    x = mul(power, uv3, where)
-    for i, limb in enumerate(add(mul(mul(x, x, where), v, where), u)):
+    uv = mul(u, v, where)
+    # The chain multiplies carried products. The final root uses u directly.
+    power = mul(uv, uv, where)
+    x = mul(power, u, where)
+    root_check = add(mul(mul(x, x, where), v, where), u)
+    for i, limb in enumerate(root_check):
         check(limb, WEIGHT[i], f"{where}: root check, limb {i}")
     x = join(x, mul(x, decoded, where))  # times sqrt(-1)
     mul(x, decoded, where)
@@ -564,7 +595,8 @@ def prove():
     v = add(mul(mul(product, product, where), product, where), decoded)
     t = mul(mul(product, product, where), v, where)
     t = join(t, mul(t, decoded, where))  # times sqrt(-1)
-    for i, limb in enumerate(add(mul(t, t, where), v)):
+    lift_check = add(mul(t, t, where), v)
+    for i, limb in enumerate(lift_check):
         check(limb, WEIGHT[i], f"{where}: root check, limb {i}")
     dd = add(decoded, product)  # D = 1 - y, and 1 + y
     k = scale(dd, 486662, where)
@@ -587,6 +619,7 @@ def prove():
     for i, limb in enumerate(add(y, z)):
         check(limb, WEIGHT[i], f"identity check: limb {i}")
     mul(z, z, "inversion")
+    prove_encoding(join(encode_inputs, root_check, x, lift_check, m, k))
 
 
 def main():

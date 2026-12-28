@@ -4,6 +4,11 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made one-shot Ed25519 verification 3.6% faster in native code, and key generation, signing
+  and X25519 public keys 1 to 3% faster, with a shorter point-decoding root, branch-free
+  one-hot table selection and paired-limb canonical encoding. Acceptance, outputs and the
+  2^52.54 precision peak are unchanged.
+
 - Made HKDF-SHA256 up to 5% faster in native code and cut its allocation per call from 512 to
   224 bytes by keeping the expansion key states in module scratch that is wiped before returning.
 

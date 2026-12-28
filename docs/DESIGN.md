@@ -115,7 +115,10 @@ without changing the result. For the resulting k, take m = floor(k / 2) + 2^259.
 Reading each of its 260 bits as a sign gives 2m − (2^260 − 1) = k. Each table
 groups five signs spaced 52 bits apart. The highest sign determines whether to
 negate the whole entry. A scan reads all sixteen entries, then applies the sign
-through arithmetic on the selected coordinates. Two rounds take 52 additions
+through arithmetic on the selected coordinates. The scan shifts 1 left by the
+digit and extracts each bit, giving one 0 or 1 flag per entry. It multiplies
+every entry by its flag and adds the products, so it never branches or indexes
+on the digit. Two rounds take 52 additions
 and one doubling. The 416 entries use 59,904 bytes of packed coordinates.
 The fixed-base and prepared tables share a builder. For each table it subtracts
 the sum of the lower teeth from the highest tooth to make entry zero. Changing
@@ -165,7 +168,15 @@ including cases around multiples of the order.
 Field inversion uses a fixed 590-step safegcd schedule. The inversion generator
 checks the conversion and accumulator bounds. The field generator checks the
 returned limbs at their consumers. Inversion uses 344 bytes of private scratch,
-cleared on return. Point decompression keeps the existing exponentiation chain.
+cleared on return. Point decompression keeps the existing exponentiation chain,
+applied to a shorter candidate. With e = (p − 5) / 8, it takes x = u (u v)^e
+in place of RFC 8032's u v^3 (u v^7)^e, saving two squarings and two
+multiplications. The two differ by a factor v^(3(p − 1) / 4) whose square is the
+Legendre symbol of v. So v x² changes only in sign, and the existing checks
+against +u and −u accept the same inputs and recover the same root. The subgroup
+spec includes cases where the shorter candidate needs the other sign, on every
+torsion coset. Canonical encoding computes the limb quotient in pairs, with a
+generator-checked bound.
 The generated squaring loop loads its input once, carries after every square
 and stores only the final result. It supports aliased input and output.
 The inversion spec also uses that chain as an independent reference.

@@ -46,6 +46,14 @@ for _, case in COSETS do
 	local result = check(public, case[2] == 0)
 	assert((Ed25519.prepare(public) ~= nil) == (case[2] == 0))
 	assert(result ~= nil, `coset {case[2]} point must decode`)
+
+	-- The opposite x sign gives the inverse point, in coset -j modulo 8.
+	-- Check both the selected root and the order on all eight cosets.
+	buffer.writeu8(public, 31, bit32.bxor(buffer.readu8(public, 31), 0x80))
+	local inverse = assert(Edwards.decode(public))
+	assert(Encoding.hex(Edwards.encode(inverse)) == Encoding.hex(public))
+	assert(check(public, case[2] == 0) ~= nil)
+	assert((Ed25519.prepare(public) ~= nil) == (case[2] == 0))
 end
 
 -- The eight points of small order.

@@ -72,8 +72,9 @@ end
 local A, B, C = element(), element(), element()
 local E, F, G, H = element(), element(), element(), element()
 
+local SCRATCH = { A, B, C, E, F, G, H }
 local function wipe()
-	for _, scratch in { A, B, C, E, F, G, H } do
+	for _, scratch in SCRATCH do
 		buffer.fill(scratch, 0, 0)
 	end
 end
@@ -519,7 +520,7 @@ local function encodeWithInverse(point: Projective, inverse: buffer, coordinate:
 end
 
 local function encode(point: Projective): buffer
-	local inverse, coordinate = element(), element()
+	local inverse, coordinate = A, B
 	Field.invert(inverse, point.z)
 	local bytes = encodeWithInverse(point, inverse, coordinate)
 	-- The projective scale is private even when the encoding is public.
@@ -537,7 +538,7 @@ local function encodeBasePair(secret: buffer, nonce: buffer): (buffer, buffer)
 	-- takePoint has cleared w. Restore the identity for the second product.
 	setIdentity(w)
 	local r = multiplyIn(w, bits, nonce)
-	local product, inverse, coordinate = element(), element(), element()
+	local product, inverse, coordinate = A, B, C
 	mul(product, a.z, r.z)
 	Field.invert(product, product)
 	mul(inverse, product, r.z)
@@ -568,7 +569,7 @@ local function isCanonical(bytes: buffer): boolean
 end
 
 -- Scratch for decoding and the subgroup test, which only see public values.
-local DECODE_U, DECODE_V, DECODE_UV3, DECODE_CHECK = element(), element(), element(), element()
+local DECODE_U, DECODE_V, DECODE_CHECK = element(), element(), element()
 local SUBGROUP_D, SUBGROUP_N, SUBGROUP_K, SUBGROUP_M = element(), element(), element(), element()
 local SUBGROUP_SHIFTED, SUBGROUP_DD = element(), element()
 
@@ -586,15 +587,11 @@ local function decode(bytes: buffer): Point?
 	mul(v, t, D)
 	add(v, v, ONE)
 
-	-- The candidate root is u v^3 (u v^7)^((p - 5) / 8).
-	local uv3 = DECODE_UV3
-	square(t, v)
-	mul(uv3, t, v)
-	mul(uv3, uv3, u)
-	square(t, t)
-	mul(t, t, uv3)
+	-- For e = (p - 5) / 8, x = u (u v)^e gives v x^2 = u (u v)^((p - 1) / 4).
+	-- A square ratio implies u v is square, so its fourth-power character is +/-1.
+	mul(t, u, v)
 	Field.powRoot(t, t)
-	mul(x, t, uv3)
+	mul(x, t, u)
 
 	-- v x^2 is u for a root, or -u for a root after multiplying by sqrt(-1).
 	local check = DECODE_CHECK
@@ -884,7 +881,7 @@ end
 
 -- The u-coordinate of the matching point on curve25519, (1 + y) / (1 - y).
 local function toMontgomery(point: Projective): buffer
-	local numerator, denominator = element(), element()
+	local numerator, denominator = A, B
 	add(numerator, point.z, point.y)
 	sub(denominator, point.z, point.y)
 	Field.invert(denominator, denominator)

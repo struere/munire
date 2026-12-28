@@ -84,6 +84,25 @@ for offset = -3, 18 do
 	assert(Field25519.isZero(decoded) == (offset == 0), `p + {offset} is zero only at p`)
 end
 
+-- Signed, uncarried multiples of p straddle the encoder's quotient boundary.
+-- The low limb changes the borrow without changing the estimate from the top pair.
+for multiple = -8, 8 do
+	for offset = -3, 3 do
+		local value = Field25519.element()
+		buffer.writef64(value, 0, offset - 19 * multiple)
+		buffer.writef64(value, 88, multiple * 2 ^ 255)
+		local expected = if offset < 0 then little(0xed + offset, 0xff) else little(offset, 0)
+		assert(hex(Field25519.encode(value)) == hex(expected), `field value {multiple} p + {offset}`)
+	end
+end
+
+-- Cover each bit on both sides of the paired-limb and output-word boundaries.
+for bit = 0, 254 do
+	local bytes = buffer.create(32)
+	buffer.writebits(bytes, bit, 1, 1)
+	assert(hex(Field25519.encode(Field25519.decode(bytes))) == hex(bytes), `field bit {bit}`)
+end
+
 -- Decoding leaves p as 0, so only a sum can hand p itself to `encode`: 2^254 + (2^254 - 19).
 for offset = -3, 18 do
 	local half = buffer.create(32)
@@ -95,7 +114,7 @@ for offset = -3, 18 do
 	local expected = if offset < 0 then little(0xed + offset, 0xff) else little(offset, 0)
 	assert(hex(Field25519.encode(sum)) == hex(expected), `field sum p + {offset}`)
 
-	-- Its negative needs both passes of `encode`: the first one leaves -offset.
+	-- Its negative exercises a borrow across the full width.
 	Field25519.negate(sum, sum)
 	expected = if offset > 0 then little(0xed - offset, 0xff) else little(-offset, 0)
 	assert(hex(Field25519.encode(sum)) == hex(expected), `field value -p - {offset}`)

@@ -4776,22 +4776,23 @@ end
 
 -- Scan every entry, then negate by exchanging plus and minus and flipping T.
 local function choosePoint(minus: buffer, plus: buffer, t2d: buffer, comb: buffer, digit: number, negative: number)
-	local f0 = bit32.rshift(bit32.bxor(0, digit) - 1, 31)
-	local f1 = bit32.rshift(bit32.bxor(1, digit) - 1, 31)
-	local f2 = bit32.rshift(bit32.bxor(2, digit) - 1, 31)
-	local f3 = bit32.rshift(bit32.bxor(3, digit) - 1, 31)
-	local f4 = bit32.rshift(bit32.bxor(4, digit) - 1, 31)
-	local f5 = bit32.rshift(bit32.bxor(5, digit) - 1, 31)
-	local f6 = bit32.rshift(bit32.bxor(6, digit) - 1, 31)
-	local f7 = bit32.rshift(bit32.bxor(7, digit) - 1, 31)
-	local f8 = bit32.rshift(bit32.bxor(8, digit) - 1, 31)
-	local f9 = bit32.rshift(bit32.bxor(9, digit) - 1, 31)
-	local f10 = bit32.rshift(bit32.bxor(10, digit) - 1, 31)
-	local f11 = bit32.rshift(bit32.bxor(11, digit) - 1, 31)
-	local f12 = bit32.rshift(bit32.bxor(12, digit) - 1, 31)
-	local f13 = bit32.rshift(bit32.bxor(13, digit) - 1, 31)
-	local f14 = bit32.rshift(bit32.bxor(14, digit) - 1, 31)
-	local f15 = bit32.rshift(bit32.bxor(15, digit) - 1, 31)
+	local mask = bit32.lshift(1, digit)
+	local f0 = bit32.extract(mask, 0, 1)
+	local f1 = bit32.extract(mask, 1, 1)
+	local f2 = bit32.extract(mask, 2, 1)
+	local f3 = bit32.extract(mask, 3, 1)
+	local f4 = bit32.extract(mask, 4, 1)
+	local f5 = bit32.extract(mask, 5, 1)
+	local f6 = bit32.extract(mask, 6, 1)
+	local f7 = bit32.extract(mask, 7, 1)
+	local f8 = bit32.extract(mask, 8, 1)
+	local f9 = bit32.extract(mask, 9, 1)
+	local f10 = bit32.extract(mask, 10, 1)
+	local f11 = bit32.extract(mask, 11, 1)
+	local f12 = bit32.extract(mask, 12, 1)
+	local f13 = bit32.extract(mask, 13, 1)
+	local f14 = bit32.extract(mask, 14, 1)
+	local f15 = bit32.extract(mask, 15, 1)
 	local p0 = f0 * readf64(comb, 0)
 	local p1 = f0 * readf64(comb, 8)
 	local p2 = f0 * readf64(comb, 16)
@@ -5377,156 +5378,51 @@ local function decode(bytes: buffer): buffer
 	return out
 end
 
--- Canonical little-endian encoding. Keep the twelve digits in locals.
+-- Combine neighbouring limbs into six signed integers of 42 or 43 bits plus headroom.
+-- Estimate the quotient from the top pair, then propagate 19 times that estimate
+-- to get the exact floor(X/p). A second pass writes X - floor(X/p) p.
 local function encode(a: buffer): buffer
-	local a0 = readf64(a, 0) * 2 ^ -0
-	local a1 = readf64(a, 8) * 2 ^ -22
-	local a2 = readf64(a, 16) * 2 ^ -43
-	local a3 = readf64(a, 24) * 2 ^ -64
-	local a4 = readf64(a, 32) * 2 ^ -85
-	local a5 = readf64(a, 40) * 2 ^ -107
-	local a6 = readf64(a, 48) * 2 ^ -128
-	local a7 = readf64(a, 56) * 2 ^ -149
-	local a8 = readf64(a, 64) * 2 ^ -170
-	local a9 = readf64(a, 72) * 2 ^ -192
-	local a10 = readf64(a, 80) * 2 ^ -213
-	local a11 = readf64(a, 88) * 2 ^ -234
-	local carry = 0
-	a0 += carry
-	carry = math.floor(a0 * 2 ^ -22)
-	a0 -= carry * 2 ^ 22
-	a1 += carry
-	carry = math.floor(a1 * 2 ^ -21)
-	a1 -= carry * 2 ^ 21
-	a2 += carry
-	carry = math.floor(a2 * 2 ^ -21)
-	a2 -= carry * 2 ^ 21
-	a3 += carry
-	carry = math.floor(a3 * 2 ^ -21)
-	a3 -= carry * 2 ^ 21
-	a4 += carry
-	carry = math.floor(a4 * 2 ^ -22)
-	a4 -= carry * 2 ^ 22
-	a5 += carry
-	carry = math.floor(a5 * 2 ^ -21)
-	a5 -= carry * 2 ^ 21
-	a6 += carry
-	carry = math.floor(a6 * 2 ^ -21)
-	a6 -= carry * 2 ^ 21
-	a7 += carry
-	carry = math.floor(a7 * 2 ^ -21)
-	a7 -= carry * 2 ^ 21
-	a8 += carry
-	carry = math.floor(a8 * 2 ^ -22)
-	a8 -= carry * 2 ^ 22
-	a9 += carry
-	carry = math.floor(a9 * 2 ^ -21)
-	a9 -= carry * 2 ^ 21
-	a10 += carry
-	carry = math.floor(a10 * 2 ^ -21)
-	a10 -= carry * 2 ^ 21
-	a11 += carry
-	carry = math.floor(a11 * 2 ^ -21)
-	a11 -= carry * 2 ^ 21
-	a0 += carry * 19
-	carry = 0
-	a0 += carry
-	carry = math.floor(a0 * 2 ^ -22)
-	a0 -= carry * 2 ^ 22
-	a1 += carry
-	carry = math.floor(a1 * 2 ^ -21)
-	a1 -= carry * 2 ^ 21
-	a2 += carry
-	carry = math.floor(a2 * 2 ^ -21)
-	a2 -= carry * 2 ^ 21
-	a3 += carry
-	carry = math.floor(a3 * 2 ^ -21)
-	a3 -= carry * 2 ^ 21
-	a4 += carry
-	carry = math.floor(a4 * 2 ^ -22)
-	a4 -= carry * 2 ^ 22
-	a5 += carry
-	carry = math.floor(a5 * 2 ^ -21)
-	a5 -= carry * 2 ^ 21
-	a6 += carry
-	carry = math.floor(a6 * 2 ^ -21)
-	a6 -= carry * 2 ^ 21
-	a7 += carry
-	carry = math.floor(a7 * 2 ^ -21)
-	a7 -= carry * 2 ^ 21
-	a8 += carry
-	carry = math.floor(a8 * 2 ^ -22)
-	a8 -= carry * 2 ^ 22
-	a9 += carry
-	carry = math.floor(a9 * 2 ^ -21)
-	a9 -= carry * 2 ^ 21
-	a10 += carry
-	carry = math.floor(a10 * 2 ^ -21)
-	a10 -= carry * 2 ^ 21
-	a11 += carry
-	carry = math.floor(a11 * 2 ^ -21)
-	a11 -= carry * 2 ^ 21
-	a0 += carry * 19
-	-- Adding 19 overflows exactly for representatives at least p.
-	carry = 19
-	carry = math.floor((a0 + carry) * 2 ^ -22)
-	carry = math.floor((a1 + carry) * 2 ^ -21)
-	carry = math.floor((a2 + carry) * 2 ^ -21)
-	carry = math.floor((a3 + carry) * 2 ^ -21)
-	carry = math.floor((a4 + carry) * 2 ^ -22)
-	carry = math.floor((a5 + carry) * 2 ^ -21)
-	carry = math.floor((a6 + carry) * 2 ^ -21)
-	carry = math.floor((a7 + carry) * 2 ^ -21)
-	carry = math.floor((a8 + carry) * 2 ^ -22)
-	carry = math.floor((a9 + carry) * 2 ^ -21)
-	carry = math.floor((a10 + carry) * 2 ^ -21)
-	carry = math.floor((a11 + carry) * 2 ^ -21)
+	local a0 = (readf64(a, 0) + readf64(a, 8)) * 2 ^ -0
+	local a1 = (readf64(a, 16) + readf64(a, 24)) * 2 ^ -43
+	local a2 = (readf64(a, 32) + readf64(a, 40)) * 2 ^ -85
+	local a3 = (readf64(a, 48) + readf64(a, 56)) * 2 ^ -128
+	local a4 = (readf64(a, 64) + readf64(a, 72)) * 2 ^ -170
+	local a5 = (readf64(a, 80) + readf64(a, 88)) * 2 ^ -213
+	local carry = 19 * math.floor(a5 * 2 ^ -42 + 0.5)
+	carry = math.floor((a0 + carry) * 2 ^ -43)
+	carry = math.floor((a1 + carry) * 2 ^ -42)
+	carry = math.floor((a2 + carry) * 2 ^ -43)
+	carry = math.floor((a3 + carry) * 2 ^ -42)
+	carry = math.floor((a4 + carry) * 2 ^ -43)
+	carry = math.floor((a5 + carry) * 2 ^ -42)
 	carry *= 19
 	a0 += carry
-	carry = math.floor(a0 * 2 ^ -22)
-	a0 -= carry * 2 ^ 22
+	carry = math.floor(a0 * 2 ^ -43)
+	a0 -= carry * 2 ^ 43
 	a1 += carry
-	carry = math.floor(a1 * 2 ^ -21)
-	a1 -= carry * 2 ^ 21
+	carry = math.floor(a1 * 2 ^ -42)
+	a1 -= carry * 2 ^ 42
 	a2 += carry
-	carry = math.floor(a2 * 2 ^ -21)
-	a2 -= carry * 2 ^ 21
+	carry = math.floor(a2 * 2 ^ -43)
+	a2 -= carry * 2 ^ 43
 	a3 += carry
-	carry = math.floor(a3 * 2 ^ -21)
-	a3 -= carry * 2 ^ 21
+	carry = math.floor(a3 * 2 ^ -42)
+	a3 -= carry * 2 ^ 42
 	a4 += carry
-	carry = math.floor(a4 * 2 ^ -22)
-	a4 -= carry * 2 ^ 22
+	carry = math.floor(a4 * 2 ^ -43)
+	a4 -= carry * 2 ^ 43
 	a5 += carry
-	carry = math.floor(a5 * 2 ^ -21)
-	a5 -= carry * 2 ^ 21
-	a6 += carry
-	carry = math.floor(a6 * 2 ^ -21)
-	a6 -= carry * 2 ^ 21
-	a7 += carry
-	carry = math.floor(a7 * 2 ^ -21)
-	a7 -= carry * 2 ^ 21
-	a8 += carry
-	carry = math.floor(a8 * 2 ^ -22)
-	a8 -= carry * 2 ^ 22
-	a9 += carry
-	carry = math.floor(a9 * 2 ^ -21)
-	a9 -= carry * 2 ^ 21
-	a10 += carry
-	carry = math.floor(a10 * 2 ^ -21)
-	a10 -= carry * 2 ^ 21
-	a11 += carry
-	carry = math.floor(a11 * 2 ^ -21)
-	a11 -= carry * 2 ^ 21
+	carry = math.floor(a5 * 2 ^ -42)
+	a5 -= carry * 2 ^ 42
 	local bytes = buffer.create(KEY_SIZE)
-	buffer.writeu32(bytes, 0, bit32.bor(bit32.lshift(a0, 0), bit32.lshift(a1, 22)))
-	buffer.writeu32(bytes, 4, bit32.bor(bit32.rshift(a1, 10), bit32.lshift(a2, 11)))
-	buffer.writeu32(bytes, 8, bit32.bor(bit32.lshift(a3, 0), bit32.lshift(a4, 21)))
-	buffer.writeu32(bytes, 12, bit32.bor(bit32.rshift(a4, 11), bit32.lshift(a5, 11)))
-	buffer.writeu32(bytes, 16, bit32.bor(bit32.lshift(a6, 0), bit32.lshift(a7, 21)))
-	buffer.writeu32(bytes, 20, bit32.bor(bit32.rshift(a7, 11), bit32.lshift(a8, 10)))
-	buffer.writeu32(bytes, 24, bit32.bor(bit32.lshift(a9, 0), bit32.lshift(a10, 21)))
-	buffer.writeu32(bytes, 28, bit32.bor(bit32.rshift(a10, 11), bit32.lshift(a11, 10)))
+	buffer.writeu32(bytes, 0, a0)
+	buffer.writeu32(bytes, 4, math.floor(a0 * 2 ^ -32) + bit32.lshift(a1, 11))
+	buffer.writeu32(bytes, 8, math.floor(a1 * 2 ^ -21) + bit32.lshift(a2, 21))
+	buffer.writeu32(bytes, 12, math.floor(a2 * 2 ^ -11))
+	buffer.writeu32(bytes, 16, a3)
+	buffer.writeu32(bytes, 20, math.floor(a3 * 2 ^ -32) + bit32.lshift(a4, 10))
+	buffer.writeu32(bytes, 24, math.floor(a4 * 2 ^ -22) + bit32.lshift(a5, 21))
+	buffer.writeu32(bytes, 28, math.floor(a5 * 2 ^ -11))
 	return bytes
 end
 -- END GENERATED
