@@ -193,7 +193,10 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
 - Only public verification data selects curve table entries directly.
 - Tags are compared without an early exit.
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
-  slower. Use ChaCha20-Poly1305 instead.
+  slower. Use ChaCha20-Poly1305 instead. GHASH reads 8 KiB of nibble tables derived from
+  the hash key. From 4 KiB of input, it also builds a 32 KiB byte table for the first eight
+  bytes of each block. That table is built on every such call and wiped before return.
+  Its larger working set also widens the cache-timing surface.
 - Buffers holding keys or values derived from them are overwritten before a function
   returns. This is best effort; see the limitations in the [API guide](API.md#limitations).
 

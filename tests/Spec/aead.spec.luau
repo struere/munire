@@ -290,10 +290,38 @@ testAead("aesgcm-128", Munire.aesgcm, 16, 12)
 testAead("aesgcm-192", Munire.aesgcm, 24, 12)
 testAead("aesgcm-256", Munire.aesgcm, 32, 12)
 
--- AES-GCM threshold, partial-tail, and 256-block counter-page wrap coverage.
+-- AES-GCM threshold, partial-tail, odd CTR block counts, and 256-block page wrap.
 -- Plaintext >= 4064 B crosses counter 256 (data starts at counter 2).
+-- Odd lengths 16k+1..15 exercise a leftover single block after two-block CTR.
 do
-	local aesSizes = { 127, 128, 129, 192, 255, 256, 257, 4048, 4063, 4064, 4065, 4096, 4128, 8193 }
+	local aesSizes = {
+		15,
+		16,
+		17,
+		31,
+		32,
+		33,
+		47,
+		48,
+		49,
+		127,
+		128,
+		129,
+		192,
+		255,
+		256,
+		257,
+		4048,
+		4063,
+		4064,
+		4065,
+		4079,
+		4080,
+		4081,
+		4096,
+		4128,
+		8193,
+	}
 	for _, keySize in { 16, 24, 32 } do
 		local key = pattern(keySize, keySize)
 		local nonce = pattern(12, 0x55 + keySize)

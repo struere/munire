@@ -65,6 +65,8 @@ local RK_SCRATCH = buffer.create(244)
 local BLOCK_SCRATCH = buffer.create(BLOCK_SIZE)
 local TAG_SCRATCH = buffer.create(TAG_SIZE)
 local PRODUCTS_SCRATCH = buffer.create(32 * 256)
+-- 32 KiB byte table for the first eight GHASH bytes, filled on large calls and wiped after.
+local BYTE_SCRATCH = buffer.create(8 * 256 * 16)
 
 local function subRot(word: number): number
 	local sbox = SBOX
@@ -1450,6 +1452,8 @@ local GROUP_SIZE = 256
 local GROUPS = 32
 -- Measured crossover between 1-group Shoup and the 32-group nibble table with fast build.
 local WIDE_THRESHOLD = 128
+-- From this many bytes on, an extra 32 KiB byte table for the first eight positions pays for itself.
+local BYTE_THRESHOLD = 4096
 
 local function buildMultiples(products: buffer, h0: number, h1: number, h2: number, h3: number, groups: number)
 	local v0, v1, v2, v3 = h0, h1, h2, h3
@@ -1531,6 +1535,28 @@ local function buildMultiples(products: buffer, h0: number, h1: number, h2: numb
 	end
 end
 
+-- Builds 8 * 256 GHASH products for the first eight bytes from the nibble table.
+local function buildByteHalf(nibbles: buffer, bytes: buffer)
+	for position = 0, 7 do
+		local highBase = position * 512
+		local lowBase = highBase + 256
+		local outBase = position * 4096
+		for value = 0, 255 do
+			local high = band(value, 0xf0)
+			local low = lshift(band(value, 0x0f), 4)
+			local out = outBase + value * 16
+			writeu32(bytes, out, bxor(readu32(nibbles, highBase + high), readu32(nibbles, lowBase + low)))
+			writeu32(bytes, out + 4, bxor(readu32(nibbles, highBase + high + 4), readu32(nibbles, lowBase + low + 4)))
+			writeu32(bytes, out + 8, bxor(readu32(nibbles, highBase + high + 8), readu32(nibbles, lowBase + low + 8)))
+			writeu32(
+				bytes,
+				out + 12,
+				bxor(readu32(nibbles, highBase + high + 12), readu32(nibbles, lowBase + low + 12))
+			)
+		end
+	end
+end
+
 local function absorbWide(
 	y0: number,
 	y1: number,
@@ -1574,6 +1600,94 @@ local function absorbWide(
 
 		a, b = bor(band(rshift(w2, 24), 0xf0), 4096), bor(band(rshift(w2, 20), 0xf0), 4352)
 		c, d = bor(band(rshift(w2, 16), 0xf0), 4608), bor(band(rshift(w2, 12), 0xf0), 4864)
+		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
+		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
+		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
+		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
+		a, b = bor(band(rshift(w2, 8), 0xf0), 5120), bor(band(rshift(w2, 4), 0xf0), 5376)
+		c, d = bor(band(w2, 0xf0), 5632), bor(band(lshift(w2, 4), 0xf0), 5888)
+		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
+		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
+		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
+		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
+
+		a, b = bor(band(rshift(w3, 24), 0xf0), 6144), bor(band(rshift(w3, 20), 0xf0), 6400)
+		c, d = bor(band(rshift(w3, 16), 0xf0), 6656), bor(band(rshift(w3, 12), 0xf0), 6912)
+		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
+		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
+		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
+		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
+		a, b = bor(band(rshift(w3, 8), 0xf0), 7168), bor(band(rshift(w3, 4), 0xf0), 7424)
+		c, d = bor(band(w3, 0xf0), 7680), bor(band(lshift(w3, 4), 0xf0), 7936)
+		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
+		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
+		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
+		z3 = bxor(z3, readu32(p, a + 12), readu32(p, b + 12), readu32(p, c + 12), readu32(p, d + 12))
+		y0, y1, y2, y3 = z0, z1, z2, z3
+	end
+	return y0, y1, y2, y3
+end
+
+-- First eight bytes use the 32 KiB byte table; the last eight stay on nibble tables.
+local function absorbHybrid(
+	y0: number,
+	y1: number,
+	y2: number,
+	y3: number,
+	p: buffer,
+	bytes: buffer,
+	data: buffer,
+	offset: number,
+	blocks: number
+): (number, number, number, number)
+	for at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+		local w0 = bxor(y0, byteswap(readu32(data, at)))
+		local w1 = bxor(y1, byteswap(readu32(data, at + 4)))
+		local w2 = bxor(y2, byteswap(readu32(data, at + 8)))
+		local w3 = bxor(y3, byteswap(readu32(data, at + 12)))
+		local e = lshift(rshift(w0, 24), 4)
+		local z0 = readu32(bytes, e)
+		local z1 = readu32(bytes, e + 4)
+		local z2 = readu32(bytes, e + 8)
+		local z3 = readu32(bytes, e + 12)
+		e = bor(lshift(band(rshift(w0, 16), 0xff), 4), 4096)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+		e = bor(lshift(band(rshift(w0, 8), 0xff), 4), 8192)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+		e = bor(lshift(band(w0, 0xff), 4), 12288)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+		e = bor(lshift(rshift(w1, 24), 4), 16384)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+		e = bor(lshift(band(rshift(w1, 16), 0xff), 4), 20480)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+		e = bor(lshift(band(rshift(w1, 8), 0xff), 4), 24576)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+		e = bor(lshift(band(w1, 0xff), 4), 28672)
+		z0 = bxor(z0, readu32(bytes, e))
+		z1 = bxor(z1, readu32(bytes, e + 4))
+		z2 = bxor(z2, readu32(bytes, e + 8))
+		z3 = bxor(z3, readu32(bytes, e + 12))
+
+		local a, b = bor(band(rshift(w2, 24), 0xf0), 4096), bor(band(rshift(w2, 20), 0xf0), 4352)
+		local c, d = bor(band(rshift(w2, 16), 0xf0), 4608), bor(band(rshift(w2, 12), 0xf0), 4864)
 		z0 = bxor(z0, readu32(p, a), readu32(p, b), readu32(p, c), readu32(p, d))
 		z1 = bxor(z1, readu32(p, a + 4), readu32(p, b + 4), readu32(p, c + 4), readu32(p, d + 4))
 		z2 = bxor(z2, readu32(p, a + 8), readu32(p, b + 8), readu32(p, c + 8), readu32(p, d + 8))
@@ -1665,11 +1779,14 @@ local function absorbPadded(
 	products: buffer,
 	wide: boolean,
 	data: buffer,
-	length: number
+	length: number,
+	halfBytes: boolean
 ): (number, number, number, number)
 	local blocks = length // BLOCK_SIZE
 	if blocks > 0 then
-		if wide then
+		if halfBytes then
+			y0, y1, y2, y3 = absorbHybrid(y0, y1, y2, y3, products, BYTE_SCRATCH, data, 0, blocks)
+		elseif wide then
 			y0, y1, y2, y3 = absorbWide(y0, y1, y2, y3, products, data, 0, blocks)
 		else
 			y0, y1, y2, y3 = absorbShoup(y0, y1, y2, y3, products, data, 0, blocks)
@@ -1682,7 +1799,9 @@ local function absorbPadded(
 		writef64(scratch, 0, 0)
 		writef64(scratch, 8, 0)
 		buffer.copy(scratch, 0, data, done, length - done)
-		if wide then
+		if halfBytes then
+			y0, y1, y2, y3 = absorbHybrid(y0, y1, y2, y3, products, BYTE_SCRATCH, scratch, 0, 1)
+		elseif wide then
 			y0, y1, y2, y3 = absorbWide(y0, y1, y2, y3, products, scratch, 0, 1)
 		else
 			y0, y1, y2, y3 = absorbShoup(y0, y1, y2, y3, products, scratch, 0, 1)
@@ -1722,14 +1841,21 @@ local function authenticateInto(
 		groups
 	)
 
-	local y0, y1, y2, y3 = absorbPadded(0, 0, 0, 0, products, wide, aad, aadLength)
-	y0, y1, y2, y3 = absorbPadded(y0, y1, y2, y3, products, wide, ciphertext, length)
+	local halfBytes = wide and aadLength + length >= BYTE_THRESHOLD
+	if halfBytes then
+		buildByteHalf(products, BYTE_SCRATCH)
+	end
+
+	local y0, y1, y2, y3 = absorbPadded(0, 0, 0, 0, products, wide, aad, aadLength, halfBytes)
+	y0, y1, y2, y3 = absorbPadded(y0, y1, y2, y3, products, wide, ciphertext, length, halfBytes)
 	-- Both lengths in bits, as big-endian 64-bit integers.
 	writeu32(scratch, 0, byteswap(aadLength // 0x20000000))
 	writeu32(scratch, 4, byteswap(aadLength % 0x20000000 * 8))
 	writeu32(scratch, 8, byteswap(length // 0x20000000))
 	writeu32(scratch, 12, byteswap(length % 0x20000000 * 8))
-	if wide then
+	if halfBytes then
+		y0, y1, y2, y3 = absorbHybrid(y0, y1, y2, y3, products, BYTE_SCRATCH, scratch, 0, 1)
+	elseif wide then
 		y0, y1, y2, y3 = absorbWide(y0, y1, y2, y3, products, scratch, 0, 1)
 	else
 		y0, y1, y2, y3 = absorbShoup(y0, y1, y2, y3, products, scratch, 0, 1)
@@ -1743,6 +1869,9 @@ local function authenticateInto(
 	xorBlocks(rk, last, nonce, 1, scratch, 0, tagOut, tagOffset, 1)
 
 	buffer.fill(products, 0, 0, groups * GROUP_SIZE)
+	if halfBytes then
+		buffer.fill(BYTE_SCRATCH, 0, 0)
+	end
 	writef64(scratch, 0, 0)
 	writef64(scratch, 8, 0)
 end

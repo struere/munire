@@ -4,6 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made AES-GCM 6.5% faster in native code on messages of 4 KiB or more: GHASH builds a 32 KiB
+  byte table per call from its nibble tables and wipes it before returning. Smaller messages are
+  unchanged. See [side channels](docs/DESIGN.md#side-channels) for the timing trade-off.
+
 - Made Base64 and Base64url encoding up to 2.1× faster in native code and 1.3× faster in the
   interpreter, and strict decoding up to 1.6× faster native and 1.08× faster interpreted, with
   unrolled loops from `tools/gen_base64.py` and no new tables. Decoding rejects exactly the
