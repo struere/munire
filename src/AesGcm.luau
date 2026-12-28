@@ -11,12 +11,12 @@
 local TAG_SIZE = 16
 local BLOCK_SIZE = 16
 
-local band, bor, bxor = bit32.band, bit32.bor, bit32.bxor
+local band, bor, bxor, extract = bit32.band, bit32.bor, bit32.bxor, bit32.extract
 local lshift, rshift, rrotate, byteswap = bit32.lshift, bit32.rshift, bit32.rrotate, bit32.byteswap
 local readu8, writeu8 = buffer.readu8, buffer.writeu8
 local readu32, writeu32, writef64 = buffer.readu32, buffer.writeu32, buffer.writef64
 
--- The S-box, and combined SubBytes and MixColumns tables for each byte of a word.
+-- The S-box and four little-endian SubBytes/MixColumns tables.
 local SBOX = buffer.create(256)
 local T0 = buffer.create(256 * 4)
 local T1 = buffer.create(256 * 4)
@@ -47,11 +47,11 @@ do
 		writeu8(SBOX, i, s)
 
 		local s2 = double(s)
-		local word = bor(lshift(s2, 24), lshift(s, 16), lshift(s, 8), bxor(s2, s))
+		local word = bor(s2, lshift(s, 8), lshift(s, 16), lshift(bxor(s2, s), 24))
 		writeu32(T0, i * 4, word)
-		writeu32(T1, i * 4, rrotate(word, 8))
+		writeu32(T1, i * 4, rrotate(word, 24))
 		writeu32(T2, i * 4, rrotate(word, 16))
-		writeu32(T3, i * 4, rrotate(word, 24))
+		writeu32(T3, i * 4, rrotate(word, 8))
 	end
 end
 
@@ -60,8 +60,9 @@ local ZERO12 = buffer.create(12)
 local BAR_ZERO = buffer.create(4)
 
 -- Single-call scratch buffers, wiped before returning.
--- Byte 240 of RK_SCRATCH is the dummy barrier target used by xorBlocks*.
-local RK_SCRATCH = buffer.create(244)
+-- Each half of STATE_SCRATCH holds one round. Byte 32 is a dummy write target.
+local STATE_SCRATCH = buffer.create(36)
+local RK_SCRATCH = buffer.create(240)
 local BLOCK_SCRATCH = buffer.create(BLOCK_SIZE)
 local TAG_SCRATCH = buffer.create(TAG_SIZE)
 local PRODUCTS_SCRATCH = buffer.create(32 * 256)
@@ -71,55 +72,55 @@ local BYTE_SCRATCH = buffer.create(8 * 256 * 16)
 local function subRot(word: number): number
 	local sbox = SBOX
 	return bor(
-		lshift(readu8(sbox, band(rshift(word, 16), 0xff)), 24),
-		lshift(readu8(sbox, band(rshift(word, 8), 0xff)), 16),
-		lshift(readu8(sbox, band(word, 0xff)), 8),
-		readu8(sbox, rshift(word, 24))
+		readu8(sbox, extract(word, 8, 8)),
+		lshift(readu8(sbox, extract(word, 16, 8)), 8),
+		lshift(readu8(sbox, rshift(word, 24)), 16),
+		lshift(readu8(sbox, band(word, 0xff)), 24)
 	)
 end
 
 local function substitute(word: number): number
 	local sbox = SBOX
 	return bor(
-		lshift(readu8(sbox, rshift(word, 24)), 24),
-		lshift(readu8(sbox, band(rshift(word, 16), 0xff)), 16),
-		lshift(readu8(sbox, band(rshift(word, 8), 0xff)), 8),
-		readu8(sbox, band(word, 0xff))
+		readu8(sbox, band(word, 0xff)),
+		lshift(readu8(sbox, extract(word, 8, 8)), 8),
+		lshift(readu8(sbox, extract(word, 16, 8)), 16),
+		lshift(readu8(sbox, rshift(word, 24)), 24)
 	)
 end
 
--- Expands a 16-, 24- or 32-byte key into RK_SCRATCH and returns its last round offset.
+-- Expands a 16-, 24- or 32-byte key into little-endian words in RK_SCRATCH and returns its last round offset.
 local function expandKey(key: buffer): number
 	local rk = RK_SCRATCH
 	local length = buffer.len(key)
-	local w0 = byteswap(readu32(key, 0))
-	local w1 = byteswap(readu32(key, 4))
-	local w2 = byteswap(readu32(key, 8))
-	local w3 = byteswap(readu32(key, 12))
+	local w0 = readu32(key, 0)
+	local w1 = readu32(key, 4)
+	local w2 = readu32(key, 8)
+	local w3 = readu32(key, 12)
 	writeu32(rk, 0, w0)
 	writeu32(rk, 4, w1)
 	writeu32(rk, 8, w2)
 	writeu32(rk, 12, w3)
 
 	if length == 32 then
-		local w4 = byteswap(readu32(key, 16))
-		local w5 = byteswap(readu32(key, 20))
-		local w6 = byteswap(readu32(key, 24))
-		local w7 = byteswap(readu32(key, 28))
+		local w4 = readu32(key, 16)
+		local w5 = readu32(key, 20)
+		local w6 = readu32(key, 24)
+		local w7 = readu32(key, 28)
 		writeu32(rk, 16, w4)
 		writeu32(rk, 20, w5)
 		writeu32(rk, 24, w6)
 		writeu32(rk, 28, w7)
 		local rcon = 1
 		for off = 32, 224, 32 do
-			w0 = bxor(w0, subRot(w7), lshift(rcon, 24))
+			w0 = bxor(w0, subRot(w7), rcon)
 			w1 = bxor(w1, w0)
 			w2 = bxor(w2, w1)
 			w3 = bxor(w3, w2)
 			writeu32(rk, off, w0)
-			writeu32(rk, off + 4, w1)
-			writeu32(rk, off + 8, w2)
-			writeu32(rk, off + 12, w3)
+			writeu32(rk, bor(off + 4, 0), w1)
+			writeu32(rk, bor(off + 8, 0), w2)
+			writeu32(rk, bor(off + 12, 0), w3)
 			if off == 224 then
 				break
 			end
@@ -127,49 +128,49 @@ local function expandKey(key: buffer): number
 			w5 = bxor(w5, w4)
 			w6 = bxor(w6, w5)
 			w7 = bxor(w7, w6)
-			writeu32(rk, off + 16, w4)
-			writeu32(rk, off + 20, w5)
-			writeu32(rk, off + 24, w6)
-			writeu32(rk, off + 28, w7)
+			writeu32(rk, bor(off + 16, 0), w4)
+			writeu32(rk, bor(off + 20, 0), w5)
+			writeu32(rk, bor(off + 24, 0), w6)
+			writeu32(rk, bor(off + 28, 0), w7)
 			rcon = if rcon < 0x80 then rcon * 2 else bxor(rcon * 2, 0x11b)
 		end
 		return 224
 	elseif length == 16 then
 		local rcon = 1
 		for off = 16, 160, 16 do
-			w0 = bxor(w0, subRot(w3), lshift(rcon, 24))
+			w0 = bxor(w0, subRot(w3), rcon)
 			w1 = bxor(w1, w0)
 			w2 = bxor(w2, w1)
 			w3 = bxor(w3, w2)
 			writeu32(rk, off, w0)
-			writeu32(rk, off + 4, w1)
-			writeu32(rk, off + 8, w2)
-			writeu32(rk, off + 12, w3)
+			writeu32(rk, bor(off + 4, 0), w1)
+			writeu32(rk, bor(off + 8, 0), w2)
+			writeu32(rk, bor(off + 12, 0), w3)
 			rcon = if rcon < 0x80 then rcon * 2 else bxor(rcon * 2, 0x11b)
 		end
 		return 160
 	else
-		local w4 = byteswap(readu32(key, 16))
-		local w5 = byteswap(readu32(key, 20))
+		local w4 = readu32(key, 16)
+		local w5 = readu32(key, 20)
 		writeu32(rk, 16, w4)
 		writeu32(rk, 20, w5)
 		local rcon = 1
 		for off = 24, 192, 24 do
-			w0 = bxor(w0, subRot(w5), lshift(rcon, 24))
+			w0 = bxor(w0, subRot(w5), rcon)
 			w1 = bxor(w1, w0)
 			w2 = bxor(w2, w1)
 			w3 = bxor(w3, w2)
 			writeu32(rk, off, w0)
-			writeu32(rk, off + 4, w1)
-			writeu32(rk, off + 8, w2)
-			writeu32(rk, off + 12, w3)
+			writeu32(rk, bor(off + 4, 0), w1)
+			writeu32(rk, bor(off + 8, 0), w2)
+			writeu32(rk, bor(off + 12, 0), w3)
 			if off == 192 then
 				break
 			end
 			w4 = bxor(w4, w3)
 			w5 = bxor(w5, w4)
-			writeu32(rk, off + 16, w4)
-			writeu32(rk, off + 20, w5)
+			writeu32(rk, bor(off + 16, 0), w4)
+			writeu32(rk, bor(off + 20, 0), w5)
 			rcon = if rcon < 0x80 then rcon * 2 else bxor(rcon * 2, 0x11b)
 		end
 		return 192
@@ -188,333 +189,435 @@ local function xorBlocks128(
 	blocks: number
 )
 	local t0, t1, t2, t3, sbox = T0, T1, T2, T3, SBOX
-	local l0, l1 = byteswap(readu32(rk, 160)), byteswap(readu32(rk, 164))
-	local l2, l3 = byteswap(readu32(rk, 168)), byteswap(readu32(rk, 172))
-	local n0 = bxor(byteswap(readu32(nonce, 0)), readu32(rk, 0))
-	local n1 = bxor(byteswap(readu32(nonce, 4)), readu32(rk, 4))
-	local n2 = bxor(byteswap(readu32(nonce, 8)), readu32(rk, 8))
+	local state = STATE_SCRATCH
+	-- A write beyond both round states limits live loads in Luau's native compiler.
+	local barrier = 32 + readu8(BAR_ZERO, 0)
+	local l0, l1 = readu32(rk, 160), readu32(rk, 164)
+	local l2, l3 = readu32(rk, 168), readu32(rk, 172)
+	local n0 = bxor(readu32(nonce, 0), readu32(rk, 0))
+	local n1 = bxor(readu32(nonce, 4), readu32(rk, 4))
+	local n2 = bxor(readu32(nonce, 8), readu32(rk, 8))
 	local k3 = readu32(rk, 12)
-	local k3low = band(k3, 0xff)
-	local bar = 240 + readu8(BAR_ZERO, 0)
+	local k3top = rshift(k3, 24)
 	local block = counter
 	local stop = counter + blocks
 	while block < stop do
 		local pageTop = bor(block, 0xff) + 1
 		local pageEnd = if pageTop < stop then pageTop else stop
-		-- Within a 256-block page only the low byte of s3 changes, so round 1 columns
-		-- p1..p3 and 12 of the 16 round 2 lookups stay constant for the whole page.
-		local s3p = bxor(k3, band(block, 0xffffff00))
+		-- The low counter byte is the high byte of the little-endian word.
+		-- Only p0 and one term in each q column depend on that byte.
+		local s3p = bxor(k3, byteswap(band(block, 0xffffff00)))
 		local p0base = bxor(
-			readu32(t0, band(rshift(n0, 22), 0x3fc)),
-			readu32(t1, band(rshift(n1, 14), 0x3fc)),
-			readu32(t2, band(rshift(n2, 6), 0x3fc)),
+			readu32(t0, band(lshift(n0, 2), 0x3fc)),
+			readu32(t1, band(rshift(n1, 6), 0x3fc)),
+			readu32(t2, band(rshift(n2, 14), 0x3fc)),
 			readu32(rk, 16)
 		)
 		local p1 = bxor(
-			readu32(t0, band(rshift(n1, 22), 0x3fc)),
-			readu32(t1, band(rshift(n2, 14), 0x3fc)),
-			readu32(t2, band(rshift(s3p, 6), 0x3fc)),
-			readu32(t3, band(lshift(n0, 2), 0x3fc)),
+			readu32(t0, band(lshift(n1, 2), 0x3fc)),
+			readu32(t1, band(rshift(n2, 6), 0x3fc)),
+			readu32(t2, band(rshift(s3p, 14), 0x3fc)),
+			readu32(t3, band(rshift(n0, 22), 0x3fc)),
 			readu32(rk, 20)
 		)
 		local p2 = bxor(
-			readu32(t0, band(rshift(n2, 22), 0x3fc)),
-			readu32(t1, band(rshift(s3p, 14), 0x3fc)),
-			readu32(t2, band(rshift(n0, 6), 0x3fc)),
-			readu32(t3, band(lshift(n1, 2), 0x3fc)),
+			readu32(t0, band(lshift(n2, 2), 0x3fc)),
+			readu32(t1, band(rshift(s3p, 6), 0x3fc)),
+			readu32(t2, band(rshift(n0, 14), 0x3fc)),
+			readu32(t3, band(rshift(n1, 22), 0x3fc)),
 			readu32(rk, 24)
 		)
 		local p3 = bxor(
-			readu32(t0, band(rshift(s3p, 22), 0x3fc)),
-			readu32(t1, band(rshift(n0, 14), 0x3fc)),
-			readu32(t2, band(rshift(n1, 6), 0x3fc)),
-			readu32(t3, band(lshift(n2, 2), 0x3fc)),
+			readu32(t0, band(lshift(s3p, 2), 0x3fc)),
+			readu32(t1, band(rshift(n0, 6), 0x3fc)),
+			readu32(t2, band(rshift(n1, 14), 0x3fc)),
+			readu32(t3, band(rshift(n2, 22), 0x3fc)),
 			readu32(rk, 28)
 		)
 		local q0base = bxor(
-			readu32(t1, band(rshift(p1, 14), 0x3fc)),
-			readu32(t2, band(rshift(p2, 6), 0x3fc)),
-			readu32(t3, band(lshift(p3, 2), 0x3fc)),
+			readu32(t1, band(rshift(p1, 6), 0x3fc)),
+			readu32(t2, band(rshift(p2, 14), 0x3fc)),
+			readu32(t3, band(rshift(p3, 22), 0x3fc)),
 			readu32(rk, 32)
 		)
 		local q1base = bxor(
-			readu32(t0, band(rshift(p1, 22), 0x3fc)),
-			readu32(t1, band(rshift(p2, 14), 0x3fc)),
-			readu32(t2, band(rshift(p3, 6), 0x3fc)),
+			readu32(t0, band(lshift(p1, 2), 0x3fc)),
+			readu32(t1, band(rshift(p2, 6), 0x3fc)),
+			readu32(t2, band(rshift(p3, 14), 0x3fc)),
 			readu32(rk, 36)
 		)
 		local q2base = bxor(
-			readu32(t0, band(rshift(p2, 22), 0x3fc)),
-			readu32(t1, band(rshift(p3, 14), 0x3fc)),
-			readu32(t3, band(lshift(p1, 2), 0x3fc)),
+			readu32(t0, band(lshift(p2, 2), 0x3fc)),
+			readu32(t1, band(rshift(p3, 6), 0x3fc)),
+			readu32(t3, band(rshift(p1, 22), 0x3fc)),
 			readu32(rk, 40)
 		)
 		local q3base = bxor(
-			readu32(t0, band(rshift(p3, 22), 0x3fc)),
-			readu32(t2, band(rshift(p1, 6), 0x3fc)),
-			readu32(t3, band(lshift(p2, 2), 0x3fc)),
+			readu32(t0, band(lshift(p3, 2), 0x3fc)),
+			readu32(t2, band(rshift(p1, 14), 0x3fc)),
+			readu32(t3, band(rshift(p2, 22), 0x3fc)),
 			readu32(rk, 44)
 		)
 		for ctr = block, pageEnd - 1 do
-			local lo = lshift(bxor(k3low, band(ctr, 0xff)), 2)
+			local lo = lshift(bxor(k3top, band(ctr, 0xff)), 2)
 			local r0 = bxor(p0base, readu32(t3, lo))
-			local s0 = bxor(q0base, readu32(t0, band(rshift(r0, 22), 0x3fc)))
-			local s1 = bxor(q1base, readu32(t3, band(lshift(r0, 2), 0x3fc)))
-			local s2 = bxor(q2base, readu32(t2, band(rshift(r0, 6), 0x3fc)))
-			local s3 = bxor(q3base, readu32(t1, band(rshift(r0, 14), 0x3fc)))
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			writeu32(state, 0, bxor(q0base, readu32(t0, band(lshift(r0, 2), 0x3fc))))
+			writeu32(state, 4, bxor(q1base, readu32(t3, band(rshift(r0, 22), 0x3fc))))
+			writeu32(state, 8, bxor(q2base, readu32(t2, band(rshift(r0, 14), 0x3fc))))
+			writeu32(state, 12, bxor(q3base, readu32(t1, band(rshift(r0, 6), 0x3fc))))
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 48)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 52)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 56)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 60)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 64)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 68)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 72)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 76)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 80)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 84)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 88)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 92)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 96)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 100)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 104)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 108)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 112)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 116)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 120)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 124)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 128)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 132)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 136)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 140)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 144)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 148)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 152)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 156)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
+			)
 			local e0 = bor(
-				readu8(sbox, rshift(s0, 24)),
-				lshift(readu8(sbox, band(rshift(s1, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s2, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s3, 0xff)), 24)
+				readu8(sbox, readu8(state, 16)),
+				lshift(readu8(sbox, readu8(state, 21)), 8),
+				lshift(readu8(sbox, readu8(state, 26)), 16),
+				lshift(readu8(sbox, readu8(state, 31)), 24)
 			)
 			local e1 = bor(
-				readu8(sbox, rshift(s1, 24)),
-				lshift(readu8(sbox, band(rshift(s2, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s3, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s0, 0xff)), 24)
+				readu8(sbox, readu8(state, 20)),
+				lshift(readu8(sbox, readu8(state, 25)), 8),
+				lshift(readu8(sbox, readu8(state, 30)), 16),
+				lshift(readu8(sbox, readu8(state, 19)), 24)
 			)
 			local e2 = bor(
-				readu8(sbox, rshift(s2, 24)),
-				lshift(readu8(sbox, band(rshift(s3, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s0, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s1, 0xff)), 24)
+				readu8(sbox, readu8(state, 24)),
+				lshift(readu8(sbox, readu8(state, 29)), 8),
+				lshift(readu8(sbox, readu8(state, 18)), 16),
+				lshift(readu8(sbox, readu8(state, 23)), 24)
 			)
 			local e3 = bor(
-				readu8(sbox, rshift(s3, 24)),
-				lshift(readu8(sbox, band(rshift(s0, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s1, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s2, 0xff)), 24)
+				readu8(sbox, readu8(state, 28)),
+				lshift(readu8(sbox, readu8(state, 17)), 8),
+				lshift(readu8(sbox, readu8(state, 22)), 16),
+				lshift(readu8(sbox, readu8(state, 27)), 24)
 			)
-			writeu32(output, outOffset, bxor(readu32(input, inOffset), e0, l0))
-			writeu32(output, outOffset + 4, bxor(readu32(input, inOffset + 4), e1, l1))
-			writeu32(output, outOffset + 8, bxor(readu32(input, inOffset + 8), e2, l2))
-			writeu32(output, outOffset + 12, bxor(readu32(input, inOffset + 12), e3, l3))
-			inOffset += 16
-			outOffset += 16
+			local c0 = bxor(readu32(input, inOffset), e0, l0)
+			local c1 = bxor(readu32(input, bor(inOffset + 4, 0)), e1, l1)
+			local c2 = bxor(readu32(input, bor(inOffset + 8, 0)), e2, l2)
+			local c3 = bxor(readu32(input, bor(inOffset + 12, 0)), e3, l3)
+			writeu32(output, outOffset, c0)
+			writeu32(output, bor(outOffset + 4, 0), c1)
+			writeu32(output, bor(outOffset + 8, 0), c2)
+			writeu32(output, bor(outOffset + 12, 0), c3)
+			inOffset = bor(inOffset + 16, 0)
+			outOffset = bor(outOffset + 16, 0)
 		end
 		block = pageEnd
 	end
+	buffer.fill(state, 0, 0)
 end
 
 local function xorBlocks192(
@@ -528,395 +631,525 @@ local function xorBlocks192(
 	blocks: number
 )
 	local t0, t1, t2, t3, sbox = T0, T1, T2, T3, SBOX
-	local l0, l1 = byteswap(readu32(rk, 192)), byteswap(readu32(rk, 196))
-	local l2, l3 = byteswap(readu32(rk, 200)), byteswap(readu32(rk, 204))
-	local n0 = bxor(byteswap(readu32(nonce, 0)), readu32(rk, 0))
-	local n1 = bxor(byteswap(readu32(nonce, 4)), readu32(rk, 4))
-	local n2 = bxor(byteswap(readu32(nonce, 8)), readu32(rk, 8))
+	local state = STATE_SCRATCH
+	-- A write beyond both round states limits live loads in Luau's native compiler.
+	local barrier = 32 + readu8(BAR_ZERO, 0)
+	local l0, l1 = readu32(rk, 192), readu32(rk, 196)
+	local l2, l3 = readu32(rk, 200), readu32(rk, 204)
+	local n0 = bxor(readu32(nonce, 0), readu32(rk, 0))
+	local n1 = bxor(readu32(nonce, 4), readu32(rk, 4))
+	local n2 = bxor(readu32(nonce, 8), readu32(rk, 8))
 	local k3 = readu32(rk, 12)
-	local k3low = band(k3, 0xff)
-	local bar = 240 + readu8(BAR_ZERO, 0)
+	local k3top = rshift(k3, 24)
 	local block = counter
 	local stop = counter + blocks
 	while block < stop do
 		local pageTop = bor(block, 0xff) + 1
 		local pageEnd = if pageTop < stop then pageTop else stop
-		-- Within a 256-block page only the low byte of s3 changes, so round 1 columns
-		-- p1..p3 and 12 of the 16 round 2 lookups stay constant for the whole page.
-		local s3p = bxor(k3, band(block, 0xffffff00))
+		-- The low counter byte is the high byte of the little-endian word.
+		-- Only p0 and one term in each q column depend on that byte.
+		local s3p = bxor(k3, byteswap(band(block, 0xffffff00)))
 		local p0base = bxor(
-			readu32(t0, band(rshift(n0, 22), 0x3fc)),
-			readu32(t1, band(rshift(n1, 14), 0x3fc)),
-			readu32(t2, band(rshift(n2, 6), 0x3fc)),
+			readu32(t0, band(lshift(n0, 2), 0x3fc)),
+			readu32(t1, band(rshift(n1, 6), 0x3fc)),
+			readu32(t2, band(rshift(n2, 14), 0x3fc)),
 			readu32(rk, 16)
 		)
 		local p1 = bxor(
-			readu32(t0, band(rshift(n1, 22), 0x3fc)),
-			readu32(t1, band(rshift(n2, 14), 0x3fc)),
-			readu32(t2, band(rshift(s3p, 6), 0x3fc)),
-			readu32(t3, band(lshift(n0, 2), 0x3fc)),
+			readu32(t0, band(lshift(n1, 2), 0x3fc)),
+			readu32(t1, band(rshift(n2, 6), 0x3fc)),
+			readu32(t2, band(rshift(s3p, 14), 0x3fc)),
+			readu32(t3, band(rshift(n0, 22), 0x3fc)),
 			readu32(rk, 20)
 		)
 		local p2 = bxor(
-			readu32(t0, band(rshift(n2, 22), 0x3fc)),
-			readu32(t1, band(rshift(s3p, 14), 0x3fc)),
-			readu32(t2, band(rshift(n0, 6), 0x3fc)),
-			readu32(t3, band(lshift(n1, 2), 0x3fc)),
+			readu32(t0, band(lshift(n2, 2), 0x3fc)),
+			readu32(t1, band(rshift(s3p, 6), 0x3fc)),
+			readu32(t2, band(rshift(n0, 14), 0x3fc)),
+			readu32(t3, band(rshift(n1, 22), 0x3fc)),
 			readu32(rk, 24)
 		)
 		local p3 = bxor(
-			readu32(t0, band(rshift(s3p, 22), 0x3fc)),
-			readu32(t1, band(rshift(n0, 14), 0x3fc)),
-			readu32(t2, band(rshift(n1, 6), 0x3fc)),
-			readu32(t3, band(lshift(n2, 2), 0x3fc)),
+			readu32(t0, band(lshift(s3p, 2), 0x3fc)),
+			readu32(t1, band(rshift(n0, 6), 0x3fc)),
+			readu32(t2, band(rshift(n1, 14), 0x3fc)),
+			readu32(t3, band(rshift(n2, 22), 0x3fc)),
 			readu32(rk, 28)
 		)
 		local q0base = bxor(
-			readu32(t1, band(rshift(p1, 14), 0x3fc)),
-			readu32(t2, band(rshift(p2, 6), 0x3fc)),
-			readu32(t3, band(lshift(p3, 2), 0x3fc)),
+			readu32(t1, band(rshift(p1, 6), 0x3fc)),
+			readu32(t2, band(rshift(p2, 14), 0x3fc)),
+			readu32(t3, band(rshift(p3, 22), 0x3fc)),
 			readu32(rk, 32)
 		)
 		local q1base = bxor(
-			readu32(t0, band(rshift(p1, 22), 0x3fc)),
-			readu32(t1, band(rshift(p2, 14), 0x3fc)),
-			readu32(t2, band(rshift(p3, 6), 0x3fc)),
+			readu32(t0, band(lshift(p1, 2), 0x3fc)),
+			readu32(t1, band(rshift(p2, 6), 0x3fc)),
+			readu32(t2, band(rshift(p3, 14), 0x3fc)),
 			readu32(rk, 36)
 		)
 		local q2base = bxor(
-			readu32(t0, band(rshift(p2, 22), 0x3fc)),
-			readu32(t1, band(rshift(p3, 14), 0x3fc)),
-			readu32(t3, band(lshift(p1, 2), 0x3fc)),
+			readu32(t0, band(lshift(p2, 2), 0x3fc)),
+			readu32(t1, band(rshift(p3, 6), 0x3fc)),
+			readu32(t3, band(rshift(p1, 22), 0x3fc)),
 			readu32(rk, 40)
 		)
 		local q3base = bxor(
-			readu32(t0, band(rshift(p3, 22), 0x3fc)),
-			readu32(t2, band(rshift(p1, 6), 0x3fc)),
-			readu32(t3, band(lshift(p2, 2), 0x3fc)),
+			readu32(t0, band(lshift(p3, 2), 0x3fc)),
+			readu32(t2, band(rshift(p1, 14), 0x3fc)),
+			readu32(t3, band(rshift(p2, 22), 0x3fc)),
 			readu32(rk, 44)
 		)
 		for ctr = block, pageEnd - 1 do
-			local lo = lshift(bxor(k3low, band(ctr, 0xff)), 2)
+			local lo = lshift(bxor(k3top, band(ctr, 0xff)), 2)
 			local r0 = bxor(p0base, readu32(t3, lo))
-			local s0 = bxor(q0base, readu32(t0, band(rshift(r0, 22), 0x3fc)))
-			local s1 = bxor(q1base, readu32(t3, band(lshift(r0, 2), 0x3fc)))
-			local s2 = bxor(q2base, readu32(t2, band(rshift(r0, 6), 0x3fc)))
-			local s3 = bxor(q3base, readu32(t1, band(rshift(r0, 14), 0x3fc)))
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			writeu32(state, 0, bxor(q0base, readu32(t0, band(lshift(r0, 2), 0x3fc))))
+			writeu32(state, 4, bxor(q1base, readu32(t3, band(rshift(r0, 22), 0x3fc))))
+			writeu32(state, 8, bxor(q2base, readu32(t2, band(rshift(r0, 14), 0x3fc))))
+			writeu32(state, 12, bxor(q3base, readu32(t1, band(rshift(r0, 6), 0x3fc))))
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 48)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 52)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 56)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 60)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 64)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 68)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 72)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 76)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 80)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 84)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 88)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 92)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 96)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 100)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 104)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 108)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 112)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 116)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 120)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 124)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 128)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 132)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 136)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 140)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 144)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 148)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 152)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 156)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 160)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 164)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 168)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 172)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 176)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 180)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 184)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 188)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
+			)
 			local e0 = bor(
-				readu8(sbox, rshift(s0, 24)),
-				lshift(readu8(sbox, band(rshift(s1, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s2, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s3, 0xff)), 24)
+				readu8(sbox, readu8(state, 16)),
+				lshift(readu8(sbox, readu8(state, 21)), 8),
+				lshift(readu8(sbox, readu8(state, 26)), 16),
+				lshift(readu8(sbox, readu8(state, 31)), 24)
 			)
 			local e1 = bor(
-				readu8(sbox, rshift(s1, 24)),
-				lshift(readu8(sbox, band(rshift(s2, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s3, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s0, 0xff)), 24)
+				readu8(sbox, readu8(state, 20)),
+				lshift(readu8(sbox, readu8(state, 25)), 8),
+				lshift(readu8(sbox, readu8(state, 30)), 16),
+				lshift(readu8(sbox, readu8(state, 19)), 24)
 			)
 			local e2 = bor(
-				readu8(sbox, rshift(s2, 24)),
-				lshift(readu8(sbox, band(rshift(s3, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s0, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s1, 0xff)), 24)
+				readu8(sbox, readu8(state, 24)),
+				lshift(readu8(sbox, readu8(state, 29)), 8),
+				lshift(readu8(sbox, readu8(state, 18)), 16),
+				lshift(readu8(sbox, readu8(state, 23)), 24)
 			)
 			local e3 = bor(
-				readu8(sbox, rshift(s3, 24)),
-				lshift(readu8(sbox, band(rshift(s0, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s1, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s2, 0xff)), 24)
+				readu8(sbox, readu8(state, 28)),
+				lshift(readu8(sbox, readu8(state, 17)), 8),
+				lshift(readu8(sbox, readu8(state, 22)), 16),
+				lshift(readu8(sbox, readu8(state, 27)), 24)
 			)
-			writeu32(output, outOffset, bxor(readu32(input, inOffset), e0, l0))
-			writeu32(output, outOffset + 4, bxor(readu32(input, inOffset + 4), e1, l1))
-			writeu32(output, outOffset + 8, bxor(readu32(input, inOffset + 8), e2, l2))
-			writeu32(output, outOffset + 12, bxor(readu32(input, inOffset + 12), e3, l3))
-			inOffset += 16
-			outOffset += 16
+			local c0 = bxor(readu32(input, inOffset), e0, l0)
+			local c1 = bxor(readu32(input, bor(inOffset + 4, 0)), e1, l1)
+			local c2 = bxor(readu32(input, bor(inOffset + 8, 0)), e2, l2)
+			local c3 = bxor(readu32(input, bor(inOffset + 12, 0)), e3, l3)
+			writeu32(output, outOffset, c0)
+			writeu32(output, bor(outOffset + 4, 0), c1)
+			writeu32(output, bor(outOffset + 8, 0), c2)
+			writeu32(output, bor(outOffset + 12, 0), c3)
+			inOffset = bor(inOffset + 16, 0)
+			outOffset = bor(outOffset + 16, 0)
 		end
 		block = pageEnd
 	end
+	buffer.fill(state, 0, 0)
 end
 
 local function xorBlocks256(
@@ -930,458 +1163,615 @@ local function xorBlocks256(
 	blocks: number
 )
 	local t0, t1, t2, t3, sbox = T0, T1, T2, T3, SBOX
-	local l0, l1 = byteswap(readu32(rk, 224)), byteswap(readu32(rk, 228))
-	local l2, l3 = byteswap(readu32(rk, 232)), byteswap(readu32(rk, 236))
-	local n0 = bxor(byteswap(readu32(nonce, 0)), readu32(rk, 0))
-	local n1 = bxor(byteswap(readu32(nonce, 4)), readu32(rk, 4))
-	local n2 = bxor(byteswap(readu32(nonce, 8)), readu32(rk, 8))
+	local state = STATE_SCRATCH
+	-- A write beyond both round states limits live loads in Luau's native compiler.
+	local barrier = 32 + readu8(BAR_ZERO, 0)
+	local l0, l1 = readu32(rk, 224), readu32(rk, 228)
+	local l2, l3 = readu32(rk, 232), readu32(rk, 236)
+	local n0 = bxor(readu32(nonce, 0), readu32(rk, 0))
+	local n1 = bxor(readu32(nonce, 4), readu32(rk, 4))
+	local n2 = bxor(readu32(nonce, 8), readu32(rk, 8))
 	local k3 = readu32(rk, 12)
-	local k3low = band(k3, 0xff)
-	local bar = 240 + readu8(BAR_ZERO, 0)
+	local k3top = rshift(k3, 24)
 	local block = counter
 	local stop = counter + blocks
 	while block < stop do
 		local pageTop = bor(block, 0xff) + 1
 		local pageEnd = if pageTop < stop then pageTop else stop
-		-- Within a 256-block page only the low byte of s3 changes, so round 1 columns
-		-- p1..p3 and 12 of the 16 round 2 lookups stay constant for the whole page.
-		local s3p = bxor(k3, band(block, 0xffffff00))
+		-- The low counter byte is the high byte of the little-endian word.
+		-- Only p0 and one term in each q column depend on that byte.
+		local s3p = bxor(k3, byteswap(band(block, 0xffffff00)))
 		local p0base = bxor(
-			readu32(t0, band(rshift(n0, 22), 0x3fc)),
-			readu32(t1, band(rshift(n1, 14), 0x3fc)),
-			readu32(t2, band(rshift(n2, 6), 0x3fc)),
+			readu32(t0, band(lshift(n0, 2), 0x3fc)),
+			readu32(t1, band(rshift(n1, 6), 0x3fc)),
+			readu32(t2, band(rshift(n2, 14), 0x3fc)),
 			readu32(rk, 16)
 		)
 		local p1 = bxor(
-			readu32(t0, band(rshift(n1, 22), 0x3fc)),
-			readu32(t1, band(rshift(n2, 14), 0x3fc)),
-			readu32(t2, band(rshift(s3p, 6), 0x3fc)),
-			readu32(t3, band(lshift(n0, 2), 0x3fc)),
+			readu32(t0, band(lshift(n1, 2), 0x3fc)),
+			readu32(t1, band(rshift(n2, 6), 0x3fc)),
+			readu32(t2, band(rshift(s3p, 14), 0x3fc)),
+			readu32(t3, band(rshift(n0, 22), 0x3fc)),
 			readu32(rk, 20)
 		)
 		local p2 = bxor(
-			readu32(t0, band(rshift(n2, 22), 0x3fc)),
-			readu32(t1, band(rshift(s3p, 14), 0x3fc)),
-			readu32(t2, band(rshift(n0, 6), 0x3fc)),
-			readu32(t3, band(lshift(n1, 2), 0x3fc)),
+			readu32(t0, band(lshift(n2, 2), 0x3fc)),
+			readu32(t1, band(rshift(s3p, 6), 0x3fc)),
+			readu32(t2, band(rshift(n0, 14), 0x3fc)),
+			readu32(t3, band(rshift(n1, 22), 0x3fc)),
 			readu32(rk, 24)
 		)
 		local p3 = bxor(
-			readu32(t0, band(rshift(s3p, 22), 0x3fc)),
-			readu32(t1, band(rshift(n0, 14), 0x3fc)),
-			readu32(t2, band(rshift(n1, 6), 0x3fc)),
-			readu32(t3, band(lshift(n2, 2), 0x3fc)),
+			readu32(t0, band(lshift(s3p, 2), 0x3fc)),
+			readu32(t1, band(rshift(n0, 6), 0x3fc)),
+			readu32(t2, band(rshift(n1, 14), 0x3fc)),
+			readu32(t3, band(rshift(n2, 22), 0x3fc)),
 			readu32(rk, 28)
 		)
 		local q0base = bxor(
-			readu32(t1, band(rshift(p1, 14), 0x3fc)),
-			readu32(t2, band(rshift(p2, 6), 0x3fc)),
-			readu32(t3, band(lshift(p3, 2), 0x3fc)),
+			readu32(t1, band(rshift(p1, 6), 0x3fc)),
+			readu32(t2, band(rshift(p2, 14), 0x3fc)),
+			readu32(t3, band(rshift(p3, 22), 0x3fc)),
 			readu32(rk, 32)
 		)
 		local q1base = bxor(
-			readu32(t0, band(rshift(p1, 22), 0x3fc)),
-			readu32(t1, band(rshift(p2, 14), 0x3fc)),
-			readu32(t2, band(rshift(p3, 6), 0x3fc)),
+			readu32(t0, band(lshift(p1, 2), 0x3fc)),
+			readu32(t1, band(rshift(p2, 6), 0x3fc)),
+			readu32(t2, band(rshift(p3, 14), 0x3fc)),
 			readu32(rk, 36)
 		)
 		local q2base = bxor(
-			readu32(t0, band(rshift(p2, 22), 0x3fc)),
-			readu32(t1, band(rshift(p3, 14), 0x3fc)),
-			readu32(t3, band(lshift(p1, 2), 0x3fc)),
+			readu32(t0, band(lshift(p2, 2), 0x3fc)),
+			readu32(t1, band(rshift(p3, 6), 0x3fc)),
+			readu32(t3, band(rshift(p1, 22), 0x3fc)),
 			readu32(rk, 40)
 		)
 		local q3base = bxor(
-			readu32(t0, band(rshift(p3, 22), 0x3fc)),
-			readu32(t2, band(rshift(p1, 6), 0x3fc)),
-			readu32(t3, band(lshift(p2, 2), 0x3fc)),
+			readu32(t0, band(lshift(p3, 2), 0x3fc)),
+			readu32(t2, band(rshift(p1, 14), 0x3fc)),
+			readu32(t3, band(rshift(p2, 22), 0x3fc)),
 			readu32(rk, 44)
 		)
 		for ctr = block, pageEnd - 1 do
-			local lo = lshift(bxor(k3low, band(ctr, 0xff)), 2)
+			local lo = lshift(bxor(k3top, band(ctr, 0xff)), 2)
 			local r0 = bxor(p0base, readu32(t3, lo))
-			local s0 = bxor(q0base, readu32(t0, band(rshift(r0, 22), 0x3fc)))
-			local s1 = bxor(q1base, readu32(t3, band(lshift(r0, 2), 0x3fc)))
-			local s2 = bxor(q2base, readu32(t2, band(rshift(r0, 6), 0x3fc)))
-			local s3 = bxor(q3base, readu32(t1, band(rshift(r0, 14), 0x3fc)))
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			writeu32(state, 0, bxor(q0base, readu32(t0, band(lshift(r0, 2), 0x3fc))))
+			writeu32(state, 4, bxor(q1base, readu32(t3, band(rshift(r0, 22), 0x3fc))))
+			writeu32(state, 8, bxor(q2base, readu32(t2, band(rshift(r0, 14), 0x3fc))))
+			writeu32(state, 12, bxor(q3base, readu32(t1, band(rshift(r0, 6), 0x3fc))))
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 48)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 52)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 56)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 60)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 64)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 68)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 72)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 76)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 80)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 84)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 88)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 92)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 96)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 100)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 104)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 108)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 112)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 116)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 120)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 124)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 128)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 132)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 136)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 140)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 144)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 148)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 152)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 156)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 160)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 164)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 168)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 172)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 176)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 180)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 184)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 188)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			writeu8(rk, bar, 0)
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				0,
+				bxor(
+					readu32(t0, lshift(readu8(state, 16), 2)),
+					readu32(t1, lshift(readu8(state, 21), 2)),
+					readu32(t2, lshift(readu8(state, 26), 2)),
+					readu32(t3, lshift(readu8(state, 31), 2)),
 					readu32(rk, 192)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				4,
+				bxor(
+					readu32(t0, lshift(readu8(state, 20), 2)),
+					readu32(t1, lshift(readu8(state, 25), 2)),
+					readu32(t2, lshift(readu8(state, 30), 2)),
+					readu32(t3, lshift(readu8(state, 19), 2)),
 					readu32(rk, 196)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				8,
+				bxor(
+					readu32(t0, lshift(readu8(state, 24), 2)),
+					readu32(t1, lshift(readu8(state, 29), 2)),
+					readu32(t2, lshift(readu8(state, 18), 2)),
+					readu32(t3, lshift(readu8(state, 23), 2)),
 					readu32(rk, 200)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				12,
+				bxor(
+					readu32(t0, lshift(readu8(state, 28), 2)),
+					readu32(t1, lshift(readu8(state, 17), 2)),
+					readu32(t2, lshift(readu8(state, 22), 2)),
+					readu32(t3, lshift(readu8(state, 27), 2)),
 					readu32(rk, 204)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
-			do
-				local r0 = bxor(
-					readu32(t0, band(rshift(s0, 22), 0x3fc)),
-					readu32(t1, band(rshift(s1, 14), 0x3fc)),
-					readu32(t2, band(rshift(s2, 6), 0x3fc)),
-					readu32(t3, band(lshift(s3, 2), 0x3fc)),
+			)
+			writeu8(state, barrier, 0)
+			writeu32(
+				state,
+				16,
+				bxor(
+					readu32(t0, lshift(readu8(state, 0), 2)),
+					readu32(t1, lshift(readu8(state, 5), 2)),
+					readu32(t2, lshift(readu8(state, 10), 2)),
+					readu32(t3, lshift(readu8(state, 15), 2)),
 					readu32(rk, 208)
 				)
-				local r1 = bxor(
-					readu32(t0, band(rshift(s1, 22), 0x3fc)),
-					readu32(t1, band(rshift(s2, 14), 0x3fc)),
-					readu32(t2, band(rshift(s3, 6), 0x3fc)),
-					readu32(t3, band(lshift(s0, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				20,
+				bxor(
+					readu32(t0, lshift(readu8(state, 4), 2)),
+					readu32(t1, lshift(readu8(state, 9), 2)),
+					readu32(t2, lshift(readu8(state, 14), 2)),
+					readu32(t3, lshift(readu8(state, 3), 2)),
 					readu32(rk, 212)
 				)
-				local r2 = bxor(
-					readu32(t0, band(rshift(s2, 22), 0x3fc)),
-					readu32(t1, band(rshift(s3, 14), 0x3fc)),
-					readu32(t2, band(rshift(s0, 6), 0x3fc)),
-					readu32(t3, band(lshift(s1, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				24,
+				bxor(
+					readu32(t0, lshift(readu8(state, 8), 2)),
+					readu32(t1, lshift(readu8(state, 13), 2)),
+					readu32(t2, lshift(readu8(state, 2), 2)),
+					readu32(t3, lshift(readu8(state, 7), 2)),
 					readu32(rk, 216)
 				)
-				s3 = bxor(
-					readu32(t0, band(rshift(s3, 22), 0x3fc)),
-					readu32(t1, band(rshift(s0, 14), 0x3fc)),
-					readu32(t2, band(rshift(s1, 6), 0x3fc)),
-					readu32(t3, band(lshift(s2, 2), 0x3fc)),
+			)
+			writeu32(
+				state,
+				28,
+				bxor(
+					readu32(t0, lshift(readu8(state, 12), 2)),
+					readu32(t1, lshift(readu8(state, 1), 2)),
+					readu32(t2, lshift(readu8(state, 6), 2)),
+					readu32(t3, lshift(readu8(state, 11), 2)),
 					readu32(rk, 220)
 				)
-				s0, s1, s2 = r0, r1, r2
-			end
+			)
 			local e0 = bor(
-				readu8(sbox, rshift(s0, 24)),
-				lshift(readu8(sbox, band(rshift(s1, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s2, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s3, 0xff)), 24)
+				readu8(sbox, readu8(state, 16)),
+				lshift(readu8(sbox, readu8(state, 21)), 8),
+				lshift(readu8(sbox, readu8(state, 26)), 16),
+				lshift(readu8(sbox, readu8(state, 31)), 24)
 			)
 			local e1 = bor(
-				readu8(sbox, rshift(s1, 24)),
-				lshift(readu8(sbox, band(rshift(s2, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s3, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s0, 0xff)), 24)
+				readu8(sbox, readu8(state, 20)),
+				lshift(readu8(sbox, readu8(state, 25)), 8),
+				lshift(readu8(sbox, readu8(state, 30)), 16),
+				lshift(readu8(sbox, readu8(state, 19)), 24)
 			)
 			local e2 = bor(
-				readu8(sbox, rshift(s2, 24)),
-				lshift(readu8(sbox, band(rshift(s3, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s0, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s1, 0xff)), 24)
+				readu8(sbox, readu8(state, 24)),
+				lshift(readu8(sbox, readu8(state, 29)), 8),
+				lshift(readu8(sbox, readu8(state, 18)), 16),
+				lshift(readu8(sbox, readu8(state, 23)), 24)
 			)
 			local e3 = bor(
-				readu8(sbox, rshift(s3, 24)),
-				lshift(readu8(sbox, band(rshift(s0, 16), 0xff)), 8),
-				lshift(readu8(sbox, band(rshift(s1, 8), 0xff)), 16),
-				lshift(readu8(sbox, band(s2, 0xff)), 24)
+				readu8(sbox, readu8(state, 28)),
+				lshift(readu8(sbox, readu8(state, 17)), 8),
+				lshift(readu8(sbox, readu8(state, 22)), 16),
+				lshift(readu8(sbox, readu8(state, 27)), 24)
 			)
-			writeu32(output, outOffset, bxor(readu32(input, inOffset), e0, l0))
-			writeu32(output, outOffset + 4, bxor(readu32(input, inOffset + 4), e1, l1))
-			writeu32(output, outOffset + 8, bxor(readu32(input, inOffset + 8), e2, l2))
-			writeu32(output, outOffset + 12, bxor(readu32(input, inOffset + 12), e3, l3))
-			inOffset += 16
-			outOffset += 16
+			local c0 = bxor(readu32(input, inOffset), e0, l0)
+			local c1 = bxor(readu32(input, bor(inOffset + 4, 0)), e1, l1)
+			local c2 = bxor(readu32(input, bor(inOffset + 8, 0)), e2, l2)
+			local c3 = bxor(readu32(input, bor(inOffset + 12, 0)), e3, l3)
+			writeu32(output, outOffset, c0)
+			writeu32(output, bor(outOffset + 4, 0), c1)
+			writeu32(output, bor(outOffset + 8, 0), c2)
+			writeu32(output, bor(outOffset + 12, 0), c3)
+			inOffset = bor(inOffset + 16, 0)
+			outOffset = bor(outOffset + 16, 0)
 		end
 		block = pageEnd
 	end
+	buffer.fill(state, 0, 0)
 end
 -- END GENERATED
 
