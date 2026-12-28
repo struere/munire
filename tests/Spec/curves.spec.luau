@@ -7,6 +7,14 @@ local unhex = Munire.encoding.unhex
 local E = Munire.ed25519
 local X = Munire.x25519
 
+-- Exercise the same fixtures through both public entry points.
+local function verifyBoth(pk: buffer, message: Munire.Bytes, signature: buffer): boolean
+	local expected = E.verify(pk, message, signature)
+	local verify = E.prepare(pk)
+	assert((verify ~= nil and verify(message, signature)) == expected, "prepared verification disagrees")
+	return expected
+end
+
 local function clone(buf: buffer): buffer
 	local copy = buffer.create(buffer.len(buf))
 	buffer.copy(copy, 0, buf)
@@ -51,9 +59,14 @@ for _, v in ED25519_VECTORS do
 	local pk = E.publicKey(seed)
 	assert(hex(pk) == v.pk, `{v.name} publicKey`)
 	local sig = E.sign(seed, msg)
+	local copy = clone(pk)
+	local verify = assert(E.prepare(copy))
+	buffer.fill(copy, 0, 0)
+	assert(verify(msg, sig) and not verify("wrong", sig) and verify(buffer.tostring(msg), buffer.tostring(sig)))
+	assert(assert(E.prepare(buffer.tostring(pk)))(msg, sig))
 	assert(hex(sig) == v.sig, `{v.name} sign`)
-	assert(E.verify(pk, msg, sig), `{v.name} verify`)
-	assert(not E.verify(pk, "wrong message", sig), `{v.name} reject wrong message`)
+	assert(verifyBoth(pk, msg, sig), `{v.name} verify`)
+	assert(not verifyBoth(pk, "wrong message", sig), `{v.name} reject wrong message`)
 end
 
 -- RFC 8032 section 7.1 TEST 1024, copied from the RFC and confirmed with Node 22 node:crypto.
@@ -95,14 +108,14 @@ do
 			== "0aab4c900501b3e24d7cdf4663326a3a87df5e4843b2cbdb67cbf6e460fec350aa5371b1508f9f4528ecea23c436d94b5e8fcd4f681e30a6ac00a9704a188a03",
 		"RFC 8032 TEST 1024 sign"
 	)
-	assert(E.verify(publicKey, message, signature), "RFC 8032 TEST 1024 verify")
+	assert(verifyBoth(publicKey, message, signature), "RFC 8032 TEST 1024 verify")
 end
 
 -- Points with a small-order component, constructed in Python. The first signature satisfies
 -- S B = R + k A, because k is a multiple of 8, so only the order of A gives it away. The
 -- second satisfies the equation only after multiplying by the cofactor.
 assert(
-	not E.verify(
+	not verifyBoth(
 		unhex("988b8b06afc3abd50c44e1396f4587342176485abb80721cfde8385f5e9320ce"),
 		"forged 0",
 		unhex(
@@ -112,7 +125,7 @@ assert(
 	"Ed25519 reject mixed-order A"
 )
 assert(
-	not E.verify(
+	not verifyBoth(
 		unhex("f27cb81402e6860c926ff81f393d14340e41a70bc0b0195cf64a90b348cb2fc4"),
 		"cofactored",
 		unhex(
@@ -138,8 +151,8 @@ do
 	local sigEqL = unhex(
 		"e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e06522490155edd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010"
 	)
-	assert(not E.verify(pk1, empty, sigPlusL), "Ed25519 reject S + L")
-	assert(not E.verify(pk1, empty, sigEqL), "Ed25519 reject S = L")
+	assert(not verifyBoth(pk1, empty, sigPlusL), "Ed25519 reject S + L")
+	assert(not verifyBoth(pk1, empty, sigEqL), "Ed25519 reject S = L")
 
 	-- Non-canonical y in A and in R (y = p, p+1, (p+1)|2^255)
 	local nonCanonYs = {
@@ -149,14 +162,15 @@ do
 	}
 	for _, nc in nonCanonYs do
 		local pt = unhex(nc.hex)
-		assert(not E.verify(pt, empty, sig1), `Ed25519 reject non-canonical A ({nc.name})`)
+		assert(E.prepare(pt) == nil)
+		assert(not verifyBoth(pt, empty, sig1), `Ed25519 reject non-canonical A ({nc.name})`)
 		local badSig = clone(sig1)
 		buffer.copy(badSig, 0, pt, 0, 32)
-		assert(not E.verify(pk1, empty, badSig), `Ed25519 reject non-canonical R ({nc.name})`)
+		assert(not verifyBoth(pk1, empty, badSig), `Ed25519 reject non-canonical R ({nc.name})`)
 		-- Also reject even with S = 0
 		local zeroSig = buffer.create(64)
 		buffer.copy(zeroSig, 0, pt, 0, 32)
-		assert(not E.verify(pk1, empty, zeroSig), `Ed25519 reject non-canonical R with S=0 ({nc.name})`)
+		assert(not verifyBoth(pk1, empty, zeroSig), `Ed25519 reject non-canonical R with S=0 ({nc.name})`)
 	end
 
 	-- All eight small-order points (orders 1, 2, 4, 4, 8, 8, 8, 8) as A and as R
@@ -175,26 +189,30 @@ do
 		-- Test with both sig1 and trivial S=0 signature (since 0*B = R + 0*A holds for identity/torsion points under cofactorless/weak checks)
 		local zeroSig = buffer.create(64)
 		buffer.copy(zeroSig, 0, pt, 0, 32)
-		assert(not E.verify(pt, empty, sig1), `Ed25519 reject small-order A[{i}] with sig1`)
-		assert(not E.verify(pt, empty, zeroSig), `Ed25519 reject small-order A[{i}] with R=A, S=0`)
+		assert(E.prepare(pt) == nil)
+		assert(not verifyBoth(pt, empty, sig1), `Ed25519 reject small-order A[{i}] with sig1`)
+		assert(not verifyBoth(pt, empty, zeroSig), `Ed25519 reject small-order A[{i}] with R=A, S=0`)
 		local badR = clone(sig1)
 		buffer.copy(badR, 0, pt, 0, 32)
-		assert(not E.verify(pk1, empty, badR), `Ed25519 reject small-order R[{i}]`)
-		assert(not E.verify(pt, empty, zeroSig), `Ed25519 reject small-order A[{i}] & R[{i}] with S=0`)
+		assert(not verifyBoth(pk1, empty, badR), `Ed25519 reject small-order R[{i}]`)
+		assert(not verifyBoth(pt, empty, zeroSig), `Ed25519 reject small-order A[{i}] & R[{i}] with S=0`)
 	end
 
 	-- Wrong lengths for publicKey and signature
 	for _, len in { 0, 31, 33, 63, 65 } do
-		assert(not E.verify(buffer.create(len), empty, sig1), `Ed25519 reject publicKey len={len}`)
-		assert(not E.verify(pk1, empty, buffer.create(len)), `Ed25519 reject signature len={len}`)
+		assert(E.prepare(buffer.create(len)) == nil)
+		assert(not verifyBoth(buffer.create(len), empty, sig1), `Ed25519 reject publicKey len={len}`)
+		assert(not verifyBoth(pk1, empty, buffer.create(len)), `Ed25519 reject signature len={len}`)
 	end
 
 	-- Every single-bit flip in R and S of RFC 8032 TEST 1 signature
+	local prepared = assert(E.prepare(pk1))
 	for byteIdx = 0, 63 do
 		for bitIdx = 0, 7 do
 			local flipped = clone(sig1)
 			buffer.writeu8(flipped, byteIdx, bit32.bxor(buffer.readu8(flipped, byteIdx), bit32.lshift(1, bitIdx)))
 			local part = if byteIdx < 32 then "R" else "S"
+			assert(not prepared(empty, flipped))
 			assert(not E.verify(pk1, empty, flipped), `Ed25519 reject bit flip in {part} byte={byteIdx} bit={bitIdx}`)
 		end
 	end
@@ -202,7 +220,7 @@ end
 
 -- With the identity as the public key, R = S B is valid for every message. Here S = 1.
 assert(
-	not E.verify(
+	not verifyBoth(
 		unhex("01" .. string.rep("00", 31)),
 		"any message",
 		unhex("58" .. string.rep("66", 31) .. "01" .. string.rep("00", 31))
@@ -211,7 +229,7 @@ assert(
 )
 -- An honest key and a correct equation, with the identity as R. Constructed in Python.
 assert(
-	not E.verify(
+	not verifyBoth(
 		unhex("f27cb81402e6860c926ff81f393d14340e41a70bc0b0195cf64a90b348cb2fc4"),
 		"identity",
 		unhex(

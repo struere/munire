@@ -1,5 +1,8 @@
 # Munire performance
 
+The [curve report](PASS7.md) compares the current source with 0.1.0 and the reference.
+The tables below record the 0.1.0 release.
+
 Measured in standalone Luau 0.748.0 at `-O2` on a Core i7-12700F under Windows, pinned to its
 fast cores, with [native code](results/native.csv) and
 [interpreted](results/interpreted.csv). Nothing here measures Roblox or its EncodingService.
@@ -115,7 +118,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/compare.luau
 ```
 
-`prepare.py` puts the previous version and the reference in the ignored `build/`. Luau 0.748
+`prepare.py` puts the previous version, 0.1.0 and the reference in the ignored `build/`. Luau 0.748
 rejects `@noinline`, so it removes that attribute from three error-formatting helpers of the
 reference. No measured algorithm is changed.
 

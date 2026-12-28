@@ -149,6 +149,9 @@ do
 	expectError(`hkdfSha256 arg length={badLen.label}`, "length", Munire.hkdfSha256, empty, empty, empty, badLen.value)
 end
 
+checkArgs("ed25519.prepare", Munire.ed25519.prepare, { k32 }, { { name = "publicKey" } })
+local verify = assert(Munire.ed25519.prepare(Munire.ed25519.publicKey(k32)))
+checkArgs("prepared verifier", verify, { empty, buffer.create(64) }, { { name = "message" }, { name = "signature" } })
 checkArgs("ed25519.publicKey", Munire.ed25519.publicKey, { k32 }, { { name = "seed" } })
 checkArgs("ed25519.sign", Munire.ed25519.sign, { k32, empty }, { { name = "seed" }, { name = "message" } })
 checkArgs("ed25519.verify", Munire.ed25519.verify, { k32, empty, buffer.create(64) }, {

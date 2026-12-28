@@ -89,6 +89,12 @@ randomness, and password hashing.
 
 ## Performance
 
+For repeated signatures from one public key, [`ed25519.prepare`](docs/API.md#ed25519)
+validates the key once and returns a verifier. See [setup and repeated-call costs](benchmarks/PASS7.md).
+
+See the [updated Ed25519 and X25519 measurements](benchmarks/PASS7.md) for the
+unreleased code. The table below describes 0.1.0.
+
 Medians on 64 KiB inputs, or for one call, in standalone Luau 0.748.0 with native code on a
 Core i7-12700F. [All results](benchmarks/README.md) include small inputs and the interpreter.
 

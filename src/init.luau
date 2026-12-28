@@ -38,7 +38,10 @@ export type Aead = {
 	open: (key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?) -> buffer?,
 }
 
+export type Verifier = (message: Bytes, signature: Bytes) -> boolean
+
 export type Ed25519 = {
+	prepare: (publicKey: Bytes) -> Verifier?,
 	publicKey: (seed: Bytes) -> buffer,
 	sign: (seed: Bytes, message: Bytes) -> buffer,
 	verify: (publicKey: Bytes, message: Bytes, signature: Bytes) -> boolean,
@@ -202,25 +205,25 @@ local function blake3(message: Bytes): buffer
 end
 
 local function hmacSha256(key: Bytes, message: Bytes): buffer
-	return Hmac.sha256(bytes(key, "hmacSha256", "key"), { bytes(message, "hmacSha256", "message") })
+	return Hmac.sha256(bytes(key, "hmacSha256", "key"), bytes(message, "hmacSha256", "message"))
 end
 
 local function hmacSha512(key: Bytes, message: Bytes): buffer
-	return Hmac.sha512(bytes(key, "hmacSha512", "key"), { bytes(message, "hmacSha512", "message") })
+	return Hmac.sha512(bytes(key, "hmacSha512", "key"), bytes(message, "hmacSha512", "message"))
 end
 
 local function verifyHmacSha256(key: Bytes, message: Bytes, tag: Bytes): boolean
 	local api = "verifyHmacSha256"
 	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
 	local tagBytes = bytes(tag, api, "tag")
-	return matches(Hmac.sha256(keyBytes, { messageBytes }), tagBytes)
+	return matches(Hmac.sha256(keyBytes, messageBytes), tagBytes)
 end
 
 local function verifyHmacSha512(key: Bytes, message: Bytes, tag: Bytes): boolean
 	local api = "verifyHmacSha512"
 	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
 	local tagBytes = bytes(tag, api, "tag")
-	return matches(Hmac.sha512(keyBytes, { messageBytes }), tagBytes)
+	return matches(Hmac.sha512(keyBytes, messageBytes), tagBytes)
 end
 
 local function hkdfSha256(ikm: Bytes, salt: Bytes?, info: Bytes?, length: number): buffer
@@ -237,6 +240,16 @@ end
 -- Signatures and key agreement -------------------------------------------------------------
 
 local ed25519: Ed25519 = {
+	prepare = function(publicKey: Bytes): Verifier?
+		local prepared = Ed25519.prepare(bytes(publicKey, "ed25519.prepare", "publicKey"))
+		if not prepared then
+			return nil
+		end
+		return function(message: Bytes, signature: Bytes): boolean
+			local api = "ed25519 prepared verifier"
+			return Ed25519.verifyPrepared(prepared, bytes(message, api, "message"), bytes(signature, api, "signature"))
+		end
+	end,
 	publicKey = function(seed: Bytes): buffer
 		return Ed25519.publicKey(bytes(seed, "ed25519.publicKey", "seed", 32))
 	end,

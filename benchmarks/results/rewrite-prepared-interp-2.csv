@@ -1,0 +1,7 @@
+operation,bytes,library,rounds,min_ns,q1_ns,median_ns,q3_ns,max_ns
+Prepare,,munire,15,11475622.2,11561738.9,11650633.3,11680522.2,11873355.6
+Prepare,,rbx-cryptography,15,133681.8,135033.2,136106.0,137277.5,138093.7
+Prepare and verify once,64,munire,15,12038988.9,12100188.9,12236777.8,12439438.9,13087300.0
+Prepare and verify once,64,rbx-cryptography,15,1563182.8,1575357.0,1589460.3,1630175.0,1674136.7
+Warmed verify,64,munire,15,587551.5,594023.1,602668.7,613434.3,624121.7
+Warmed verify,64,rbx-cryptography,15,677165.5,687329.5,700142.7,710440.8,714560.0

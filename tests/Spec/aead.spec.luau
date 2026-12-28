@@ -290,4 +290,33 @@ testAead("aesgcm-128", Munire.aesgcm, 16, 12)
 testAead("aesgcm-192", Munire.aesgcm, 24, 12)
 testAead("aesgcm-256", Munire.aesgcm, 32, 12)
 
+-- AES-GCM threshold, partial-tail, and 256-block counter-page wrap coverage.
+-- Plaintext >= 4064 B crosses counter 256 (data starts at counter 2).
+do
+	local aesSizes = { 127, 128, 129, 192, 255, 256, 257, 4048, 4063, 4064, 4065, 4096, 4128, 8193 }
+	for _, keySize in { 16, 24, 32 } do
+		local key = pattern(keySize, keySize)
+		local nonce = pattern(12, 0x55 + keySize)
+		for _, ptSize in aesSizes do
+			local pt = pattern(ptSize, ptSize % 251)
+			local aad = pattern(if ptSize % 2 == 0 then 0 else 131, 0x33)
+			local sealed = Munire.aesgcm.seal(key, nonce, pt, aad)
+			assert(buffer.len(sealed) == ptSize + 16, `aesgcm-{keySize * 8} size={ptSize} len`)
+			local opened = Munire.aesgcm.open(key, nonce, sealed, aad)
+			assert(opened ~= nil and hex(opened) == hex(pt), `aesgcm-{keySize * 8} size={ptSize} round trip`)
+			-- Flipping a byte near the end checks GHASH coverage across the page boundary.
+			if ptSize >= 4064 then
+				assert(
+					Munire.aesgcm.open(key, nonce, flipByte(sealed, ptSize - 1), aad) == nil,
+					`aesgcm-{keySize * 8} size={ptSize} tamper tail`
+				)
+				assert(
+					Munire.aesgcm.open(key, nonce, flipByte(sealed, ptSize + 15), aad) == nil,
+					`aesgcm-{keySize * 8} size={ptSize} tamper tag`
+				)
+			end
+		end
+	end
+end
+
 print("aead spec passed")

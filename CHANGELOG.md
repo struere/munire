@@ -2,6 +2,36 @@
 
 All notable changes to Munire are documented here.
 
+## Unreleased
+
+- Reduced first-use latency for Ed25519 and X25519 key derivation and
+  Ed25519 verifier preparation by reusing doubled points and normalizing
+  all tables together. See the [setup measurements](benchmarks/PASS7.md).
+
+- Reduced Ed25519 signing work by sharing one inversion between the public
+  key and commitment and reusing a cleared per-call workspace. See the
+  [signing measurements](benchmarks/PASS6.md).
+
+- Switched fixed-base multiplication to two rounds, widened the public
+  verification window and kept successive squarings in locals. The larger
+  public tables trade first-call latency and retained memory for warm speed.
+  See the [paired results](benchmarks/PASS5.md).
+
+- Added `ed25519.prepare(publicKey)` for repeated verification. Each returned
+  function owns its public key and a 72 KiB table. One-shot and prepared
+  verification share the new subgroup check and strict signature checks.
+
+- Reduced native Ed25519 verification time and generated code size by sharing
+  final field products and reading cached coordinates directly. Verification
+  keeps its strict subgroup and canonical encoding checks.
+
+- Reduced Ed25519 and X25519 latency with signed fixed-base tables, generated field
+  and scalar arithmetic, a fixed-step inverse and a per-call X25519 ladder workspace.
+  See the [curve measurements](benchmarks/CURVES.md) for costs and tradeoffs.
+- Added inversion regression tests against independent exponentiation, including
+  noncanonical inputs, overlapping input and output, and limb bounds. Added
+  scalar differential tests and fixed-base comparisons with the Montgomery ladder.
+
 ## 0.1.0 - 27 December 2026
 
 First versioned release of Munire, part of [Struere](https://github.com/struere).

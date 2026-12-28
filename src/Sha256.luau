@@ -12,939 +12,929 @@ local DIGEST_SIZE = 32
 
 local band, bor, bxor = bit32.band, bit32.bor, bit32.bxor
 local rrotate, rshift, byteswap = bit32.rrotate, bit32.rshift, bit32.byteswap
-local readu32, writeu32 = buffer.readu32, buffer.writeu32
+local readu32, writeu32, writef64 = buffer.readu32, buffer.writeu32, buffer.writef64
 
 -- Compresses `blocks` consecutive blocks of `data`, starting at `offset`, into `state`.
 local function compress(state: buffer, data: buffer, offset: number, blocks: number)
-	local h0 = readu32(state, 0)
-	local h1 = readu32(state, 4)
-	local h2 = readu32(state, 8)
-	local h3 = readu32(state, 12)
-	local h4 = readu32(state, 16)
-	local h5 = readu32(state, 20)
-	local h6 = readu32(state, 24)
-	local h7 = readu32(state, 28)
-
-	for _ = 1, blocks do
-		local a, b, c, d, e, f, g, h = h0, h1, h2, h3, h4, h5, h6, h7
+	-- The state stays in its buffer between blocks: native code would turn locals that live
+	-- across the loop into doubles and back.
+	for at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+		local a, b, c, d = readu32(state, 0), readu32(state, 4), readu32(state, 8), readu32(state, 12)
+		local e, f, g, h = readu32(state, 16), readu32(state, 20), readu32(state, 24), readu32(state, 28)
 		local w0, w1, w2, w3, w4, w5, w6, w7
 		local w8, w9, w10, w11, w12, w13, w14, w15
-		local t
+		local x, y = 0, bxor(b, c)
 
-		w0 = byteswap(readu32(data, offset))
-		t = bor(
-			bor(bor(bor(h + 0x428a2f98, 0) + w0, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
-		w1 = byteswap(readu32(data, offset + 4))
-		t = bor(
-			bor(bor(bor(g + 0x71374491, 0) + w1, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
-		w2 = byteswap(readu32(data, offset + 8))
-		t = bor(
-			bor(bor(bor(f + 0xb5c0fbcf, 0) + w2, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
-		w3 = byteswap(readu32(data, offset + 12))
-		t = bor(
-			bor(bor(bor(e + 0xe9b5dba5, 0) + w3, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
-		w4 = byteswap(readu32(data, offset + 16))
-		t = bor(
-			bor(bor(bor(d + 0x3956c25b, 0) + w4, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
-		w5 = byteswap(readu32(data, offset + 20))
-		t = bor(
-			bor(bor(bor(c + 0x59f111f1, 0) + w5, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
-		w6 = byteswap(readu32(data, offset + 24))
-		t = bor(
-			bor(bor(bor(b + 0x923f82a4, 0) + w6, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
-		w7 = byteswap(readu32(data, offset + 28))
-		t = bor(
-			bor(bor(bor(a + 0xab1c5ed5, 0) + w7, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
-		w8 = byteswap(readu32(data, offset + 32))
-		t = bor(
-			bor(bor(bor(h + 0xd807aa98, 0) + w8, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
-		w9 = byteswap(readu32(data, offset + 36))
-		t = bor(
-			bor(bor(bor(g + 0x12835b01, 0) + w9, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
-		w10 = byteswap(readu32(data, offset + 40))
-		t = bor(
-			bor(bor(bor(f + 0x243185be, 0) + w10, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
-		w11 = byteswap(readu32(data, offset + 44))
-		t = bor(
-			bor(bor(bor(e + 0x550c7dc3, 0) + w11, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
-		w12 = byteswap(readu32(data, offset + 48))
-		t = bor(
-			bor(bor(bor(d + 0x72be5d74, 0) + w12, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
-		w13 = byteswap(readu32(data, offset + 52))
-		t = bor(
-			bor(bor(bor(c + 0x80deb1fe, 0) + w13, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
-		w14 = byteswap(readu32(data, offset + 56))
-		t = bor(
-			bor(bor(bor(b + 0x9bdc06a7, 0) + w14, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
-		w15 = byteswap(readu32(data, offset + 60))
-		t = bor(
-			bor(bor(bor(a + 0xc19bf174, 0) + w15, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		w0 = byteswap(readu32(data, at))
+		do
+			local t = bor(
+				bor(bor(bor(h + 0x428a2f98, 0) + w0, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
+		w1 = byteswap(readu32(data, at + 4))
+		do
+			local t = bor(
+				bor(bor(bor(g + 0x71374491, 0) + w1, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
+		w2 = byteswap(readu32(data, at + 8))
+		do
+			local t = bor(
+				bor(bor(bor(f + 0xb5c0fbcf, 0) + w2, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
+		w3 = byteswap(readu32(data, at + 12))
+		do
+			local t = bor(
+				bor(bor(bor(e + 0xe9b5dba5, 0) + w3, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
+		w4 = byteswap(readu32(data, at + 16))
+		do
+			local t = bor(
+				bor(bor(bor(d + 0x3956c25b, 0) + w4, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
+		w5 = byteswap(readu32(data, at + 20))
+		do
+			local t = bor(
+				bor(bor(bor(c + 0x59f111f1, 0) + w5, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
+		w6 = byteswap(readu32(data, at + 24))
+		do
+			local t = bor(
+				bor(bor(bor(b + 0x923f82a4, 0) + w6, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
+		w7 = byteswap(readu32(data, at + 28))
+		do
+			local t = bor(
+				bor(bor(bor(a + 0xab1c5ed5, 0) + w7, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
+		w8 = byteswap(readu32(data, at + 32))
+		do
+			local t = bor(
+				bor(bor(bor(h + 0xd807aa98, 0) + w8, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
+		w9 = byteswap(readu32(data, at + 36))
+		do
+			local t = bor(
+				bor(bor(bor(g + 0x12835b01, 0) + w9, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
+		w10 = byteswap(readu32(data, at + 40))
+		do
+			local t = bor(
+				bor(bor(bor(f + 0x243185be, 0) + w10, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
+		w11 = byteswap(readu32(data, at + 44))
+		do
+			local t = bor(
+				bor(bor(bor(e + 0x550c7dc3, 0) + w11, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
+		w12 = byteswap(readu32(data, at + 48))
+		do
+			local t = bor(
+				bor(bor(bor(d + 0x72be5d74, 0) + w12, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
+		w13 = byteswap(readu32(data, at + 52))
+		do
+			local t = bor(
+				bor(bor(bor(c + 0x80deb1fe, 0) + w13, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
+		w14 = byteswap(readu32(data, at + 56))
+		do
+			local t = bor(
+				bor(bor(bor(b + 0x9bdc06a7, 0) + w14, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
+		w15 = byteswap(readu32(data, at + 60))
+		do
+			local t = bor(
+				bor(bor(bor(a + 0xc19bf174, 0) + w15, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 		w0 = bor(
-			bor(bor(w0 + w9, 0) + bxor(rrotate(w1, 7), rrotate(w1, 18), rshift(w1, 3)), 0)
-				+ bxor(rrotate(w14, 17), rrotate(w14, 19), rshift(w14, 10)),
+			bor(bor(w0 + w9, 0) + bxor(rrotate(bxor(rrotate(w14, 2), w14), 17), rshift(w14, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w1, 11), w1), 7), rshift(w1, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(h + 0xe49b69c1, 0) + w0, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(h + 0xe49b69c1, 0) + w0, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
 		w1 = bor(
-			bor(bor(w1 + w10, 0) + bxor(rrotate(w2, 7), rrotate(w2, 18), rshift(w2, 3)), 0)
-				+ bxor(rrotate(w15, 17), rrotate(w15, 19), rshift(w15, 10)),
+			bor(bor(w1 + w10, 0) + bxor(rrotate(bxor(rrotate(w15, 2), w15), 17), rshift(w15, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w2, 11), w2), 7), rshift(w2, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(g + 0xefbe4786, 0) + w1, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(g + 0xefbe4786, 0) + w1, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
 		w2 = bor(
-			bor(bor(w2 + w11, 0) + bxor(rrotate(w3, 7), rrotate(w3, 18), rshift(w3, 3)), 0)
-				+ bxor(rrotate(w0, 17), rrotate(w0, 19), rshift(w0, 10)),
+			bor(bor(w2 + w11, 0) + bxor(rrotate(bxor(rrotate(w0, 2), w0), 17), rshift(w0, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w3, 11), w3), 7), rshift(w3, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(f + 0x0fc19dc6, 0) + w2, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(f + 0x0fc19dc6, 0) + w2, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
 		w3 = bor(
-			bor(bor(w3 + w12, 0) + bxor(rrotate(w4, 7), rrotate(w4, 18), rshift(w4, 3)), 0)
-				+ bxor(rrotate(w1, 17), rrotate(w1, 19), rshift(w1, 10)),
+			bor(bor(w3 + w12, 0) + bxor(rrotate(bxor(rrotate(w1, 2), w1), 17), rshift(w1, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w4, 11), w4), 7), rshift(w4, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(e + 0x240ca1cc, 0) + w3, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(e + 0x240ca1cc, 0) + w3, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
 		w4 = bor(
-			bor(bor(w4 + w13, 0) + bxor(rrotate(w5, 7), rrotate(w5, 18), rshift(w5, 3)), 0)
-				+ bxor(rrotate(w2, 17), rrotate(w2, 19), rshift(w2, 10)),
+			bor(bor(w4 + w13, 0) + bxor(rrotate(bxor(rrotate(w2, 2), w2), 17), rshift(w2, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w5, 11), w5), 7), rshift(w5, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(d + 0x2de92c6f, 0) + w4, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(d + 0x2de92c6f, 0) + w4, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
 		w5 = bor(
-			bor(bor(w5 + w14, 0) + bxor(rrotate(w6, 7), rrotate(w6, 18), rshift(w6, 3)), 0)
-				+ bxor(rrotate(w3, 17), rrotate(w3, 19), rshift(w3, 10)),
+			bor(bor(w5 + w14, 0) + bxor(rrotate(bxor(rrotate(w3, 2), w3), 17), rshift(w3, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w6, 11), w6), 7), rshift(w6, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(c + 0x4a7484aa, 0) + w5, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(c + 0x4a7484aa, 0) + w5, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
 		w6 = bor(
-			bor(bor(w6 + w15, 0) + bxor(rrotate(w7, 7), rrotate(w7, 18), rshift(w7, 3)), 0)
-				+ bxor(rrotate(w4, 17), rrotate(w4, 19), rshift(w4, 10)),
+			bor(bor(w6 + w15, 0) + bxor(rrotate(bxor(rrotate(w4, 2), w4), 17), rshift(w4, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w7, 11), w7), 7), rshift(w7, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(b + 0x5cb0a9dc, 0) + w6, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(b + 0x5cb0a9dc, 0) + w6, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
 		w7 = bor(
-			bor(bor(w7 + w0, 0) + bxor(rrotate(w8, 7), rrotate(w8, 18), rshift(w8, 3)), 0)
-				+ bxor(rrotate(w5, 17), rrotate(w5, 19), rshift(w5, 10)),
+			bor(bor(w7 + w0, 0) + bxor(rrotate(bxor(rrotate(w5, 2), w5), 17), rshift(w5, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w8, 11), w8), 7), rshift(w8, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(a + 0x76f988da, 0) + w7, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(a + 0x76f988da, 0) + w7, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 		w8 = bor(
-			bor(bor(w8 + w1, 0) + bxor(rrotate(w9, 7), rrotate(w9, 18), rshift(w9, 3)), 0)
-				+ bxor(rrotate(w6, 17), rrotate(w6, 19), rshift(w6, 10)),
+			bor(bor(w8 + w1, 0) + bxor(rrotate(bxor(rrotate(w6, 2), w6), 17), rshift(w6, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w9, 11), w9), 7), rshift(w9, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(h + 0x983e5152, 0) + w8, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(h + 0x983e5152, 0) + w8, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
 		w9 = bor(
-			bor(bor(w9 + w2, 0) + bxor(rrotate(w10, 7), rrotate(w10, 18), rshift(w10, 3)), 0)
-				+ bxor(rrotate(w7, 17), rrotate(w7, 19), rshift(w7, 10)),
+			bor(bor(w9 + w2, 0) + bxor(rrotate(bxor(rrotate(w7, 2), w7), 17), rshift(w7, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w10, 11), w10), 7), rshift(w10, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(g + 0xa831c66d, 0) + w9, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(g + 0xa831c66d, 0) + w9, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
 		w10 = bor(
-			bor(bor(w10 + w3, 0) + bxor(rrotate(w11, 7), rrotate(w11, 18), rshift(w11, 3)), 0)
-				+ bxor(rrotate(w8, 17), rrotate(w8, 19), rshift(w8, 10)),
+			bor(bor(w10 + w3, 0) + bxor(rrotate(bxor(rrotate(w8, 2), w8), 17), rshift(w8, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w11, 11), w11), 7), rshift(w11, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(f + 0xb00327c8, 0) + w10, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(f + 0xb00327c8, 0) + w10, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
 		w11 = bor(
-			bor(bor(w11 + w4, 0) + bxor(rrotate(w12, 7), rrotate(w12, 18), rshift(w12, 3)), 0)
-				+ bxor(rrotate(w9, 17), rrotate(w9, 19), rshift(w9, 10)),
+			bor(bor(w11 + w4, 0) + bxor(rrotate(bxor(rrotate(w9, 2), w9), 17), rshift(w9, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w12, 11), w12), 7), rshift(w12, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(e + 0xbf597fc7, 0) + w11, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(e + 0xbf597fc7, 0) + w11, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
 		w12 = bor(
-			bor(bor(w12 + w5, 0) + bxor(rrotate(w13, 7), rrotate(w13, 18), rshift(w13, 3)), 0)
-				+ bxor(rrotate(w10, 17), rrotate(w10, 19), rshift(w10, 10)),
+			bor(bor(w12 + w5, 0) + bxor(rrotate(bxor(rrotate(w10, 2), w10), 17), rshift(w10, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w13, 11), w13), 7), rshift(w13, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(d + 0xc6e00bf3, 0) + w12, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(d + 0xc6e00bf3, 0) + w12, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
 		w13 = bor(
-			bor(bor(w13 + w6, 0) + bxor(rrotate(w14, 7), rrotate(w14, 18), rshift(w14, 3)), 0)
-				+ bxor(rrotate(w11, 17), rrotate(w11, 19), rshift(w11, 10)),
+			bor(bor(w13 + w6, 0) + bxor(rrotate(bxor(rrotate(w11, 2), w11), 17), rshift(w11, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w14, 11), w14), 7), rshift(w14, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(c + 0xd5a79147, 0) + w13, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(c + 0xd5a79147, 0) + w13, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
 		w14 = bor(
-			bor(bor(w14 + w7, 0) + bxor(rrotate(w15, 7), rrotate(w15, 18), rshift(w15, 3)), 0)
-				+ bxor(rrotate(w12, 17), rrotate(w12, 19), rshift(w12, 10)),
+			bor(bor(w14 + w7, 0) + bxor(rrotate(bxor(rrotate(w12, 2), w12), 17), rshift(w12, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w15, 11), w15), 7), rshift(w15, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(b + 0x06ca6351, 0) + w14, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(b + 0x06ca6351, 0) + w14, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
 		w15 = bor(
-			bor(bor(w15 + w8, 0) + bxor(rrotate(w0, 7), rrotate(w0, 18), rshift(w0, 3)), 0)
-				+ bxor(rrotate(w13, 17), rrotate(w13, 19), rshift(w13, 10)),
+			bor(bor(w15 + w8, 0) + bxor(rrotate(bxor(rrotate(w13, 2), w13), 17), rshift(w13, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w0, 11), w0), 7), rshift(w0, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(a + 0x14292967, 0) + w15, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(a + 0x14292967, 0) + w15, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 		w0 = bor(
-			bor(bor(w0 + w9, 0) + bxor(rrotate(w1, 7), rrotate(w1, 18), rshift(w1, 3)), 0)
-				+ bxor(rrotate(w14, 17), rrotate(w14, 19), rshift(w14, 10)),
+			bor(bor(w0 + w9, 0) + bxor(rrotate(bxor(rrotate(w14, 2), w14), 17), rshift(w14, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w1, 11), w1), 7), rshift(w1, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(h + 0x27b70a85, 0) + w0, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(h + 0x27b70a85, 0) + w0, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
 		w1 = bor(
-			bor(bor(w1 + w10, 0) + bxor(rrotate(w2, 7), rrotate(w2, 18), rshift(w2, 3)), 0)
-				+ bxor(rrotate(w15, 17), rrotate(w15, 19), rshift(w15, 10)),
+			bor(bor(w1 + w10, 0) + bxor(rrotate(bxor(rrotate(w15, 2), w15), 17), rshift(w15, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w2, 11), w2), 7), rshift(w2, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(g + 0x2e1b2138, 0) + w1, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(g + 0x2e1b2138, 0) + w1, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
 		w2 = bor(
-			bor(bor(w2 + w11, 0) + bxor(rrotate(w3, 7), rrotate(w3, 18), rshift(w3, 3)), 0)
-				+ bxor(rrotate(w0, 17), rrotate(w0, 19), rshift(w0, 10)),
+			bor(bor(w2 + w11, 0) + bxor(rrotate(bxor(rrotate(w0, 2), w0), 17), rshift(w0, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w3, 11), w3), 7), rshift(w3, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(f + 0x4d2c6dfc, 0) + w2, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(f + 0x4d2c6dfc, 0) + w2, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
 		w3 = bor(
-			bor(bor(w3 + w12, 0) + bxor(rrotate(w4, 7), rrotate(w4, 18), rshift(w4, 3)), 0)
-				+ bxor(rrotate(w1, 17), rrotate(w1, 19), rshift(w1, 10)),
+			bor(bor(w3 + w12, 0) + bxor(rrotate(bxor(rrotate(w1, 2), w1), 17), rshift(w1, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w4, 11), w4), 7), rshift(w4, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(e + 0x53380d13, 0) + w3, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(e + 0x53380d13, 0) + w3, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
 		w4 = bor(
-			bor(bor(w4 + w13, 0) + bxor(rrotate(w5, 7), rrotate(w5, 18), rshift(w5, 3)), 0)
-				+ bxor(rrotate(w2, 17), rrotate(w2, 19), rshift(w2, 10)),
+			bor(bor(w4 + w13, 0) + bxor(rrotate(bxor(rrotate(w2, 2), w2), 17), rshift(w2, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w5, 11), w5), 7), rshift(w5, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(d + 0x650a7354, 0) + w4, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(d + 0x650a7354, 0) + w4, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
 		w5 = bor(
-			bor(bor(w5 + w14, 0) + bxor(rrotate(w6, 7), rrotate(w6, 18), rshift(w6, 3)), 0)
-				+ bxor(rrotate(w3, 17), rrotate(w3, 19), rshift(w3, 10)),
+			bor(bor(w5 + w14, 0) + bxor(rrotate(bxor(rrotate(w3, 2), w3), 17), rshift(w3, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w6, 11), w6), 7), rshift(w6, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(c + 0x766a0abb, 0) + w5, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(c + 0x766a0abb, 0) + w5, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
 		w6 = bor(
-			bor(bor(w6 + w15, 0) + bxor(rrotate(w7, 7), rrotate(w7, 18), rshift(w7, 3)), 0)
-				+ bxor(rrotate(w4, 17), rrotate(w4, 19), rshift(w4, 10)),
+			bor(bor(w6 + w15, 0) + bxor(rrotate(bxor(rrotate(w4, 2), w4), 17), rshift(w4, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w7, 11), w7), 7), rshift(w7, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(b + 0x81c2c92e, 0) + w6, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(b + 0x81c2c92e, 0) + w6, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
 		w7 = bor(
-			bor(bor(w7 + w0, 0) + bxor(rrotate(w8, 7), rrotate(w8, 18), rshift(w8, 3)), 0)
-				+ bxor(rrotate(w5, 17), rrotate(w5, 19), rshift(w5, 10)),
+			bor(bor(w7 + w0, 0) + bxor(rrotate(bxor(rrotate(w5, 2), w5), 17), rshift(w5, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w8, 11), w8), 7), rshift(w8, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(a + 0x92722c85, 0) + w7, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(a + 0x92722c85, 0) + w7, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 		w8 = bor(
-			bor(bor(w8 + w1, 0) + bxor(rrotate(w9, 7), rrotate(w9, 18), rshift(w9, 3)), 0)
-				+ bxor(rrotate(w6, 17), rrotate(w6, 19), rshift(w6, 10)),
+			bor(bor(w8 + w1, 0) + bxor(rrotate(bxor(rrotate(w6, 2), w6), 17), rshift(w6, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w9, 11), w9), 7), rshift(w9, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(h + 0xa2bfe8a1, 0) + w8, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(h + 0xa2bfe8a1, 0) + w8, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
 		w9 = bor(
-			bor(bor(w9 + w2, 0) + bxor(rrotate(w10, 7), rrotate(w10, 18), rshift(w10, 3)), 0)
-				+ bxor(rrotate(w7, 17), rrotate(w7, 19), rshift(w7, 10)),
+			bor(bor(w9 + w2, 0) + bxor(rrotate(bxor(rrotate(w7, 2), w7), 17), rshift(w7, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w10, 11), w10), 7), rshift(w10, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(g + 0xa81a664b, 0) + w9, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(g + 0xa81a664b, 0) + w9, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
 		w10 = bor(
-			bor(bor(w10 + w3, 0) + bxor(rrotate(w11, 7), rrotate(w11, 18), rshift(w11, 3)), 0)
-				+ bxor(rrotate(w8, 17), rrotate(w8, 19), rshift(w8, 10)),
+			bor(bor(w10 + w3, 0) + bxor(rrotate(bxor(rrotate(w8, 2), w8), 17), rshift(w8, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w11, 11), w11), 7), rshift(w11, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(f + 0xc24b8b70, 0) + w10, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(f + 0xc24b8b70, 0) + w10, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
 		w11 = bor(
-			bor(bor(w11 + w4, 0) + bxor(rrotate(w12, 7), rrotate(w12, 18), rshift(w12, 3)), 0)
-				+ bxor(rrotate(w9, 17), rrotate(w9, 19), rshift(w9, 10)),
+			bor(bor(w11 + w4, 0) + bxor(rrotate(bxor(rrotate(w9, 2), w9), 17), rshift(w9, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w12, 11), w12), 7), rshift(w12, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(e + 0xc76c51a3, 0) + w11, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(e + 0xc76c51a3, 0) + w11, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
 		w12 = bor(
-			bor(bor(w12 + w5, 0) + bxor(rrotate(w13, 7), rrotate(w13, 18), rshift(w13, 3)), 0)
-				+ bxor(rrotate(w10, 17), rrotate(w10, 19), rshift(w10, 10)),
+			bor(bor(w12 + w5, 0) + bxor(rrotate(bxor(rrotate(w10, 2), w10), 17), rshift(w10, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w13, 11), w13), 7), rshift(w13, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(d + 0xd192e819, 0) + w12, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(d + 0xd192e819, 0) + w12, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
 		w13 = bor(
-			bor(bor(w13 + w6, 0) + bxor(rrotate(w14, 7), rrotate(w14, 18), rshift(w14, 3)), 0)
-				+ bxor(rrotate(w11, 17), rrotate(w11, 19), rshift(w11, 10)),
+			bor(bor(w13 + w6, 0) + bxor(rrotate(bxor(rrotate(w11, 2), w11), 17), rshift(w11, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w14, 11), w14), 7), rshift(w14, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(c + 0xd6990624, 0) + w13, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(c + 0xd6990624, 0) + w13, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
 		w14 = bor(
-			bor(bor(w14 + w7, 0) + bxor(rrotate(w15, 7), rrotate(w15, 18), rshift(w15, 3)), 0)
-				+ bxor(rrotate(w12, 17), rrotate(w12, 19), rshift(w12, 10)),
+			bor(bor(w14 + w7, 0) + bxor(rrotate(bxor(rrotate(w12, 2), w12), 17), rshift(w12, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w15, 11), w15), 7), rshift(w15, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(b + 0xf40e3585, 0) + w14, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(b + 0xf40e3585, 0) + w14, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
 		w15 = bor(
-			bor(bor(w15 + w8, 0) + bxor(rrotate(w0, 7), rrotate(w0, 18), rshift(w0, 3)), 0)
-				+ bxor(rrotate(w13, 17), rrotate(w13, 19), rshift(w13, 10)),
+			bor(bor(w15 + w8, 0) + bxor(rrotate(bxor(rrotate(w13, 2), w13), 17), rshift(w13, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w0, 11), w0), 7), rshift(w0, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(a + 0x106aa070, 0) + w15, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(a + 0x106aa070, 0) + w15, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 		w0 = bor(
-			bor(bor(w0 + w9, 0) + bxor(rrotate(w1, 7), rrotate(w1, 18), rshift(w1, 3)), 0)
-				+ bxor(rrotate(w14, 17), rrotate(w14, 19), rshift(w14, 10)),
+			bor(bor(w0 + w9, 0) + bxor(rrotate(bxor(rrotate(w14, 2), w14), 17), rshift(w14, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w1, 11), w1), 7), rshift(w1, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(h + 0x19a4c116, 0) + w0, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(h + 0x19a4c116, 0) + w0, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
 		w1 = bor(
-			bor(bor(w1 + w10, 0) + bxor(rrotate(w2, 7), rrotate(w2, 18), rshift(w2, 3)), 0)
-				+ bxor(rrotate(w15, 17), rrotate(w15, 19), rshift(w15, 10)),
+			bor(bor(w1 + w10, 0) + bxor(rrotate(bxor(rrotate(w15, 2), w15), 17), rshift(w15, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w2, 11), w2), 7), rshift(w2, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(g + 0x1e376c08, 0) + w1, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(g + 0x1e376c08, 0) + w1, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
 		w2 = bor(
-			bor(bor(w2 + w11, 0) + bxor(rrotate(w3, 7), rrotate(w3, 18), rshift(w3, 3)), 0)
-				+ bxor(rrotate(w0, 17), rrotate(w0, 19), rshift(w0, 10)),
+			bor(bor(w2 + w11, 0) + bxor(rrotate(bxor(rrotate(w0, 2), w0), 17), rshift(w0, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w3, 11), w3), 7), rshift(w3, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(f + 0x2748774c, 0) + w2, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(f + 0x2748774c, 0) + w2, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
 		w3 = bor(
-			bor(bor(w3 + w12, 0) + bxor(rrotate(w4, 7), rrotate(w4, 18), rshift(w4, 3)), 0)
-				+ bxor(rrotate(w1, 17), rrotate(w1, 19), rshift(w1, 10)),
+			bor(bor(w3 + w12, 0) + bxor(rrotate(bxor(rrotate(w1, 2), w1), 17), rshift(w1, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w4, 11), w4), 7), rshift(w4, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(e + 0x34b0bcb5, 0) + w3, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(e + 0x34b0bcb5, 0) + w3, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
 		w4 = bor(
-			bor(bor(w4 + w13, 0) + bxor(rrotate(w5, 7), rrotate(w5, 18), rshift(w5, 3)), 0)
-				+ bxor(rrotate(w2, 17), rrotate(w2, 19), rshift(w2, 10)),
+			bor(bor(w4 + w13, 0) + bxor(rrotate(bxor(rrotate(w2, 2), w2), 17), rshift(w2, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w5, 11), w5), 7), rshift(w5, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(d + 0x391c0cb3, 0) + w4, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(d + 0x391c0cb3, 0) + w4, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
 		w5 = bor(
-			bor(bor(w5 + w14, 0) + bxor(rrotate(w6, 7), rrotate(w6, 18), rshift(w6, 3)), 0)
-				+ bxor(rrotate(w3, 17), rrotate(w3, 19), rshift(w3, 10)),
+			bor(bor(w5 + w14, 0) + bxor(rrotate(bxor(rrotate(w3, 2), w3), 17), rshift(w3, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w6, 11), w6), 7), rshift(w6, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(c + 0x4ed8aa4a, 0) + w5, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(c + 0x4ed8aa4a, 0) + w5, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
 		w6 = bor(
-			bor(bor(w6 + w15, 0) + bxor(rrotate(w7, 7), rrotate(w7, 18), rshift(w7, 3)), 0)
-				+ bxor(rrotate(w4, 17), rrotate(w4, 19), rshift(w4, 10)),
+			bor(bor(w6 + w15, 0) + bxor(rrotate(bxor(rrotate(w4, 2), w4), 17), rshift(w4, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w7, 11), w7), 7), rshift(w7, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(b + 0x5b9cca4f, 0) + w6, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(b + 0x5b9cca4f, 0) + w6, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
 		w7 = bor(
-			bor(bor(w7 + w0, 0) + bxor(rrotate(w8, 7), rrotate(w8, 18), rshift(w8, 3)), 0)
-				+ bxor(rrotate(w5, 17), rrotate(w5, 19), rshift(w5, 10)),
+			bor(bor(w7 + w0, 0) + bxor(rrotate(bxor(rrotate(w5, 2), w5), 17), rshift(w5, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w8, 11), w8), 7), rshift(w8, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(a + 0x682e6ff3, 0) + w7, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(a + 0x682e6ff3, 0) + w7, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 		w8 = bor(
-			bor(bor(w8 + w1, 0) + bxor(rrotate(w9, 7), rrotate(w9, 18), rshift(w9, 3)), 0)
-				+ bxor(rrotate(w6, 17), rrotate(w6, 19), rshift(w6, 10)),
+			bor(bor(w8 + w1, 0) + bxor(rrotate(bxor(rrotate(w6, 2), w6), 17), rshift(w6, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w9, 11), w9), 7), rshift(w9, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(h + 0x748f82ee, 0) + w8, 0) + bxor(g, band(e, bxor(f, g))), 0)
-				+ bxor(rrotate(e, 6), rrotate(e, 11), rrotate(e, 25)),
-			0
-		)
-		d = bor(d + t, 0)
-		h = bor(
-			bor(t + bxor(band(a, b), band(c, bxor(a, b))), 0) + bxor(rrotate(a, 2), rrotate(a, 13), rrotate(a, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(h + 0x748f82ee, 0) + w8, 0) + bxor(band(bxor(f, g), e), g), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(e, 14), e), 5), e), 6),
+				0
+			)
+			d = bor(d + t, 0)
+			x = bxor(a, b)
+			h = bor(bor(t + bxor(band(y, x), b), 0) + rrotate(bxor(rrotate(bxor(rrotate(a, 9), a), 11), a), 2), 0)
+		end
 		w9 = bor(
-			bor(bor(w9 + w2, 0) + bxor(rrotate(w10, 7), rrotate(w10, 18), rshift(w10, 3)), 0)
-				+ bxor(rrotate(w7, 17), rrotate(w7, 19), rshift(w7, 10)),
+			bor(bor(w9 + w2, 0) + bxor(rrotate(bxor(rrotate(w7, 2), w7), 17), rshift(w7, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w10, 11), w10), 7), rshift(w10, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(g + 0x78a5636f, 0) + w9, 0) + bxor(f, band(d, bxor(e, f))), 0)
-				+ bxor(rrotate(d, 6), rrotate(d, 11), rrotate(d, 25)),
-			0
-		)
-		c = bor(c + t, 0)
-		g = bor(
-			bor(t + bxor(band(h, a), band(b, bxor(h, a))), 0) + bxor(rrotate(h, 2), rrotate(h, 13), rrotate(h, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(g + 0x78a5636f, 0) + w9, 0) + bxor(band(bxor(e, f), d), f), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(d, 14), d), 5), d), 6),
+				0
+			)
+			c = bor(c + t, 0)
+			y = bxor(h, a)
+			g = bor(bor(t + bxor(band(x, y), a), 0) + rrotate(bxor(rrotate(bxor(rrotate(h, 9), h), 11), h), 2), 0)
+		end
 		w10 = bor(
-			bor(bor(w10 + w3, 0) + bxor(rrotate(w11, 7), rrotate(w11, 18), rshift(w11, 3)), 0)
-				+ bxor(rrotate(w8, 17), rrotate(w8, 19), rshift(w8, 10)),
+			bor(bor(w10 + w3, 0) + bxor(rrotate(bxor(rrotate(w8, 2), w8), 17), rshift(w8, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w11, 11), w11), 7), rshift(w11, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(f + 0x84c87814, 0) + w10, 0) + bxor(e, band(c, bxor(d, e))), 0)
-				+ bxor(rrotate(c, 6), rrotate(c, 11), rrotate(c, 25)),
-			0
-		)
-		b = bor(b + t, 0)
-		f = bor(
-			bor(t + bxor(band(g, h), band(a, bxor(g, h))), 0) + bxor(rrotate(g, 2), rrotate(g, 13), rrotate(g, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(f + 0x84c87814, 0) + w10, 0) + bxor(band(bxor(d, e), c), e), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(c, 14), c), 5), c), 6),
+				0
+			)
+			b = bor(b + t, 0)
+			x = bxor(g, h)
+			f = bor(bor(t + bxor(band(y, x), h), 0) + rrotate(bxor(rrotate(bxor(rrotate(g, 9), g), 11), g), 2), 0)
+		end
 		w11 = bor(
-			bor(bor(w11 + w4, 0) + bxor(rrotate(w12, 7), rrotate(w12, 18), rshift(w12, 3)), 0)
-				+ bxor(rrotate(w9, 17), rrotate(w9, 19), rshift(w9, 10)),
+			bor(bor(w11 + w4, 0) + bxor(rrotate(bxor(rrotate(w9, 2), w9), 17), rshift(w9, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w12, 11), w12), 7), rshift(w12, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(e + 0x8cc70208, 0) + w11, 0) + bxor(d, band(b, bxor(c, d))), 0)
-				+ bxor(rrotate(b, 6), rrotate(b, 11), rrotate(b, 25)),
-			0
-		)
-		a = bor(a + t, 0)
-		e = bor(
-			bor(t + bxor(band(f, g), band(h, bxor(f, g))), 0) + bxor(rrotate(f, 2), rrotate(f, 13), rrotate(f, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(e + 0x8cc70208, 0) + w11, 0) + bxor(band(bxor(c, d), b), d), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(b, 14), b), 5), b), 6),
+				0
+			)
+			a = bor(a + t, 0)
+			y = bxor(f, g)
+			e = bor(bor(t + bxor(band(x, y), g), 0) + rrotate(bxor(rrotate(bxor(rrotate(f, 9), f), 11), f), 2), 0)
+		end
 		w12 = bor(
-			bor(bor(w12 + w5, 0) + bxor(rrotate(w13, 7), rrotate(w13, 18), rshift(w13, 3)), 0)
-				+ bxor(rrotate(w10, 17), rrotate(w10, 19), rshift(w10, 10)),
+			bor(bor(w12 + w5, 0) + bxor(rrotate(bxor(rrotate(w10, 2), w10), 17), rshift(w10, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w13, 11), w13), 7), rshift(w13, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(d + 0x90befffa, 0) + w12, 0) + bxor(c, band(a, bxor(b, c))), 0)
-				+ bxor(rrotate(a, 6), rrotate(a, 11), rrotate(a, 25)),
-			0
-		)
-		h = bor(h + t, 0)
-		d = bor(
-			bor(t + bxor(band(e, f), band(g, bxor(e, f))), 0) + bxor(rrotate(e, 2), rrotate(e, 13), rrotate(e, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(d + 0x90befffa, 0) + w12, 0) + bxor(band(bxor(b, c), a), c), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(a, 14), a), 5), a), 6),
+				0
+			)
+			h = bor(h + t, 0)
+			x = bxor(e, f)
+			d = bor(bor(t + bxor(band(y, x), f), 0) + rrotate(bxor(rrotate(bxor(rrotate(e, 9), e), 11), e), 2), 0)
+		end
 		w13 = bor(
-			bor(bor(w13 + w6, 0) + bxor(rrotate(w14, 7), rrotate(w14, 18), rshift(w14, 3)), 0)
-				+ bxor(rrotate(w11, 17), rrotate(w11, 19), rshift(w11, 10)),
+			bor(bor(w13 + w6, 0) + bxor(rrotate(bxor(rrotate(w11, 2), w11), 17), rshift(w11, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w14, 11), w14), 7), rshift(w14, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(c + 0xa4506ceb, 0) + w13, 0) + bxor(b, band(h, bxor(a, b))), 0)
-				+ bxor(rrotate(h, 6), rrotate(h, 11), rrotate(h, 25)),
-			0
-		)
-		g = bor(g + t, 0)
-		c = bor(
-			bor(t + bxor(band(d, e), band(f, bxor(d, e))), 0) + bxor(rrotate(d, 2), rrotate(d, 13), rrotate(d, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(c + 0xa4506ceb, 0) + w13, 0) + bxor(band(bxor(a, b), h), b), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(h, 14), h), 5), h), 6),
+				0
+			)
+			g = bor(g + t, 0)
+			y = bxor(d, e)
+			c = bor(bor(t + bxor(band(x, y), e), 0) + rrotate(bxor(rrotate(bxor(rrotate(d, 9), d), 11), d), 2), 0)
+		end
 		w14 = bor(
-			bor(bor(w14 + w7, 0) + bxor(rrotate(w15, 7), rrotate(w15, 18), rshift(w15, 3)), 0)
-				+ bxor(rrotate(w12, 17), rrotate(w12, 19), rshift(w12, 10)),
+			bor(bor(w14 + w7, 0) + bxor(rrotate(bxor(rrotate(w12, 2), w12), 17), rshift(w12, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w15, 11), w15), 7), rshift(w15, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(b + 0xbef9a3f7, 0) + w14, 0) + bxor(a, band(g, bxor(h, a))), 0)
-				+ bxor(rrotate(g, 6), rrotate(g, 11), rrotate(g, 25)),
-			0
-		)
-		f = bor(f + t, 0)
-		b = bor(
-			bor(t + bxor(band(c, d), band(e, bxor(c, d))), 0) + bxor(rrotate(c, 2), rrotate(c, 13), rrotate(c, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(b + 0xbef9a3f7, 0) + w14, 0) + bxor(band(bxor(h, a), g), a), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(g, 14), g), 5), g), 6),
+				0
+			)
+			f = bor(f + t, 0)
+			x = bxor(c, d)
+			b = bor(bor(t + bxor(band(y, x), d), 0) + rrotate(bxor(rrotate(bxor(rrotate(c, 9), c), 11), c), 2), 0)
+		end
 		w15 = bor(
-			bor(bor(w15 + w8, 0) + bxor(rrotate(w0, 7), rrotate(w0, 18), rshift(w0, 3)), 0)
-				+ bxor(rrotate(w13, 17), rrotate(w13, 19), rshift(w13, 10)),
+			bor(bor(w15 + w8, 0) + bxor(rrotate(bxor(rrotate(w13, 2), w13), 17), rshift(w13, 10)), 0)
+				+ bxor(rrotate(bxor(rrotate(w0, 11), w0), 7), rshift(w0, 3)),
 			0
 		)
-		t = bor(
-			bor(bor(bor(a + 0xc67178f2, 0) + w15, 0) + bxor(h, band(f, bxor(g, h))), 0)
-				+ bxor(rrotate(f, 6), rrotate(f, 11), rrotate(f, 25)),
-			0
-		)
-		e = bor(e + t, 0)
-		a = bor(
-			bor(t + bxor(band(b, c), band(d, bxor(b, c))), 0) + bxor(rrotate(b, 2), rrotate(b, 13), rrotate(b, 22)),
-			0
-		)
+		do
+			local t = bor(
+				bor(bor(bor(a + 0xc67178f2, 0) + w15, 0) + bxor(band(bxor(g, h), f), h), 0)
+					+ rrotate(bxor(rrotate(bxor(rrotate(f, 14), f), 5), f), 6),
+				0
+			)
+			e = bor(e + t, 0)
+			y = bxor(b, c)
+			a = bor(bor(t + bxor(band(x, y), c), 0) + rrotate(bxor(rrotate(bxor(rrotate(b, 9), b), 11), b), 2), 0)
+		end
 
-		h0, h1, h2, h3 = bor(h0 + a, 0), bor(h1 + b, 0), bor(h2 + c, 0), bor(h3 + d, 0)
-		h4, h5, h6, h7 = bor(h4 + e, 0), bor(h5 + f, 0), bor(h6 + g, 0), bor(h7 + h, 0)
-		offset += BLOCK_SIZE
+		writeu32(state, 0, bor(readu32(state, 0) + a, 0))
+		writeu32(state, 4, bor(readu32(state, 4) + b, 0))
+		writeu32(state, 8, bor(readu32(state, 8) + c, 0))
+		writeu32(state, 12, bor(readu32(state, 12) + d, 0))
+		writeu32(state, 16, bor(readu32(state, 16) + e, 0))
+		writeu32(state, 20, bor(readu32(state, 20) + f, 0))
+		writeu32(state, 24, bor(readu32(state, 24) + g, 0))
+		writeu32(state, 28, bor(readu32(state, 28) + h, 0))
 	end
-
-	writeu32(state, 0, h0)
-	writeu32(state, 4, h1)
-	writeu32(state, 8, h2)
-	writeu32(state, 12, h3)
-	writeu32(state, 16, h4)
-	writeu32(state, 20, h5)
-	writeu32(state, 24, h6)
-	writeu32(state, 28, h7)
 end
 
-local function initialState(): buffer
-	local state = buffer.create(DIGEST_SIZE)
+-- Makes `state` the one before any input.
+local function reset(state: buffer)
 	writeu32(state, 0, 0x6a09e667)
 	writeu32(state, 4, 0xbb67ae85)
 	writeu32(state, 8, 0x3c6ef372)
@@ -953,15 +943,19 @@ local function initialState(): buffer
 	writeu32(state, 20, 0x9b05688c)
 	writeu32(state, 24, 0x1f83d9ab)
 	writeu32(state, 28, 0x5be0cd19)
-	return state
 end
+
+-- The padded end of a message. Used only within `pad`, which never yields and leaves it zero.
+local TAIL = buffer.create(2 * BLOCK_SIZE)
 
 -- Pads the last `remaining` (< BLOCK_SIZE) bytes of a `length` byte message, found
 -- at `offset` in `data`, and turns `state` into the digest in place.
 local function pad(state: buffer, data: buffer, offset: number, remaining: number, length: number)
 	local blocks = if remaining < BLOCK_SIZE - 8 then 1 else 2
-	local tail = buffer.create(blocks * BLOCK_SIZE)
-	buffer.copy(tail, 0, data, offset, remaining)
+	local tail = TAIL
+	if remaining > 0 then
+		buffer.copy(tail, 0, data, offset, remaining)
+	end
 	buffer.writeu8(tail, remaining, 0x80)
 
 	-- 64-bit big-endian bit length, split so each half stays an exact integer.
@@ -970,10 +964,32 @@ local function pad(state: buffer, data: buffer, offset: number, remaining: numbe
 	writeu32(tail, lengthOffset + 4, byteswap((length % 0x20000000) * 8))
 
 	compress(state, tail, 0, blocks)
-	buffer.fill(tail, 0, 0)
-	for position = 0, DIGEST_SIZE - 4, 4 do
-		writeu32(state, position, byteswap(readu32(state, position)))
+	writef64(tail, 0, 0)
+	writef64(tail, 8, 0)
+	writef64(tail, 16, 0)
+	writef64(tail, 24, 0)
+	writef64(tail, 32, 0)
+	writef64(tail, 40, 0)
+	writef64(tail, 48, 0)
+	writef64(tail, 56, 0)
+	if blocks > 1 then
+		writef64(tail, 64, 0)
+		writef64(tail, 72, 0)
+		writef64(tail, 80, 0)
+		writef64(tail, 88, 0)
+		writef64(tail, 96, 0)
+		writef64(tail, 104, 0)
+		writef64(tail, 112, 0)
+		writef64(tail, 120, 0)
 	end
+	writeu32(state, 0, byteswap(readu32(state, 0)))
+	writeu32(state, 4, byteswap(readu32(state, 4)))
+	writeu32(state, 8, byteswap(readu32(state, 8)))
+	writeu32(state, 12, byteswap(readu32(state, 12)))
+	writeu32(state, 16, byteswap(readu32(state, 16)))
+	writeu32(state, 20, byteswap(readu32(state, 20)))
+	writeu32(state, 24, byteswap(readu32(state, 24)))
+	writeu32(state, 28, byteswap(readu32(state, 28)))
 end
 
 local Hasher = {}
@@ -988,10 +1004,8 @@ type HasherData = {
 
 export type Hasher = typeof(setmetatable({} :: HasherData, Hasher))
 
--- Absorbs `data`. A buffer is not retained or modified.
-function Hasher.update(self: Hasher, message: Input.Bytes)
-	Input.method(self, Hasher, "Hasher:update")
-	local data = Input.bytes(message, "Hasher:update", "data")
+-- Absorbs `data`, which is not retained or modified.
+local function absorb(self: Hasher, data: buffer)
 	local size = buffer.len(data)
 	local pendingLength = self._pendingLength
 	local offset = 0
@@ -1016,8 +1030,15 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 	end
 
 	local remaining = size - offset
-	buffer.copy(self._pending, 0, data, offset, remaining)
+	if remaining > 0 then
+		buffer.copy(self._pending, 0, data, offset, remaining)
+	end
 	self._pendingLength = remaining
+end
+
+function Hasher.update(self: Hasher, message: Input.Bytes)
+	Input.method(self, Hasher, "Hasher:update")
+	absorb(self, Input.bytes(message, "Hasher:update", "data"))
 end
 
 -- Returns the 32-byte digest of everything absorbed so far. Does not alter the
@@ -1033,37 +1054,56 @@ end
 -- Cast so freezing does not refine Hasher into a type distinct from the exported one.
 table.freeze(Hasher :: any)
 
-local Sha256 = {}
-
 -- Creates an empty incremental hasher.
-function Sha256.new(): Hasher
+local function new(): Hasher
+	local state = buffer.create(DIGEST_SIZE)
+	reset(state)
 	return setmetatable({
-		_state = initialState(),
+		_state = state,
 		_pending = buffer.create(BLOCK_SIZE),
 		_pendingLength = 0,
 		_length = 0,
 	}, Hasher)
 end
 
--- Hashes `data` in one call, returning the 32-byte digest.
-function Sha256.hash(data: buffer): buffer
-	local size = buffer.len(data)
-	local blocks = size // BLOCK_SIZE
-	local state = initialState()
-	if blocks > 0 then
-		compress(state, data, 0, blocks)
+-- Turns the state of `hasher`, which must not be used again, into the digest in place.
+local function close(hasher: Hasher): buffer
+	pad(hasher._state, hasher._pending, 0, hasher._pendingLength, hasher._length)
+	buffer.fill(hasher._pending, 0, 0)
+	return hasher._state
+end
+
+-- Turns `state`, which has absorbed `before` bytes of whole blocks, into the digest of those
+-- followed by `data` from `offset` on.
+local function finish(state: buffer, data: buffer, offset: number, before: number)
+	local size = buffer.len(data) - offset
+	local remaining = size % BLOCK_SIZE
+	local whole = size - remaining
+	if whole > 0 then
+		compress(state, data, offset, whole // BLOCK_SIZE)
 	end
-	local offset = blocks * BLOCK_SIZE
-	pad(state, data, offset, size - offset, size)
+	pad(state, data, offset + whole, remaining, before + size)
+end
+
+-- Hashes `data` in one call, returning the 32-byte digest.
+local function hash(data: buffer): buffer
+	local state = buffer.create(DIGEST_SIZE)
+	reset(state)
+	local size = buffer.len(data)
+	local whole = size - size % BLOCK_SIZE
+	if whole > 0 then
+		compress(state, data, 0, whole // BLOCK_SIZE)
+	end
+	pad(state, data, whole, size - whole, size)
 	return state
 end
 
--- Returns the digest and wipes `hasher`, which must not be used again.
-function Sha256.finish(hasher: Hasher): buffer
-	local digest = hasher:digest()
-	buffer.fill(hasher._state, 0, 0)
-	buffer.fill(hasher._pending, 0, 0)
-	return digest
-end
-
-return table.freeze(Sha256)
+return table.freeze({
+	compress = compress,
+	reset = reset,
+	finish = finish,
+	absorb = absorb,
+	close = close,
+	hash = hash,
+	new = new,
+})

@@ -1,0 +1,30 @@
+library,measure,value
+rw-start,load ms,176.272
+rw-start,retained KiB after load,1044
+rw-start,first ed25519.publicKey us,598.3
+rw-start,first ed25519.sign us,74.0
+rw-start,first ed25519.verify us,222.9
+rw-start,first x25519.sharedSecret us,82.2
+rw-start,first sha256 us,6.3
+rw-start,first sha512 us,8.9
+rw-start,first blake3 us,3.6
+rw-start,first hmacSha256 us,7.1
+rw-start,first hkdfSha256 us,7.5
+rw-start,first chacha20poly1305.seal us,11.9
+rw-start,first aesgcm.seal us,23.1
+rw-start,first crc32 us,34.3
+rw-start,first unbase64 us,5.8
+rw-start,retained KiB after first calls,1097
+rw-start,allocated bytes per ed25519.publicKey,2784
+rw-start,allocated bytes per ed25519.sign,6016
+rw-start,allocated bytes per ed25519.verify,12832
+rw-start,allocated bytes per x25519.sharedSecret,2384
+rw-start,allocated bytes per sha256,32
+rw-start,allocated bytes per sha512,64
+rw-start,allocated bytes per blake3,32
+rw-start,allocated bytes per hmacSha256,80
+rw-start,allocated bytes per hkdfSha256,480
+rw-start,allocated bytes per chacha20poly1305.seal,1088
+rw-start,allocated bytes per aesgcm.seal,1088
+rw-start,allocated bytes per crc32,0
+rw-start,allocated bytes per unbase64,32

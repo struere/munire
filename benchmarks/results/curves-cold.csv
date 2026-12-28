@@ -1,0 +1,19 @@
+run,library,measure,value
+1,ed-before3,load ms,172.786
+1,ed-before3,retained KiB after load,1078
+1,ed-before3,first ed25519.publicKey us,679.4
+1,munire,load ms,164.173
+1,munire,retained KiB after load,1043
+1,munire,first ed25519.publicKey us,613.1
+2,ed-before3,load ms,172.909
+2,ed-before3,retained KiB after load,1078
+2,ed-before3,first ed25519.publicKey us,642.1
+2,munire,load ms,162.271
+2,munire,retained KiB after load,1043
+2,munire,first ed25519.publicKey us,583.2
+3,ed-before3,load ms,166.867
+3,ed-before3,retained KiB after load,1078
+3,ed-before3,first ed25519.publicKey us,623.5
+3,munire,load ms,160.401
+3,munire,retained KiB after load,1043
+3,munire,first ed25519.publicKey us,604.2

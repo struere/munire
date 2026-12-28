@@ -2,7 +2,11 @@
 
 All three mix sixteen words with the same add, rotate and XOR function. Every round is
 unrolled, because native code spills all of its registers at the end of a loop body, and
-every addition wraps on its own. Run from the repository root:
+every addition wraps on its own.
+
+The compiler remembers what it read from a buffer at a constant offset. That would keep all
+sixteen message words alive through every round, beyond what it can spill. A write at an
+offset that it cannot know makes it forget them. Run from the repository root:
 
     python tools/gen_arx.py
     stylua src
@@ -43,23 +47,20 @@ def blake3_rounds():
         words = tuple(words[i] for i in permutation)
 
 
-def word(i):
-    return "readu32(data, offset)" if i == 0 else f"readu32(data, offset + {4 * i})"
-
-
 def unroll(rounds, rotations, rotate):
     """`rounds` holds the message words of each round, or None for ChaCha20."""
     lines = []
-    for words in rounds:
+    for number, words in enumerate(rounds):
+        if words and number:
+            lines.append("writeu8(m, barrier, 0)")
         for i, names in enumerate(MIXES):
             a, b, c, d = (f"v{n}" for n in names)
             for half in range(2):
-                total = f"bor({a} + {b}, 0)"
-                if words:
-                    total = f"bor({total} + {word(words[2 * i + half])}, 0)"
+                # Adding b last shortens the chain that every step waits for.
+                total = f"bor({a} + readu32(m, {4 * words[2 * i + half]}), 0)" if words else a
                 first, second = rotations[2 * half : 2 * half + 2]
                 lines += [
-                    f"{a} = {total}",
+                    f"{a} = bor({total} + {b}, 0)",
                     f"{d} = {rotate}(bxor({d}, {a}), {first})",
                     f"{c} = bor({c} + {d}, 0)",
                     f"{b} = {rotate}(bxor({b}, {c}), {second})",
@@ -77,7 +78,7 @@ def main():
     ):
         source = SOURCES / f"{name}.luau"
         head, rest = source.read_text(encoding="utf-8").split(BEGIN)
-        _, tail = rest.split(END)
+        _, tail = rest.split(END, 1)
         source.write_text(head + BEGIN + code + END + tail, encoding="utf-8", newline="\n")
 
 

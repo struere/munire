@@ -124,4 +124,70 @@ assert(Edwards25519.decode(unhex("01" .. string.rep("00", 31))) ~= nil, "the ide
 -- y = 2 is not on the curve.
 assert(Edwards25519.decode(unhex("02" .. string.rep("00", 31))) == nil, "a point off the curve")
 
+-- Exercise every signed comb position against the independent Montgomery ladder.
+-- Its clamping fixes bits 0..2 and 254..255, so also check the full-width
+-- recoding via k B = (k mod L) B below.
+do
+	local nine = buffer.create(32)
+	buffer.writeu8(nine, 0, 9)
+	local X = require("../../src/X25519")
+	for bit = 3, 253 do
+		local key = buffer.create(32)
+		buffer.writebits(key, bit, 1, 1)
+		local before = buffer.tostring(key)
+		local expected = assert(X.sharedSecret(key, nine))
+		assert(hex(X.publicKey(key)) == hex(expected), `comb bit {bit}`)
+		assert(buffer.tostring(key) == before, "comb mutated input")
+	end
+	local Ed = require("../../src/Ed25519")
+	for _, fill in { 0, 1, 85, 170, 254, 255 } do
+		local wide = buffer.create(64)
+		buffer.fill(wide, 0, fill, 32)
+		local reduced = Ed.reduce(wide)
+		local key = buffer.create(32)
+		buffer.copy(key, 0, wide, 0, 32)
+		local actual = Edwards25519.encode(Edwards25519.multiplyBase(key))
+		local expected = Edwards25519.encode(Edwards25519.multiplyBase(reduced))
+		assert(hex(actual) == hex(expected), `full-width comb {fill}`)
+	end
+end
+
+-- Paired encoding must match independent inversions, including the identity
+-- in either position, identical inputs, and carries beyond bit 255.
+do
+	local zero, one, high = buffer.create(32), buffer.create(32), buffer.create(32)
+	buffer.writeu8(one, 0, 1)
+	buffer.fill(high, 0, 255)
+	buffer.writeu8(high, 0, 254)
+	local scalars = { zero, one, Edwards25519.ORDER, high }
+	for _, a in scalars do
+		for _, b in scalars do
+			local originalA, originalB = hex(a), hex(b)
+			local left, right = Edwards25519.encodeBasePair(a, b)
+			assert(hex(left) == hex(Edwards25519.encode(Edwards25519.multiplyBase(a))))
+			assert(hex(right) == hex(Edwards25519.encode(Edwards25519.multiplyBase(b))))
+			assert(hex(a) == originalA and hex(b) == originalB)
+			assert(left ~= right and left ~= a and right ~= b)
+		end
+	end
+end
+
+-- Returned coordinates own their buffers even when another product is in flight.
+do
+	local scalar = buffer.create(32)
+	buffer.writeu8(scalar, 0, 1)
+	local first = Edwards25519.multiplyBase(scalar)
+	local expected = hex(Edwards25519.encode(first))
+	buffer.writeu8(scalar, 0, 2)
+	local second = Edwards25519.multiplyBase(scalar)
+	assert(hex(Edwards25519.encode(second)) ~= expected)
+	Edwards25519.wipePoint(second)
+	local zero = string.rep("\0", 96)
+	for _, coordinate in { second.x, second.y, second.z } do
+		assert(buffer.tostring(coordinate) == zero)
+	end
+	assert(hex(Edwards25519.encode(first)) == expected)
+	Edwards25519.wipePoint(first)
+end
+
 print("internals spec passed")

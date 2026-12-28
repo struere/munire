@@ -42,7 +42,7 @@ def read(name):
         emit(f"local {names} = {values}")
 
 
-def carry_and_write():
+def carry():
     emit()
     emit("local carry")
     for i in CARRIES:
@@ -51,10 +51,39 @@ def carry_and_write():
         emit(f"c{i} -= carry")
         emit("c0 += carry * FOLD" if i == LIMBS - 1 else f"c{i + 1} += carry")
     emit()
+
+
+def carry_and_write():
+    carry()
     for i in range(LIMBS):
         emit(f"writef64(out, {8 * i}, c{i})")
     emit("end")
     emit()
+
+
+def convolution(square):
+    if square:
+        for i in range(LIMBS - 1):
+            emit(f"local d{i} = a{i} * 2")
+
+    for start in range(0, LIMBS, 4):
+        seen = set()
+        for shift in (LIMBS, 0):
+            for i in range(LIMBS):
+                for k in range(start, start + 4):
+                    j = k + shift - i
+                    if not 0 <= j < LIMBS or (square and i > j):
+                        continue
+                    term = f"a{i} * b{j}"
+                    if square:
+                        term = f"a{i} * a{i}" if i == j else f"d{i} * a{j}"
+                    if k not in seen:
+                        emit(f"local c{k} = {term}")
+                        seen.add(k)
+                    elif shift == 0 and i == 0:
+                        emit(f"c{k} = c{k} * FOLD + {term}")
+                    else:
+                        emit(f"c{k} += {term}")
 
 
 def generate():
@@ -66,49 +95,290 @@ def generate():
             emit(f"writef64(out, {offset}, readf64(a, {offset}) {sign} readf64(b, {offset}))")
         emit("end")
         emit()
-    emit("-- Exchanges `a` and `b` when `swap` is 1 and leaves them unchanged when it is 0.")
-    emit("local function conditionalSwap(swap: number, a: buffer, b: buffer)")
-    emit("local x, y, delta")
-    for offset in range(0, 8 * LIMBS, 8):
-        emit(f"x, y = readf64(a, {offset}), readf64(b, {offset})")
-        emit("delta = swap * (x - y)")
-        emit(f"writef64(a, {offset}, x - delta)")
-        emit(f"writef64(b, {offset}, y + delta)")
-    emit("end")
-    emit()
-
     for i in range(1, LIMBS + 1):
         emit(f"local ROUND_{i} = 1.5 * 2 ^ {WEIGHT[i] + 52}")
     emit()
 
-    def product(k):
-        return " + ".join(f"a{i} * b{j}" for i, j in pairs(k))
+    # Interleave four independent accumulators. Fold the upper convolution once
+    # before adding the lower terms. The absolute-sum proof covers either order.
+    emit("local function mul(out: buffer, a: buffer, b: buffer)")
+    read("a")
+    read("b")
+    convolution(False)
+    carry_and_write()
 
-    def squared(k):
-        cross = [f"a{i} * a{j}" for i, j in pairs(k) if i < j]
-        terms = [f"({' + '.join(cross)}) * 2"] if cross else []
-        return " + ".join(terms + [f"a{i} * a{i}" for i, j in pairs(k) if i == j])
-
-    for comment, header, coefficient in (
-        ("out = a b.", "mul(out: buffer, a: buffer, b: buffer)", product),
-        ("out = a^2.", "square(out: buffer, a: buffer)", squared),
-    ):
-        emit(f"-- {comment}")
-        emit(f"local function {header}")
-        read("a")
-        if coefficient is product:
-            read("b")
-        for k in range(LIMBS):
-            high = f" + ({coefficient(k + LIMBS)}) * FOLD" if k < LIMBS - 1 else ""
-            emit(f"local c{k} = {coefficient(k)}{high}")
-        carry_and_write()
-
+    # Keep limbs in locals between squarings. All callers pass a positive count.
+    emit("local function squareTimes(out: buffer, a: buffer, count: number)")
+    read("a")
+    emit("for _ = 1, count do")
+    convolution(True)
+    carry()
+    for i in range(LIMBS):
+        emit(f"a{i} = c{i}")
+    emit("end")
+    for i in range(LIMBS):
+        emit(f"writef64(out, {8*i}, a{i})")
+    emit("end")
+    emit()
+    emit("local function square(out: buffer, a: buffer)")
+    emit("squareTimes(out, a, 1)")
+    emit("end")
+    emit()
     emit("-- out = a factor, for a small integer `factor`. A factor of 1 only carries.")
     emit("local function scale(out: buffer, a: buffer, factor: number)")
     for i in range(LIMBS):
         emit(f"local c{i} = readf64(a, {8 * i}) * factor")
     carry_and_write()
+    ladder()
+    edwards()
+    codec()
     out.pop()
+
+
+def get(slot, i):
+    return f"readf64(w, {8 * (slot * LIMBS + i)})"
+
+def put(slot, i, value):
+    emit(f"writef64(w, {8 * (slot * LIMBS + i)}, {value})")
+
+def load_arg(name, arg):
+    for i in range(LIMBS):
+        if isinstance(arg, str):
+            value = f"readf64({arg}, {8*i})"
+        elif isinstance(arg, tuple):
+            u, op, v = arg
+            value = f"{get(u, i)} {op} {get(v, i)}"
+        else:
+            value = get(arg, i)
+        emit(f"local {name}{i} = {value}")
+
+def product(dest, first, second=None):
+    emit("buffer.writeu8(w, fence, 0)")
+    emit("do")
+    load_arg("a", first)
+    if second is not None:
+        load_arg("b", second)
+    convolution(second is None)
+    carry()
+    for i in range(LIMBS):
+        put(dest, i, f"c{i}")
+    emit("end")
+
+def codec():
+    emit("-- Decode the low 255 bits, then balance the limbs around zero.")
+    emit("local function decode(bytes: buffer): buffer")
+    emit("local out = element()")
+    for i, w in enumerate(WEIGHT[:-1]):
+        at = min(w // 8, 28)
+        emit(f"writef64(out, {8*i}, bit32.extract(buffer.readu32(bytes, {at}), {w-8*at}, {WEIGHT[i+1]-w}) * 2 ^ {w})")
+    emit("scale(out, out, 1)")
+    emit("return out")
+    emit("end")
+    emit()
+    emit("-- Canonical little-endian encoding. Keep the twelve digits in locals.")
+    emit("local function encode(a: buffer): buffer")
+    for i, w in enumerate(WEIGHT[:-1]):
+        emit(f"local a{i} = readf64(a, {8*i}) * 2 ^ -{w}")
+    emit("local carry = 0")
+    for step in range(4):
+        if step == 2:
+            emit("-- Adding 19 overflows exactly for representatives at least p.")
+            emit("carry = 19")
+        elif step == 3:
+            emit("carry *= 19")
+        elif step:
+            emit("carry = 0")
+        for i, w in enumerate(WEIGHT[:-1]):
+            width = WEIGHT[i+1] - w
+            if step == 2:
+                emit(f"carry = math.floor((a{i} + carry) * 2 ^ -{width})")
+            else:
+                emit(f"a{i} += carry")
+                emit(f"carry = math.floor(a{i} * 2 ^ -{width})")
+                emit(f"a{i} -= carry * 2 ^ {width}")
+        if step < 2:
+            emit("a0 += carry * 19")
+    emit("local bytes = buffer.create(KEY_SIZE)")
+    for pos in range(0, 256, 32):
+        terms = []
+        for i, w in enumerate(WEIGHT[:-1]):
+            if w >= pos + 32 or WEIGHT[i+1] <= pos:
+                continue
+            if w < pos:
+                terms.append(f"bit32.rshift(a{i}, {pos-w})")
+            else:
+                terms.append(f"bit32.lshift(a{i}, {w-pos})")
+        emit(f"buffer.writeu32(bytes, {pos//8}, bit32.bor({', '.join(terms)}))")
+    emit("return bytes")
+    emit("end")
+    emit()
+
+
+def edwards():
+    # The same complete formulas as addCached and double. Slots 0..3 hold
+    # the running point. Slots 4..11 hold intermediates, with the cached
+    # second operand read directly from its own buffers.
+    x, y, z, t, a, b, c, d, e, f, g, h = range(12)
+
+    # Inline only X and Y for addition. Keep the other final products and
+    # the public projective Z product in one shared convolution body.
+    size = 8 * LIMBS
+    emit("local function workspaceMul(w: buffer, dst: number, u: number, other: buffer, v: number)")
+    for name, source, offset in (("a", "w", "u"), ("b", "other", "v")):
+        for i in range(LIMBS):
+            emit(f"local {name}{i} = readf64({source}, {offset} + {8*i})")
+    convolution(False)
+    carry()
+    for i in range(LIMBS):
+        emit(f"writef64(w, dst + {8*i}, c{i})")
+    emit("end")
+    emit()
+
+    def finish(repeated=False):
+        for dest, left, right in ((x, e, f), (y, g, h), (z, f, g), (t, e, h)):
+            if dest == t:
+                emit("if keepT and step == count then" if repeated else "if keepT then")
+            if not repeated and dest in (x, y):
+                product(dest, left, right)
+            else:
+                emit(f"workspaceMul(w, {dest*size}, {left*size}, w, {right*size})")
+        emit("end")
+        if repeated:
+            emit("end")
+        emit("end")
+        emit()
+
+    emit("local function doublePoint(w: buffer, keepT: boolean, fence: number, count: number)")
+    emit("for step = 1, count do")
+    product(a, x)
+    product(b, y)
+    product(c, z)
+    product(e, (x, "+", y))
+    emit("buffer.writeu8(w, fence, 0)")
+    for i in range(LIMBS):
+        emit("do")
+        emit(f"local a, b = {get(a,i)}, {get(b,i)}")
+        emit("local sum, difference = a + b, a - b")
+        put(h, i, "sum")
+        put(g, i, "difference")
+        put(e, i, f"sum - {get(e,i)}")
+        put(f, i, f"2 * {get(c,i)} + difference")
+        emit("end")
+    finish(True)
+
+    emit("local function addPoint(w: buffer, minus: buffer, plus: buffer, t2d: buffer, z2: buffer?, negative: boolean, keepT: boolean, fence: number)")
+    product(a, (y, "-", x), "minus")
+    product(b, (y, "+", x), "plus")
+    product(c, t, "t2d")
+    emit("if not z2 then")
+    for i in range(LIMBS):
+        put(d, i, f"2 * {get(z,i)}")
+    emit("else")
+    emit(f"workspaceMul(w, {d*size}, {z*size}, z2, 0)")
+    emit("end")
+    emit("buffer.writeu8(w, fence, 0)")
+    emit("local sign = if negative then -1 else 1")
+    for i in range(LIMBS):
+        emit("do")
+        emit(f"local a, b, c, d = {get(a,i)}, {get(b,i)}, sign * {get(c,i)}, {get(d,i)}")
+        for slot, value in [(e, "b - a"), (h, "b + a"), (f, "d - c"), (g, "d + c")]:
+            put(slot, i, value)
+        emit("end")
+    finish()
+
+    # Interleave six independent dot products. All sixteen entries are read.
+    emit("-- Scan every entry, then negate by exchanging plus and minus and flipping T.")
+    emit("local function choosePoint(minus: buffer, plus: buffer, t2d: buffer, comb: buffer, digit: number, negative: number)")
+    for i in range(16):
+        emit(f"local f{i} = bit32.rshift(bit32.bxor({i}, digit) - 1, 31)")
+    for coord, name in enumerate(("p", "m", "t")):
+        for j in range(16):
+            for k in range(6):
+                lhs = f"local {name}{k} =" if j == 0 else f"{name}{k} +="
+                emit(f"{lhs} f{j} * readf64(comb, {144*j + 48*coord + 8*k})")
+    unpack_point()
+    emit("-- Direct indexing is only for public signature verification digits.")
+    emit("local function takeEntry(minus: buffer, plus: buffer, t2d: buffer, comb: buffer, at: number, negative: number)")
+    for coord, name in enumerate(("p", "m", "t")):
+        for k in range(6):
+            emit(f"local {name}{k} = readf64(comb, at + {48*coord + 8*k})")
+    unpack_point()
+
+
+def unpack_point():
+    emit("local sign = 1 - 2 * negative")
+    for k in range(6):
+        emit("do")
+        emit(f"local delta = negative * (p{k} - m{k})")
+        bias = f"(1.5 * 2 ^ {55 + WEIGHT[2*k+1]})"
+        for buf, value in [("plus", f"p{k} - delta"), ("minus", f"m{k} + delta"), ("t2d", f"t{k} * sign")]:
+            emit("do")
+            emit(f"local pair = {value}")
+            emit(f"local high = (pair + {bias}) - {bias}")
+            emit(f"writef64({buf}, {16*k}, pair - high)")
+            emit(f"writef64({buf}, {16*k+8}, high * 0.125)")
+            emit("end")
+        emit("end")
+    emit("end")
+    emit()
+
+
+def ladder():
+    # Fixed offsets in a private workspace. DA and CB exchange places on a swap,
+    # which leaves their sum and their squared difference unchanged.
+    x1, x2, z2, x3, z3, a, b, c, d, left, right, aa, bb, da, cb, temp, scaled = range(17)
+
+    size = 8 * LIMBS
+    # A dynamic store between products stops Luau from forwarding hundreds
+    # of live values across them and falling back to interpreted execution.
+    emit("-- fence is the dedicated byte after the 17 field elements.")
+    emit("-- RFC 7748. The scalar is clamped, so its final bit and final swap are zero.")
+    emit("local function ladder(scalar: buffer, peer: buffer, x: buffer, z: buffer, fence: number)")
+    emit(f"local w = buffer.create({17 * size + 1})")
+    emit(f"buffer.copy(w, 0, peer, 0, {size})")
+    emit(f"buffer.copy(w, {x3 * size}, peer, 0, {size})")
+    put(x2, 0, 1)
+    put(z3, 0, 1)
+    emit("local previous = 0")
+    emit("for bitIndex = 254, 0, -1 do")
+    emit("local bit = bit32.band(bit32.rshift(buffer.readu8(scalar, bitIndex // 8), bitIndex % 8), 1)")
+    emit("local swap = bit32.bxor(previous, bit)")
+    emit("previous = bit")
+    for i in range(LIMBS):
+        emit("do")
+        emit(f"local p, q, r, s = {get(x2,i)}, {get(z2,i)}, {get(x3,i)}, {get(z3,i)}")
+        emit("local a, b, c, d = p + q, p - q, r + s, r - s")
+        for slot, value in [(a, "a"), (b, "b"), (c, "c"), (d, "d"),
+                            (left, "a + swap * (c - a)"), (right, "b + swap * (d - b)")]:
+            put(slot, i, value)
+        emit("end")
+    product(da, d, a)
+    product(cb, c, b)
+    product(aa, left)
+    product(bb, right)
+    product(x3, (da, "+", cb))
+    product(temp, (da, "-", cb))
+    product(z3, temp, x1)
+    product(x2, aa, bb)
+    emit("buffer.writeu8(w, fence, 0)")
+    emit("do")
+    for i in range(LIMBS):
+        emit(f"local c{i} = ({get(aa,i)} - {get(bb,i)}) * {A24}")
+    carry()
+    for i in range(LIMBS):
+        put(scaled, i, f"c{i} + {get(aa,i)}")
+    emit("end")
+    product(z2, (aa, "-", bb), scaled)
+    emit("end")
+    emit(f"buffer.copy(x, 0, w, {x2 * size}, {size})")
+    emit(f"buffer.copy(z, 0, w, {z2 * size}, {size})")
+    emit("buffer.fill(w, 0, 0)")
+    emit("end")
+    emit()
+    emit("local function exchange(scalar: buffer, peer: buffer, x: buffer, z: buffer)")
+    emit(f"ladder(scalar, peer, x, z, {17 * size})")
+    emit("end")
+    emit()
 
 
 # --- Proof -----------------------------------------------------------------------------
@@ -178,13 +448,17 @@ def join(*elements):
 
 def prove():
     decoded = scale([1 << WEIGHT[i + 1] for i in range(LIMBS)], 1, "decode")
+    # Invert25519's sequential output carry leaves only a final fold into limb zero.
+    inverse = [1 << (w - 1) for w in WEIGHT[1:]]
+    inverse[0] += 19
+    decoded = join(decoded, inverse)
     d2 = scale(decoded, 2, "D2")  # slightly larger than a decoded element
 
     # X25519.luau: one ladder step, repeated until the bounds stop growing.
     x2 = z2 = x3 = z3 = decoded
     while True:
         x, z = join(x2, x3), join(z2, z3)
-        for swapped in (x, z):  # conditionalSwap: x - swap (x - y)
+        for swapped in (x, z, add(x, z)):  # also select sums and differences
             for i, limb in enumerate(add(swapped, swapped, swapped)):
                 check(limb, WEIGHT[i], f"conditionalSwap: limb {i}")
         total = add(x, z)  # also bounds the difference
@@ -202,7 +476,8 @@ def prove():
         if after == [x2, z2, x3, z3]:
             break
         x2, z2, x3, z3 = after
-    mul(x2, z2, "ladder result")
+    mul(x2, inverse, "ladder result")
+    assert all(v <= 2 << w for v, w in zip(z2, WEIGHT[1:]))
 
     # Edwards25519.luau: additions of cached points and doublings, in any order.
     x = y = z = t = decoded
@@ -228,7 +503,44 @@ def prove():
         if after == [x, y, z, t]:
             break
         x, y, z, t = after
-    mul(add(z, y), add(z, y), "Montgomery map")
+    assert all(v <= 2 << w for v, w in zip(add(z, y), WEIGHT[1:]))
+    montgomery = mul(add(z, y), inverse, "Montgomery map")
+    # Signing inverts the product of two projective Z coordinates.
+    # Each reconstructed reciprocal feeds the same encoding as a single inverse.
+    product_z = mul(z, z, "paired encoding denominator")
+    assert all(v <= 2 << w for v, w in zip(product_z, WEIGHT[1:]))
+    encoding_inverse = join(inverse, mul(inverse, z, "paired encoding reciprocal"))
+    encoded_x = mul(x, encoding_inverse, "Edwards encoding x")
+    encoded_y = mul(y, encoding_inverse, "Edwards encoding y")
+    for i, bound in enumerate(join(montgomery, encoded_x, encoded_y, add(z, y), decoded)):
+        assert bound < 1 << (WEIGHT[i] + 52), "field encoding"
+
+    # Restart the inversion bound for each cacheAffine batch: public odd
+    # multiples, the fixed base, and the prepared verifier respectively.
+    affine = [0] * LIMBS
+    for size in (64, 26 * 16, 4 * 128):
+        prefix = [[1] + [0] * (LIMBS - 1)]
+        for _ in range(size):
+            prefix.append(mul(prefix[-1], z, "batch prefix"))
+        assert all(v <= 2 << w for v, w in zip(prefix[-1], WEIGHT[1:]))
+        running = inverse
+        for prior in reversed(prefix[:-1]):
+            reciprocal = mul(running, prior, "individual inverse")
+            affine = join(affine, mul(join(x, y), reciprocal, "affine coordinate"))
+            running = mul(running, z, "batch inversion")
+
+    # Recoding adds at most one L using 32-bit words and a single carry.
+    # The top bit of m is 259, so signed weights cover the entire input.
+    assert 2 * (2**32 - 1) + 1 < 2**53
+    assert 26 * 2 * 5 == 260
+    # Prepared inputs are reduced. Adding L never carries into the sentinel.
+    assert 2 * (2**252 + 27742317777372353535851937790883648493) < 2**256
+    assert 4 * 8 * 8 == 256
+    # Direct public selection and the full scan feed the same unpacking step.
+    packed = join(add(affine, affine), mul(mul(affine, affine, "affine t"), d2, "affine t2d"))
+    for i in range(0, LIMBS, 2):
+        assert packed[i] < 4 << WEIGHT[i + 1]
+        check(3 * (packed[i] + 8 * packed[i + 1]), WEIGHT[i], "packed pair selection")
 
     # Edwards25519.decode: x from y.
     where = "decompression"
@@ -245,6 +557,32 @@ def prove():
     x = join(x, mul(x, decoded, where))  # times sqrt(-1)
     mul(x, decoded, where)
 
+    # Edwards25519.inPrimeOrderSubgroup, from decoded x and y and decoded constants.
+    where = "subgroup test"
+    product = join(mul(decoded, decoded, where), decoded)  # any carried product or decoded value
+    small = scale(decoded, 2, where)  # TWO_I and TWO_CI
+    v = add(mul(mul(product, product, where), product, where), decoded)
+    t = mul(mul(product, product, where), v, where)
+    t = join(t, mul(t, decoded, where))  # times sqrt(-1)
+    for i, limb in enumerate(add(mul(t, t, where), v)):
+        check(limb, WEIGHT[i], f"{where}: root check, limb {i}")
+    dd = add(decoded, product)  # D = 1 - y, and 1 + y
+    k = scale(dd, 486662, where)
+    ct = mul(small, t, where)
+    n = scale(add(dd, dd, k, ct), 1, where)
+    shifted = scale(add(product, product, product, product, ct), 1, where)
+    m = mul(mul(mul(product, t, where), small, where), n, where)
+    square_d = mul(dd, dd, where)
+    k = mul(square_d, decoded, where)
+    m = add(m, k)
+    k = mul(mul(add(n, mul(decoded, dd, where)), dd, where), decoded, where)
+    m = add(m, k)
+    m = mul(mul(m, m, where), shifted, where)
+    m = mul(m, mul(square_d, dd, where), where)
+    k = add(mul(mul(m, m, where), m, where), decoded)
+    for i, bound in enumerate(join(m, k)):
+        assert bound < 1 << (WEIGHT[i] + 52), "subgroup test encoding"
+
     # Edwards25519.subtractMultiple: Y - Z, and every power chain takes a product.
     for i, limb in enumerate(add(y, z)):
         check(limb, WEIGHT[i], f"identity check: limb {i}")
@@ -253,6 +591,9 @@ def prove():
 
 def main():
     prove()
+    if __import__("sys").argv[1:] == ["--prove"]:
+        print(f"field arithmetic is exact: at most 2^{math.log2(peak[0]):.2f} of 2^53 ({peak[1]})")
+        return
     generate()
     head, rest = SOURCE.read_text(encoding="utf-8").split(BEGIN)
     _, tail = rest.split(END)

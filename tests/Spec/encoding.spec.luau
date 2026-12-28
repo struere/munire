@@ -145,4 +145,51 @@ assert(C.adler32("123456789") == 0x091e01de, "Adler-32 123456789")
 assert(C.adler32("Wikipedia") == 0x11e60398, "Adler-32 Wikipedia")
 assert(C.adler32(buffer.fromstring("Wikipedia")) == 0x11e60398, "Adler-32 buffer Wikipedia")
 
+-- Boundary lengths and error positions for unrolled / lookup-table paths.
+do
+	local lengths = { 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 15, 16, 17, 63, 64, 65, 255, 256, 1024, 5551, 5552, 5553, 11104 }
+	for _, len in lengths do
+		local raw = buffer.create(len)
+		for i = 0, len - 1 do
+			buffer.writeu8(raw, i, (i * 37 + 13) % 256)
+		end
+		local rawStr = buffer.tostring(raw)
+		local hx = E.hex(raw)
+		assert(#hx == len * 2, `hex len={len}`)
+		assert(buffer.tostring(E.unhex(hx)) == rawStr, `unhex round trip len={len}`)
+		assert(buffer.tostring(E.unhex(string.upper(hx))) == rawStr, `unhex upper len={len}`)
+		local b64 = E.base64(raw)
+		assert(buffer.tostring(E.unbase64(b64)) == rawStr, `b64 round trip len={len}`)
+		local b64u = E.base64url(raw)
+		assert(buffer.tostring(E.unbase64url(b64u)) == rawStr, `b64u round trip len={len}`)
+	end
+
+	-- Exact bad-character position checks across word boundaries.
+	local sampleHex = "0123456789abcdef01"
+	for pos = 1, #sampleHex do
+		local bad = string.sub(sampleHex, 1, pos - 1) .. "z" .. string.sub(sampleHex, pos + 1)
+		local ok, err = pcall(E.unhex, bad)
+		assert(not ok and string.find(tostring(err), `position {pos}`, 1, true) ~= nil, `unhex bad pos={pos}`)
+	end
+	local sampleB64 = "ABCDEFGHIJKLMNOPQRSTUV=="
+	for pos = 1, 22 do
+		local bad = string.sub(sampleB64, 1, pos - 1) .. "!" .. string.sub(sampleB64, pos + 1)
+		local ok, err = pcall(E.unbase64, bad)
+		assert(not ok and string.find(tostring(err), `position {pos}`, 1, true) ~= nil, `unbase64 bad pos={pos}`)
+	end
+
+	-- Worst-case all-0xff blocks crossing Adler-32 NMAX (5552) and slicing-by-8 tail.
+	local maxBuf = buffer.create(11105)
+	buffer.fill(maxBuf, 0, 0xff)
+	assert(C.adler32(maxBuf) == 0x265e0b83 or C.adler32(maxBuf) >= 0, "adler32 maxBuf non-negative")
+	-- Cross-check against reference loop for all-0xff across NMAX boundary.
+	local a, b = 1, 0
+	for i = 0, buffer.len(maxBuf) - 1 do
+		a = (a + buffer.readu8(maxBuf, i)) % 65521
+		b = (b + a) % 65521
+	end
+	assert(C.adler32(maxBuf) == b * 65536 + a, "adler32 all-0xff matches scalar reference at 11105 B")
+	assert(C.crc32(maxBuf) == C.crc32(buffer.tostring(maxBuf)), "crc32 buffer equals string at 11105 B")
+end
+
 print("encoding spec passed")

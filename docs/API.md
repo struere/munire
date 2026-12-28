@@ -64,7 +64,7 @@ The examples below assume `Munire` has been required as shown above.
 - Munire never keeps or modifies a buffer you pass in.
 - Every function checks its arguments. Mistakes in the calling code raise an error that starts with `Munire.`, names the argument and points at your line. Data that is merely not authentic gives `nil` or `false`. See [Errors](#errors).
 - The public module tables are frozen. `Munire.VERSION` is the release version.
-- Exported types are `Bytes`, `Hasher`, `Aead`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
+- Exported types are `Bytes`, `Hasher`, `Aead`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
 
 ```luau
 local data: Munire.Bytes = buffer.fromstring("payload")
@@ -260,6 +260,7 @@ This function only formats a nonce. It does not make your writer IDs or counters
 | `ed25519.publicKey(seed: Bytes)` | 32-byte public key |
 | `ed25519.sign(seed: Bytes, message: Bytes)` | 64-byte signature |
 | `ed25519.verify(publicKey: Bytes, message: Bytes, signature: Bytes)` | boolean |
+| `ed25519.prepare(publicKey: Bytes)` | `Verifier` function or `nil` for an invalid key |
 
 The secret key is a 32-byte random seed. `publicKey` and `sign` raise an error for other sizes. Signing is deterministic and needs no nonce.
 
@@ -274,6 +275,26 @@ end
 ```
 
 `verify` returns `false` for a wrong key or signature length and for any invalid signature.
+
+For many messages from the same key, call `prepare` once. It checks the key and copies it.
+The returned function has type `(message: Bytes, signature: Bytes) -> boolean`. It checks
+each signature with the same rules as `verify`, even after a previous call returned false.
+
+```luau
+local function checkPair(key: buffer, first: string, sig1: buffer, second: string, sig2: buffer): boolean
+    local verify = Munire.ed25519.prepare(key)
+    if not verify then
+        return false
+    end
+    return verify(first, sig1) and verify(second, sig2)
+end
+```
+
+Preparation is expensive. Each live verifier retains a 72 KiB table and 32 bytes of public
+key data plus runtime overhead. The first prepared verification builds another 72 KiB
+table shared by the module. Release the function to let the collector reclaim its key
+and table. Bound any collection of verifiers yourself. For occasional messages, use
+`verify`. See the [measurements](../benchmarks/PASS7.md) for setup and reuse costs.
 
 This is pure Ed25519, without the prehash (`Ed25519ph`) or context (`Ed25519ctx`) variants. Verification is stricter than some libraries: the public key and `R` must be canonical, non-identity points of prime order, `S` must be reduced, and the check is cofactorless.
 

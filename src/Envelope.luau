@@ -25,7 +25,7 @@ local LABEL = buffer.fromstring("munire encrypt v1\1")
 
 -- Returns the cipher key, then the nonce key.
 local function deriveKeys(key: buffer): buffer
-	return Hmac.sha512(key, { LABEL })
+	return Hmac.sha512(key, LABEL)
 end
 
 local function slice(source: buffer, offset: number, length: number): buffer
@@ -36,23 +36,21 @@ end
 
 local function seal(key: buffer, plaintext: buffer, aad: buffer, salt: buffer): buffer
 	local keys = deriveKeys(key)
-	local cipherKey, nonceKey = slice(keys, 0, 32), slice(keys, 32, 32)
+	local nonceKey = slice(keys, 32, 32)
 	-- Buffers are far smaller than 2^32 bytes, so the high length words stay zero.
 	local lengths = buffer.create(16)
 	buffer.writeu32(lengths, 0, buffer.len(aad))
 	buffer.writeu32(lengths, 8, buffer.len(plaintext))
-	local digest = Hmac.sha256(nonceKey, { lengths, aad, plaintext, salt })
-	local nonce = slice(digest, 0, NONCE_SIZE)
+	local digest = Hmac.sha256Parts(nonceKey, { lengths, aad, plaintext, salt })
 
-	local body = ChaCha20Poly1305.xseal(cipherKey, nonce, plaintext, aad)
-	for _, secret in { keys, cipherKey, nonceKey, digest } do
+	local sealed = buffer.create(OVERHEAD + buffer.len(plaintext))
+	buffer.writeu8(sealed, 0, VERSION)
+	buffer.copy(sealed, 1, digest, 0, NONCE_SIZE)
+	-- The cipher uses the first 32 bytes of both `keys` and, as its nonce, 24 of `digest`.
+	ChaCha20Poly1305.xsealTo(keys, digest, plaintext, aad, sealed, HEADER_SIZE)
+	for _, secret in { keys, nonceKey, digest } do
 		buffer.fill(secret, 0, 0)
 	end
-
-	local sealed = buffer.create(HEADER_SIZE + buffer.len(body))
-	buffer.writeu8(sealed, 0, VERSION)
-	buffer.copy(sealed, 1, nonce)
-	buffer.copy(sealed, HEADER_SIZE, body)
 	return sealed
 end
 
@@ -61,14 +59,9 @@ local function open(key: buffer, sealed: buffer, aad: buffer): buffer?
 	if buffer.len(sealed) < OVERHEAD or buffer.readu8(sealed, 0) ~= VERSION then
 		return nil
 	end
-	local nonce = slice(sealed, 1, NONCE_SIZE)
-	local body = slice(sealed, HEADER_SIZE, buffer.len(sealed) - HEADER_SIZE)
-
 	local keys = deriveKeys(key)
-	local cipherKey = slice(keys, 0, 32)
-	local plaintext = ChaCha20Poly1305.xopen(cipherKey, nonce, body, aad)
+	local plaintext = ChaCha20Poly1305.xopenFrom(keys, sealed, 1, sealed, HEADER_SIZE, aad)
 	buffer.fill(keys, 0, 0)
-	buffer.fill(cipherKey, 0, 0)
 	return plaintext
 end
 

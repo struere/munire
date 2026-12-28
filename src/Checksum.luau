@@ -2,34 +2,106 @@
 --!native
 --!optimize 2
 -- Non-cryptographic checksums, compatible with zlib.
-local lookup: { number } = table.create(256, 0)
-for byte = 0, 255 do
-	local crc = byte
-	for _ = 1, 8 do
-		local mask = if bit32.band(crc, 1) == 1 then 0xedb88320 else 0
-		crc = bit32.bxor(bit32.rshift(crc, 1), mask)
+
+local band, bor, bxor, bnot, lshift, rshift = bit32.band, bit32.bor, bit32.bxor, bit32.bnot, bit32.lshift, bit32.rshift
+local readu8, readu32, writeu32 = buffer.readu8, buffer.readu32, buffer.writeu32
+
+-- Largest block that keeps Adler-32 accumulators inside 32 bits before modulo.
+local ADLER_NMAX = 5552
+
+-- Slicing-by-8 CRC-32 tables (8 KiB) are built on first use to keep module load cheap.
+local crcTables: buffer? = nil
+
+local function getCrcTables(): buffer
+	local cached = crcTables
+	if cached then
+		return cached
 	end
-	lookup[byte + 1] = crc
+	local tableBuf = buffer.create(8 * 1024)
+	for byte = 0, 255 do
+		local crc = byte
+		for _ = 1, 8 do
+			local mask = if band(crc, 1) == 1 then 0xedb88320 else 0
+			crc = bxor(rshift(crc, 1), mask)
+		end
+		writeu32(tableBuf, byte * 4, crc)
+	end
+	for slice = 1, 7 do
+		local prev = (slice - 1) * 1024
+		local cur = slice * 1024
+		for byte = 0, 255 do
+			local crc = readu32(tableBuf, prev + byte * 4)
+			writeu32(tableBuf, cur + byte * 4, bxor(rshift(crc, 8), readu32(tableBuf, band(crc, 0xff) * 4)))
+		end
+	end
+	crcTables = tableBuf
+	return tableBuf
 end
 
 local function crc32(data: buffer): number
-	local crc = 0xffffffff
-	for i = 0, buffer.len(data) - 1 do
-		local index = bit32.band(bit32.bxor(crc, buffer.readu8(data, i)), 255)
-		crc = bit32.bxor(bit32.rshift(crc, 8), lookup[index + 1])
+	local size = buffer.len(data)
+	if size == 0 then
+		return 0
 	end
-	return bit32.bnot(crc)
+	local tableBuf = getCrcTables()
+	local crc = 0xffffffff
+	local i = 0
+	while i <= size - 8 do
+		local lo = bxor(crc, readu32(data, i))
+		local hi = readu32(data, i + 4)
+		crc = bxor(
+			readu32(tableBuf, bor(lshift(band(lo, 0xff), 2), 7168)),
+			readu32(tableBuf, bor(band(rshift(lo, 6), 0x3fc), 6144)),
+			readu32(tableBuf, bor(band(rshift(lo, 14), 0x3fc), 5120)),
+			readu32(tableBuf, bor(band(rshift(lo, 22), 0x3fc), 4096)),
+			readu32(tableBuf, bor(lshift(band(hi, 0xff), 2), 3072)),
+			readu32(tableBuf, bor(band(rshift(hi, 6), 0x3fc), 2048)),
+			readu32(tableBuf, bor(band(rshift(hi, 14), 0x3fc), 1024)),
+			readu32(tableBuf, band(rshift(hi, 22), 0x3fc))
+		)
+		i += 8
+	end
+	while i < size do
+		crc = bxor(rshift(crc, 8), readu32(tableBuf, lshift(band(bxor(crc, readu8(data, i)), 0xff), 2)))
+		i += 1
+	end
+	return bnot(crc)
 end
 
 local function adler32(data: buffer): number
 	local a, b = 1, 0
 	local size = buffer.len(data)
-	for start = 0, size - 1, 4096 do
-		for i = start, math.min(start + 4096, size) - 1 do
-			a += buffer.readu8(data, i)
+	local i = 0
+	while i < size do
+		local chunkEnd = if i + ADLER_NMAX < size then i + ADLER_NMAX else size
+		local unrollEnd = chunkEnd - 8
+		-- Running sums avoid extra multiplications that hurt the interpreter.
+		while i <= unrollEnd do
+			a += readu8(data, i)
 			b += a
+			a += readu8(data, i + 1)
+			b += a
+			a += readu8(data, i + 2)
+			b += a
+			a += readu8(data, i + 3)
+			b += a
+			a += readu8(data, i + 4)
+			b += a
+			a += readu8(data, i + 5)
+			b += a
+			a += readu8(data, i + 6)
+			b += a
+			a += readu8(data, i + 7)
+			b += a
+			i += 8
 		end
-		a, b = a % 65521, b % 65521
+		while i < chunkEnd do
+			a += readu8(data, i)
+			b += a
+			i += 1
+		end
+		a %= 65521
+		b %= 65521
 	end
 	return b * 65536 + a
 end

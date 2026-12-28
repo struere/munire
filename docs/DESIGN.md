@@ -6,7 +6,7 @@ right size to the modules behind it, which do not check again.
 ```text
 init ── Envelope ── ChaCha20Poly1305
   │        └─────── Hmac ── Sha256, Sha512
-  ├── Ed25519 ───── Edwards25519 ── Field25519
+  ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
   ├── X25519 ──────── ┘
   ├── AesGcm, Blake2s, Blake3
   └── Encoding, Checksum, Native, Input
@@ -80,19 +80,74 @@ Other results worth keeping:
   release gate times each hot function both ways to catch this.
 - Copying module-level tables to locals before a loop made AES 10% faster.
 - Precomputing the SHA-512 schedule in a buffer was slower than sixteen rolling locals.
-- A loop over twelve limbs costs more than adding them. Unrolling addition, subtraction and
-  the conditional swap made X25519 29% faster.
-- `rbx-cryptography` signs about 6 times faster because it looks up secret-dependent entries
-  of a table of 1,024 points. Munire's holds 32, and it reads a whole row of them each time so
-  that the memory access pattern does not depend on the key.
+
+## Curve implementation
+
+The field generator interleaves four output limbs at a time. Squaring doubles each
+off-diagonal product once. The X25519 ladder inlines the same arithmetic into a
+per-call workspace of 17 field elements and one extra byte. Stores to that byte at
+a dynamic offset limit the native compiler's tracking of intermediate buffer values.
+Removing the stores caused interpreter fallback on Luau 0.748. The workspace is
+cleared before returning. Swapping the differential-addition inputs only exchanges
+the two cross products, so their sum and squared difference are unchanged. Only the
+doubling inputs need selection. Clamping makes the final swap zero.
+
+Ed25519 and X25519 public-key generation use a signed comb with 26
+tables of sixteen affine points. Adding the order to an even scalar makes it odd
+without changing the result. For the resulting k, take m = floor(k / 2) + 2^259.
+Reading each of its 260 bits as a sign gives 2m − (2^260 − 1) = k. Each table
+groups five signs spaced 52 bits apart. The highest sign determines whether to
+negate the whole entry. A scan reads all sixteen entries, then applies the sign
+through arithmetic on the selected coordinates. Two rounds take 52 additions
+and one doubling. The 416 entries use 59,904 bytes of packed coordinates.
+The fixed-base and prepared tables share a builder. For each table it subtracts
+the sum of the lower teeth from the highest tooth to make entry zero. Changing
+one sign from negative to positive adds twice that tooth. The builder saves
+these doubled points while computing the powers. Each expansion keeps the old
+entries and appends their sums with the doubled point, in the same order.
+This takes one addition per new entry. All 416 fixed-base points or all 512
+prepared points are normalized in one batch before packing. Only public points
+enter this builder. Secret operations keep the same full scan.
+
+Each pair of weighted limbs occupies one double. Scaling the higher limb by
+eight leaves room to recover it by rounding. The generator checks the bounds
+for packing and signed selection. The point operations use the existing
+extended-coordinate formulas in a private 1,153-byte workspace. Addition reads
+the second operand directly from its buffers. Addition inlines the final X and Y products.
+The other final products, including all four for doubling, share one generated
+routine with the optional projective Z multiplication. The fixed-base scan overwrites the three
+selected-coordinate buffers with X, Y and Z before returning them to the caller,
+which wipes them after encoding. T stays in the wiped workspace.
+
+One-shot verification uses width five for the variable point and width eight for
+the public base point. The latter uses 64 cached odd multiples. Each nonzero
+digit has magnitude at most 127. Verification stores signed digits in two
+256-byte buffers, groups consecutive doublings and computes T only before
+an addition. Only public values use this
+variable-time path. One-shot verification checks the subgroup on every call. During
+table initialization, batch inversion reuses the discarded T coordinates for
+prefix products. It consumes its private inputs and retains no secret values.
+
+The Ed25519 scalar generator uses 21-bit limbs with fixed offsets. Its bounds
+checks cover reduction of 64-byte digests and the product plus nonce used for
+signing. The scalar spec compares both with the previous bytewise arithmetic,
+including cases around multiples of the order.
+
+Field inversion uses a fixed 590-step safegcd schedule. The inversion generator
+checks the conversion and accumulator bounds. The field generator checks the
+returned limbs at their consumers. Inversion uses 344 bytes of private scratch,
+cleared on return. Point decompression keeps the existing exponentiation chain.
+The generated squaring loop loads its input once, carries after every square
+and stores only the final result. It supports aliased input and output.
+The inversion spec also uses that chain as an independent reference.
 
 ## Side channels
 
 Luau promises nothing about timing, so neither does Munire. Within that limit:
 
 - Operations on secret scalars run a fixed sequence of steps. Table entries are chosen by
-  reading all of them, which costs about 8% of signing time.
-- Only `verify` takes shortcuts, on public values.
+  reading all of them in a fixed order.
+- Only public verification data selects curve table entries directly.
 - Tags are compared without an early exit.
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
   slower. Use ChaCha20-Poly1305 instead.
@@ -103,8 +158,40 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
 
 RFC 8032 leaves room for implementations to disagree about odd inputs. Munire accepts only
 what is valid under every reading of it: canonical encodings, `S` below the group
-order, and a public key and `R` of exactly prime order. Checking the order of the key takes
-about a third of the time. It prevents keys under which one signature fits several messages.
+order, and a public key and `R` of exactly prime order. The public key check excludes the identity and points outside the prime-order subgroup.
+
+Both paths share the same decoder and subgroup predicate. The predicate uses two
+field power chains in place of multiplying the decoded point by the order. The
+first checks that the affine point lifts through the 2-isogeny. The second tests
+the fourth-power condition on that lift. See `Edwards25519.luau` for the constants
+and intermediate values. The subgroup spec compares this predicate with independent
+multiplication by the order on every torsion coset, small-order points, generated
+keys and random decodable inputs. Testing does not prove equivalence for all inputs.
+
+A prepared verifier closes over an owned copy of the encoded key and four tables of
+128 packed affine points each. The module builds the matching base table on first
+use. Each call uses a private workspace and eight rounds. Only the public response
+and the challenge index these tables. Signing and key generation scan all entries.
+Reduced scalars are below L, so adding L to an even scalar cannot overflow 256 bits.
+
+Both paths require a reduced response and compare the canonical encoding of the
+computed point with the entire supplied commitment. The computed point belongs
+to the prime-order subgroup by construction. Rejecting the identity then enforces
+exact prime order for the commitment without decoding it separately.
 
 Signing derives the public key again each time. An API that took it as an argument would
 leak the secret key when given the wrong one.
+
+The nonce depends only on the expanded seed prefix and the message. Signing can
+therefore compute both fixed-base products before encoding either one. Each
+multiplication clears the private workspace and scalar bits. The second starts
+from the identity in the same workspace. The two resulting points own separate
+coordinate buffers.
+
+Both projective Z coordinates are nonzero, including for the identity. To
+encode both points, signing inverts their product once. Multiplying by the
+other Z gives each reciprocal. This replaces one inversion with three field
+multiplications. The generator checks bounds for the product, both reciprocals
+and their use in encoding. The encoder clears the product, reciprocal, temporary
+coordinate and both projective points before returning the two encodings.
+The challenge still hashes the commitment, public key and message in that order.

@@ -5,8 +5,12 @@ import tarfile
 from pathlib import Path
 from subprocess import check_call, check_output
 
-# The last commit before 0.1.0 rebuilt every algorithm.
-BASELINE = "83d25eb3d1f404fb0e4c21a9cc9cc85c7dee62f4"
+BASELINES = {
+    # The last commit before 0.1.0 rebuilt every algorithm.
+    "previous": "83d25eb3d1f404fb0e4c21a9cc9cc85c7dee62f4",
+    # 0.1.0, where the current round of optimization started.
+    "original": "25a5991f1fbf16488f5baaedf7a50e389ad6ffe5",
+}
 REFERENCE = "ed9e39370bbe58413f7ed8cf1d0957f66cd6f937"
 
 root = Path(__file__).resolve().parents[1]
@@ -29,9 +33,10 @@ for source in (repo / "src").rglob("*.luau"):
     text = source.read_text(encoding="utf8")
     dest.write_text(text.replace("@noinline\nlocal function Format", "local function Format"), encoding="utf8")
 
-previous = build / "previous"
-shutil.rmtree(previous, ignore_errors=True)
-archive = check_output(["git", "archive", "--format=tar", f"{BASELINE}:src"], cwd=root)
-with tarfile.open(fileobj=io.BytesIO(archive)) as files:
-    files.extractall(previous, filter="data")
-print("prepared build/previous and build/compat")
+for name, commit in BASELINES.items():
+    target = build / name
+    shutil.rmtree(target, ignore_errors=True)
+    archive = check_output(["git", "archive", "--format=tar", f"{commit}:src"], cwd=root)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as files:
+        files.extractall(target, filter="data")
+print("prepared build/compat, " + " and ".join(f"build/{name}" for name in BASELINES))

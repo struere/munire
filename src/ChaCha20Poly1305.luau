@@ -14,30 +14,28 @@ local C0, C1, C2, C3 = 0x61707865, 0x3320646e, 0x79622d32, 0x6b206574
 
 local band, bor, bxor, bnot = bit32.band, bit32.bor, bit32.bxor, bit32.bnot
 local lrotate, lshift, rshift = bit32.lrotate, bit32.lshift, bit32.rshift
-local readu32, writeu32, readbits = buffer.readu32, buffer.writeu32, buffer.readbits
+local readu32, writeu32 = buffer.readu32, buffer.writeu32
 local readf64, writef64 = buffer.readf64, buffer.writef64
 
--- XORs `blocks` whole blocks of `input` with the keystream into `output`.
--- Both start at `offset`. The first block uses the block counter `counter`.
+-- XORs `blocks` whole blocks of `input`, from `from`, with the keystream into `output`, from
+-- `to`. The first block uses the block counter `counter`.
 local function xorBlocks(
 	key: buffer,
 	nonce: buffer,
 	counter: number,
 	input: buffer,
+	from: number,
 	output: buffer,
-	offset: number,
+	to: number,
 	blocks: number
 )
-	local k0, k1, k2, k3 = readu32(key, 0), readu32(key, 4), readu32(key, 8), readu32(key, 12)
-	local k4, k5, k6, k7 = readu32(key, 16), readu32(key, 20), readu32(key, 24), readu32(key, 28)
-	local n0, n1, n2 = readu32(nonce, 0), readu32(nonce, 4), readu32(nonce, 8)
-
-	local at = offset
-	for _ = 1, blocks do
+	-- The key and nonce are read again for every block. As locals that live across the loop,
+	-- native code would turn them into doubles and back.
+	for at = from, from + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
 		local v0, v1, v2, v3 = C0, C1, C2, C3
-		local v4, v5, v6, v7 = k0, k1, k2, k3
-		local v8, v9, v10, v11 = k4, k5, k6, k7
-		local v12, v13, v14, v15 = counter, n0, n1, n2
+		local v4, v5, v6, v7 = readu32(key, 0), readu32(key, 4), readu32(key, 8), readu32(key, 12)
+		local v8, v9, v10, v11 = readu32(key, 16), readu32(key, 20), readu32(key, 24), readu32(key, 28)
+		local v12, v13, v14, v15 = counter, readu32(nonce, 0), readu32(nonce, 4), readu32(nonce, 8)
 
 		-- BEGIN GENERATED: tools/gen_arx.py
 		v0 = bor(v0 + v4, 0)
@@ -691,50 +689,40 @@ local function xorBlocks(
 		v4 = lrotate(bxor(v4, v9), 7)
 		-- END GENERATED
 
-		writeu32(output, at, bxor(readu32(input, at), bor(v0 + C0, 0)))
-		writeu32(output, at + 4, bxor(readu32(input, at + 4), bor(v1 + C1, 0)))
-		writeu32(output, at + 8, bxor(readu32(input, at + 8), bor(v2 + C2, 0)))
-		writeu32(output, at + 12, bxor(readu32(input, at + 12), bor(v3 + C3, 0)))
-		writeu32(output, at + 16, bxor(readu32(input, at + 16), bor(v4 + k0, 0)))
-		writeu32(output, at + 20, bxor(readu32(input, at + 20), bor(v5 + k1, 0)))
-		writeu32(output, at + 24, bxor(readu32(input, at + 24), bor(v6 + k2, 0)))
-		writeu32(output, at + 28, bxor(readu32(input, at + 28), bor(v7 + k3, 0)))
-		writeu32(output, at + 32, bxor(readu32(input, at + 32), bor(v8 + k4, 0)))
-		writeu32(output, at + 36, bxor(readu32(input, at + 36), bor(v9 + k5, 0)))
-		writeu32(output, at + 40, bxor(readu32(input, at + 40), bor(v10 + k6, 0)))
-		writeu32(output, at + 44, bxor(readu32(input, at + 44), bor(v11 + k7, 0)))
-		writeu32(output, at + 48, bxor(readu32(input, at + 48), bor(v12 + counter, 0)))
-		writeu32(output, at + 52, bxor(readu32(input, at + 52), bor(v13 + n0, 0)))
-		writeu32(output, at + 56, bxor(readu32(input, at + 56), bor(v14 + n1, 0)))
-		writeu32(output, at + 60, bxor(readu32(input, at + 60), bor(v15 + n2, 0)))
+		writeu32(output, to, bxor(readu32(input, at), bor(v0 + C0, 0)))
+		writeu32(output, to + 4, bxor(readu32(input, at + 4), bor(v1 + C1, 0)))
+		writeu32(output, to + 8, bxor(readu32(input, at + 8), bor(v2 + C2, 0)))
+		writeu32(output, to + 12, bxor(readu32(input, at + 12), bor(v3 + C3, 0)))
+		writeu32(output, to + 16, bxor(readu32(input, at + 16), bor(v4 + readu32(key, 0), 0)))
+		writeu32(output, to + 20, bxor(readu32(input, at + 20), bor(v5 + readu32(key, 4), 0)))
+		writeu32(output, to + 24, bxor(readu32(input, at + 24), bor(v6 + readu32(key, 8), 0)))
+		writeu32(output, to + 28, bxor(readu32(input, at + 28), bor(v7 + readu32(key, 12), 0)))
+		writeu32(output, to + 32, bxor(readu32(input, at + 32), bor(v8 + readu32(key, 16), 0)))
+		writeu32(output, to + 36, bxor(readu32(input, at + 36), bor(v9 + readu32(key, 20), 0)))
+		writeu32(output, to + 40, bxor(readu32(input, at + 40), bor(v10 + readu32(key, 24), 0)))
+		writeu32(output, to + 44, bxor(readu32(input, at + 44), bor(v11 + readu32(key, 28), 0)))
+		writeu32(output, to + 48, bxor(readu32(input, at + 48), bor(v12 + counter, 0)))
+		writeu32(output, to + 52, bxor(readu32(input, at + 52), bor(v13 + readu32(nonce, 0), 0)))
+		writeu32(output, to + 56, bxor(readu32(input, at + 56), bor(v14 + readu32(nonce, 4), 0)))
+		writeu32(output, to + 60, bxor(readu32(input, at + 60), bor(v15 + readu32(nonce, 8), 0)))
 
 		counter += 1
-		at += BLOCK_SIZE
+		to += BLOCK_SIZE
 	end
 end
 
--- XORs `length` bytes from the start of `input` into `output`.
-local function xorStream(key: buffer, nonce: buffer, input: buffer, output: buffer, length: number)
-	local blocks = length // BLOCK_SIZE
-	xorBlocks(key, nonce, 1, input, output, 0, blocks)
+-- Working space of the functions below, which never yield. It holds keys and message parts, so
+-- the public functions leave it zero. They count on finding it so.
+--   0    keystream block 0, whose first half is the one-time key of Poly1305
+--   64   the end of the message if it is not a whole block, zero padded, then both lengths
+--   144  the Poly1305 accumulator
+--   192  powers of the Poly1305 multiplier
+local WORK = buffer.create(144 + 48 + 4 * 88)
+local TAIL = 64
 
-	local done = blocks * BLOCK_SIZE
-	if done < length then
-		local last = buffer.create(BLOCK_SIZE)
-		buffer.copy(last, 0, input, done, length - done)
-		xorBlocks(key, nonce, 1 + blocks, last, last, 0, 1)
-		buffer.copy(output, done, last, 0, length - done)
-		buffer.fill(last, 0, 0)
-	end
-end
-
--- Poly1305 works modulo p = 2^130 - 5. A number is a buffer of six f64 limbs whose sum is
--- its value. Limb i is an integer multiple of 2^w, for w = 0, 22, 44, 65, 87 and 109, and
--- 2^130 folds back as 5.
---
--- A sum is exact while it stays below 2^53 times the finest weight in it. The largest one
--- is limb 2 after adding a message word, at 2^52.1: the word is below 2^96, and what the
--- last multiplication left is far smaller. Products stay below 2^52.
+-- Poly1305 works modulo p = 2^130 - 5. A number is six doubles whose sum is its value. The
+-- limb with index i is an integer multiple of 2^w, for w = 0, 22, 44, 65, 87 and 109, and
+-- 2^130 folds back as 5. tools/gen_poly1305.py proves that no sum of them can round.
 local FOLD = 5 * 2 ^ -130
 
 -- Adding and subtracting one of these rounds to the nearest multiple of a weight.
@@ -745,104 +733,531 @@ local ROUND_4 = 1.5 * 2 ^ (87 + 52)
 local ROUND_5 = 1.5 * 2 ^ (109 + 52)
 local ROUND_6 = 1.5 * 2 ^ (130 + 52)
 
--- Clamps the first half of the one-time key in place and returns it as limbs.
-local function loadMultiplier(key: buffer): buffer
-	writeu32(key, 0, band(readu32(key, 0), 0x0fffffff))
-	writeu32(key, 4, band(readu32(key, 4), 0x0ffffffc))
-	writeu32(key, 8, band(readu32(key, 8), 0x0ffffffc))
-	writeu32(key, 12, band(readu32(key, 12), 0x0ffffffc))
-	local r = buffer.create(48)
-	writef64(r, 0, readbits(key, 0, 22))
-	writef64(r, 8, readbits(key, 22, 22) * 2 ^ 22)
-	writef64(r, 16, readbits(key, 44, 21) * 2 ^ 44)
-	writef64(r, 24, readbits(key, 65, 22) * 2 ^ 65)
-	writef64(r, 32, readbits(key, 87, 22) * 2 ^ 87)
-	writef64(r, 40, readbits(key, 109, 19) * 2 ^ 109)
-	return r
+-- From this many bytes on, computing three more powers of the multiplier costs less than
+-- absorbing four blocks at a time saves.
+local BATCH_THRESHOLD = 256
+
+-- BEGIN GENERATED: tools/gen_poly1305.py
+-- Writes r^(power + 1) after r^power.
+local function nextPower(work: buffer, power: number)
+	local r0, r1, r2, r3, r4, r5 =
+		readf64(work, 192),
+		readf64(work, 200),
+		readf64(work, 208),
+		readf64(work, 216),
+		readf64(work, 224),
+		readf64(work, 232)
+	local s1, s2, s3, s4, s5 =
+		readf64(work, 240), readf64(work, 248), readf64(work, 256), readf64(work, 264), readf64(work, 272)
+	local from = 104 + power * 88
+	local h0, h1, h2, h3, h4, h5 =
+		readf64(work, from),
+		readf64(work, from + 8),
+		readf64(work, from + 16),
+		readf64(work, from + 24),
+		readf64(work, from + 32),
+		readf64(work, from + 40)
+	local d0, d1, d2, d3, d4, d5, carry
+	d0 = h0 * r0
+	d1 = h0 * r1
+	d2 = h0 * r2
+	d3 = h0 * r3
+	d4 = h0 * r4
+	d5 = h0 * r5
+	d0 += h1 * s5
+	d1 += h1 * r0
+	d2 += h1 * r1
+	d3 += h1 * r2
+	d4 += h1 * r3
+	d5 += h1 * r4
+	d0 += h2 * s4
+	d1 += h2 * s5
+	d2 += h2 * r0
+	d3 += h2 * r1
+	d4 += h2 * r2
+	d5 += h2 * r3
+	d0 += h3 * s3
+	d1 += h3 * s4
+	d2 += h3 * s5
+	d3 += h3 * r0
+	d4 += h3 * r1
+	d5 += h3 * r2
+	d0 += h4 * s2
+	d1 += h4 * s3
+	d2 += h4 * s4
+	d3 += h4 * s5
+	d4 += h4 * r0
+	d5 += h4 * r1
+	d0 += h5 * s1
+	d1 += h5 * s2
+	d2 += h5 * s3
+	d3 += h5 * s4
+	d4 += h5 * s5
+	d5 += h5 * r0
+	carry = (d2 + ROUND_3) - ROUND_3
+	d2 -= carry
+	d3 += carry
+	carry = (d5 + ROUND_6) - ROUND_6
+	d5 -= carry
+	d0 += carry * FOLD
+	carry = (d0 + ROUND_1) - ROUND_1
+	d0 -= carry
+	d1 += carry
+	carry = (d3 + ROUND_4) - ROUND_4
+	d3 -= carry
+	d4 += carry
+	carry = (d1 + ROUND_2) - ROUND_2
+	d1 -= carry
+	d2 += carry
+	carry = (d4 + ROUND_5) - ROUND_5
+	d4 -= carry
+	d5 += carry
+	carry = (d2 + ROUND_3) - ROUND_3
+	d2 -= carry
+	d3 += carry
+	carry = (d5 + ROUND_6) - ROUND_6
+	d5 -= carry
+	d0 += carry * FOLD
+	writef64(work, from + 88, d0)
+	writef64(work, from + 96, d1)
+	writef64(work, from + 104, d2)
+	writef64(work, from + 112, d3)
+	writef64(work, from + 120, d4)
+	writef64(work, from + 128, d5)
+	writef64(work, from + 136, d1 * FOLD)
+	writef64(work, from + 144, d2 * FOLD)
+	writef64(work, from + 152, d3 * FOLD)
+	writef64(work, from + 160, d4 * FOLD)
+	writef64(work, from + 168, d5 * FOLD)
 end
 
--- Absorbs `blocks` whole 16-byte blocks of `data` from `offset` into the accumulator `h`.
-local function absorbBlocks(h: buffer, r: buffer, data: buffer, offset: number, blocks: number)
-	local r0, r1, r2 = readf64(r, 0), readf64(r, 8), readf64(r, 16)
-	local r3, r4, r5 = readf64(r, 24), readf64(r, 32), readf64(r, 40)
-	local s1, s2, s3, s4, s5 = r1 * FOLD, r2 * FOLD, r3 * FOLD, r4 * FOLD, r5 * FOLD
-	local h0, h1, h2 = readf64(h, 0), readf64(h, 8), readf64(h, 16)
-	local h3, h4, h5 = readf64(h, 24), readf64(h, 32), readf64(h, 40)
-
-	local at = offset
-	for _ = 1, blocks do
-		-- Each word goes to the limb with the closest weight at or below its own. The last
-		-- one carries the 2^128 bit that marks a whole block.
-		h0 += readu32(data, at)
-		h1 += readu32(data, at + 4) * 2 ^ 32
-		h2 += readu32(data, at + 8) * 2 ^ 64
-		h4 += readu32(data, at + 12) * 2 ^ 96 + 2 ^ 128
-
-		local carry = (h0 + ROUND_1) - ROUND_1
-		h0 -= carry
-		h1 += carry
-		carry = (h1 + ROUND_2) - ROUND_2
-		h1 -= carry
-		h2 += carry
-		carry = (h2 + ROUND_3) - ROUND_3
-		h2 -= carry
-		h3 += carry
-		carry = (h3 + ROUND_4) - ROUND_4
-		h3 -= carry
-		h4 += carry
-		carry = (h4 + ROUND_5) - ROUND_5
-		h4 -= carry
-		h5 += carry
-		carry = (h5 + ROUND_6) - ROUND_6
-		h5 -= carry
-		h0 += carry * FOLD
-
-		local d0 = h0 * r0 + h1 * s5 + h2 * s4 + h3 * s3 + h4 * s2 + h5 * s1
-		local d1 = h0 * r1 + h1 * r0 + h2 * s5 + h3 * s4 + h4 * s3 + h5 * s2
-		local d2 = h0 * r2 + h1 * r1 + h2 * r0 + h3 * s5 + h4 * s4 + h5 * s3
-		local d3 = h0 * r3 + h1 * r2 + h2 * r1 + h3 * r0 + h4 * s5 + h5 * s4
-		local d4 = h0 * r4 + h1 * r3 + h2 * r2 + h3 * r1 + h4 * r0 + h5 * s5
-		local d5 = h0 * r5 + h1 * r4 + h2 * r3 + h3 * r2 + h4 * r1 + h5 * r0
+-- Absorbs `blocks` whole 16-byte blocks of `data` from `offset`, a multiple of 4.
+local function absorbBatches(work: buffer, data: buffer, offset: number, blocks: number)
+	local r40, r41, r42, r43, r44, r45 =
+		readf64(work, 456),
+		readf64(work, 464),
+		readf64(work, 472),
+		readf64(work, 480),
+		readf64(work, 488),
+		readf64(work, 496)
+	local s41, s42, s43, s44, s45 =
+		readf64(work, 504), readf64(work, 512), readf64(work, 520), readf64(work, 528), readf64(work, 536)
+	local r30, r31, r32, r33, r34, r35 =
+		readf64(work, 368),
+		readf64(work, 376),
+		readf64(work, 384),
+		readf64(work, 392),
+		readf64(work, 400),
+		readf64(work, 408)
+	local s31, s32, s33, s34, s35 =
+		readf64(work, 416), readf64(work, 424), readf64(work, 432), readf64(work, 440), readf64(work, 448)
+	local r20, r21, r22, r23, r24, r25 =
+		readf64(work, 280),
+		readf64(work, 288),
+		readf64(work, 296),
+		readf64(work, 304),
+		readf64(work, 312),
+		readf64(work, 320)
+	local s21, s22, s23, s24, s25 =
+		readf64(work, 328), readf64(work, 336), readf64(work, 344), readf64(work, 352), readf64(work, 360)
+	local r10, r11, r12, r13, r14, r15 =
+		readf64(work, 192),
+		readf64(work, 200),
+		readf64(work, 208),
+		readf64(work, 216),
+		readf64(work, 224),
+		readf64(work, 232)
+	local s11, s12, s13, s14, s15 =
+		readf64(work, 240), readf64(work, 248), readf64(work, 256), readf64(work, 264), readf64(work, 272)
+	local h0, h1, h2, h3, h4, h5 =
+		readf64(work, 144),
+		readf64(work, 152),
+		readf64(work, 160),
+		readf64(work, 168),
+		readf64(work, 176),
+		readf64(work, 184)
+	for at = offset, offset + (blocks - 4) * 16, 64 do
+		local m0, m1, m2, m3, m4, m5
+		local w0, w1, w2, w3
+		local d0, d1, d2, d3, d4, d5, carry
+		w0, w1, w2, w3 = readu32(data, at), readu32(data, at + 4), readu32(data, at + 8), readu32(data, at + 12)
+		m0 = band(w0, 0x3fffff)
+		m1 = bor(rshift(w0, 22), lshift(band(w1, 0xfff), 10)) * 2 ^ 22
+		m2 = bor(rshift(w1, 12), lshift(band(w2, 1), 20)) * 2 ^ 44
+		m3 = band(rshift(w2, 1), 0x3fffff) * 2 ^ 65
+		m4 = bor(rshift(w2, 23), lshift(band(w3, 0x1fff), 9)) * 2 ^ 87
+		m5 = rshift(w3, 13) * 2 ^ 109 + 2 ^ 128
+		m0 += h0
+		m1 += h1
+		m2 += h2
+		m3 += h3
+		m4 += h4
+		m5 += h5
+		d0 = m0 * r40
+		d1 = m0 * r41
+		d2 = m0 * r42
+		d3 = m0 * r43
+		d4 = m0 * r44
+		d5 = m0 * r45
+		d0 += m1 * s45
+		d1 += m1 * r40
+		d2 += m1 * r41
+		d3 += m1 * r42
+		d4 += m1 * r43
+		d5 += m1 * r44
+		d0 += m2 * s44
+		d1 += m2 * s45
+		d2 += m2 * r40
+		d3 += m2 * r41
+		d4 += m2 * r42
+		d5 += m2 * r43
+		d0 += m3 * s43
+		d1 += m3 * s44
+		d2 += m3 * s45
+		d3 += m3 * r40
+		d4 += m3 * r41
+		d5 += m3 * r42
+		d0 += m4 * s42
+		d1 += m4 * s43
+		d2 += m4 * s44
+		d3 += m4 * s45
+		d4 += m4 * r40
+		d5 += m4 * r41
+		d0 += m5 * s41
+		d1 += m5 * s42
+		d2 += m5 * s43
+		d3 += m5 * s44
+		d4 += m5 * s45
+		d5 += m5 * r40
+		w0, w1, w2, w3 = readu32(data, at + 16), readu32(data, at + 20), readu32(data, at + 24), readu32(data, at + 28)
+		m0 = band(w0, 0x3fffff)
+		m1 = bor(rshift(w0, 22), lshift(band(w1, 0xfff), 10)) * 2 ^ 22
+		m2 = bor(rshift(w1, 12), lshift(band(w2, 1), 20)) * 2 ^ 44
+		m3 = band(rshift(w2, 1), 0x3fffff) * 2 ^ 65
+		m4 = bor(rshift(w2, 23), lshift(band(w3, 0x1fff), 9)) * 2 ^ 87
+		m5 = rshift(w3, 13) * 2 ^ 109 + 2 ^ 128
+		d0 += m0 * r30
+		d1 += m0 * r31
+		d2 += m0 * r32
+		d3 += m0 * r33
+		d4 += m0 * r34
+		d5 += m0 * r35
+		d0 += m1 * s35
+		d1 += m1 * r30
+		d2 += m1 * r31
+		d3 += m1 * r32
+		d4 += m1 * r33
+		d5 += m1 * r34
+		d0 += m2 * s34
+		d1 += m2 * s35
+		d2 += m2 * r30
+		d3 += m2 * r31
+		d4 += m2 * r32
+		d5 += m2 * r33
+		d0 += m3 * s33
+		d1 += m3 * s34
+		d2 += m3 * s35
+		d3 += m3 * r30
+		d4 += m3 * r31
+		d5 += m3 * r32
+		d0 += m4 * s32
+		d1 += m4 * s33
+		d2 += m4 * s34
+		d3 += m4 * s35
+		d4 += m4 * r30
+		d5 += m4 * r31
+		d0 += m5 * s31
+		d1 += m5 * s32
+		d2 += m5 * s33
+		d3 += m5 * s34
+		d4 += m5 * s35
+		d5 += m5 * r30
+		w0, w1, w2, w3 = readu32(data, at + 32), readu32(data, at + 36), readu32(data, at + 40), readu32(data, at + 44)
+		m0 = band(w0, 0x3fffff)
+		m1 = bor(rshift(w0, 22), lshift(band(w1, 0xfff), 10)) * 2 ^ 22
+		m2 = bor(rshift(w1, 12), lshift(band(w2, 1), 20)) * 2 ^ 44
+		m3 = band(rshift(w2, 1), 0x3fffff) * 2 ^ 65
+		m4 = bor(rshift(w2, 23), lshift(band(w3, 0x1fff), 9)) * 2 ^ 87
+		m5 = rshift(w3, 13) * 2 ^ 109 + 2 ^ 128
+		d0 += m0 * r20
+		d1 += m0 * r21
+		d2 += m0 * r22
+		d3 += m0 * r23
+		d4 += m0 * r24
+		d5 += m0 * r25
+		d0 += m1 * s25
+		d1 += m1 * r20
+		d2 += m1 * r21
+		d3 += m1 * r22
+		d4 += m1 * r23
+		d5 += m1 * r24
+		d0 += m2 * s24
+		d1 += m2 * s25
+		d2 += m2 * r20
+		d3 += m2 * r21
+		d4 += m2 * r22
+		d5 += m2 * r23
+		d0 += m3 * s23
+		d1 += m3 * s24
+		d2 += m3 * s25
+		d3 += m3 * r20
+		d4 += m3 * r21
+		d5 += m3 * r22
+		d0 += m4 * s22
+		d1 += m4 * s23
+		d2 += m4 * s24
+		d3 += m4 * s25
+		d4 += m4 * r20
+		d5 += m4 * r21
+		d0 += m5 * s21
+		d1 += m5 * s22
+		d2 += m5 * s23
+		d3 += m5 * s24
+		d4 += m5 * s25
+		d5 += m5 * r20
+		w0, w1, w2, w3 = readu32(data, at + 48), readu32(data, at + 52), readu32(data, at + 56), readu32(data, at + 60)
+		m0 = band(w0, 0x3fffff)
+		m1 = bor(rshift(w0, 22), lshift(band(w1, 0xfff), 10)) * 2 ^ 22
+		m2 = bor(rshift(w1, 12), lshift(band(w2, 1), 20)) * 2 ^ 44
+		m3 = band(rshift(w2, 1), 0x3fffff) * 2 ^ 65
+		m4 = bor(rshift(w2, 23), lshift(band(w3, 0x1fff), 9)) * 2 ^ 87
+		m5 = rshift(w3, 13) * 2 ^ 109 + 2 ^ 128
+		d0 += m0 * r10
+		d1 += m0 * r11
+		d2 += m0 * r12
+		d3 += m0 * r13
+		d4 += m0 * r14
+		d5 += m0 * r15
+		d0 += m1 * s15
+		d1 += m1 * r10
+		d2 += m1 * r11
+		d3 += m1 * r12
+		d4 += m1 * r13
+		d5 += m1 * r14
+		d0 += m2 * s14
+		d1 += m2 * s15
+		d2 += m2 * r10
+		d3 += m2 * r11
+		d4 += m2 * r12
+		d5 += m2 * r13
+		d0 += m3 * s13
+		d1 += m3 * s14
+		d2 += m3 * s15
+		d3 += m3 * r10
+		d4 += m3 * r11
+		d5 += m3 * r12
+		d0 += m4 * s12
+		d1 += m4 * s13
+		d2 += m4 * s14
+		d3 += m4 * s15
+		d4 += m4 * r10
+		d5 += m4 * r11
+		d0 += m5 * s11
+		d1 += m5 * s12
+		d2 += m5 * s13
+		d3 += m5 * s14
+		d4 += m5 * s15
+		d5 += m5 * r10
+		carry = (d2 + ROUND_3) - ROUND_3
+		d2 -= carry
+		d3 += carry
+		carry = (d5 + ROUND_6) - ROUND_6
+		d5 -= carry
+		d0 += carry * FOLD
+		carry = (d0 + ROUND_1) - ROUND_1
+		d0 -= carry
+		d1 += carry
+		carry = (d3 + ROUND_4) - ROUND_4
+		d3 -= carry
+		d4 += carry
+		carry = (d1 + ROUND_2) - ROUND_2
+		d1 -= carry
+		d2 += carry
+		carry = (d4 + ROUND_5) - ROUND_5
+		d4 -= carry
+		d5 += carry
+		carry = (d2 + ROUND_3) - ROUND_3
+		d2 -= carry
+		d3 += carry
+		carry = (d5 + ROUND_6) - ROUND_6
+		d5 -= carry
+		d0 += carry * FOLD
 		h0, h1, h2, h3, h4, h5 = d0, d1, d2, d3, d4, d5
-		at += 16
 	end
-
-	writef64(h, 0, h0)
-	writef64(h, 8, h1)
-	writef64(h, 16, h2)
-	writef64(h, 24, h3)
-	writef64(h, 32, h4)
-	writef64(h, 40, h5)
+	writef64(work, 144, h0)
+	writef64(work, 152, h1)
+	writef64(work, 160, h2)
+	writef64(work, 168, h3)
+	writef64(work, 176, h4)
+	writef64(work, 184, h5)
 end
 
--- Absorbs the first `length` bytes of `data`, zero padded to a whole block.
-local function absorbPadded(h: buffer, r: buffer, data: buffer, length: number)
-	local blocks = length // 16
-	absorbBlocks(h, r, data, 0, blocks)
+-- Absorbs `blocks` whole 16-byte blocks of `data` from `offset`.
+local function absorbBlocks(work: buffer, data: buffer, offset: number, blocks: number)
+	local r0, r1, r2, r3, r4, r5 =
+		readf64(work, 192),
+		readf64(work, 200),
+		readf64(work, 208),
+		readf64(work, 216),
+		readf64(work, 224),
+		readf64(work, 232)
+	local s1, s2, s3, s4, s5 =
+		readf64(work, 240), readf64(work, 248), readf64(work, 256), readf64(work, 264), readf64(work, 272)
+	local h0, h1, h2, h3, h4, h5 =
+		readf64(work, 144),
+		readf64(work, 152),
+		readf64(work, 160),
+		readf64(work, 168),
+		readf64(work, 176),
+		readf64(work, 184)
+	for at = offset, offset + (blocks - 1) * 16, 16 do
+		local m0, m1, m2, m3, m4, m5
+		local w0, w1, w2, w3
+		local d0, d1, d2, d3, d4, d5, carry
+		w0, w1, w2, w3 = readu32(data, at), readu32(data, at + 4), readu32(data, at + 8), readu32(data, at + 12)
+		m0 = band(w0, 0x3fffff)
+		m1 = bor(rshift(w0, 22), lshift(band(w1, 0xfff), 10)) * 2 ^ 22
+		m2 = bor(rshift(w1, 12), lshift(band(w2, 1), 20)) * 2 ^ 44
+		m3 = band(rshift(w2, 1), 0x3fffff) * 2 ^ 65
+		m4 = bor(rshift(w2, 23), lshift(band(w3, 0x1fff), 9)) * 2 ^ 87
+		m5 = rshift(w3, 13) * 2 ^ 109 + 2 ^ 128
+		m0 += h0
+		m1 += h1
+		m2 += h2
+		m3 += h3
+		m4 += h4
+		m5 += h5
+		d0 = m0 * r0
+		d1 = m0 * r1
+		d2 = m0 * r2
+		d3 = m0 * r3
+		d4 = m0 * r4
+		d5 = m0 * r5
+		d0 += m1 * s5
+		d1 += m1 * r0
+		d2 += m1 * r1
+		d3 += m1 * r2
+		d4 += m1 * r3
+		d5 += m1 * r4
+		d0 += m2 * s4
+		d1 += m2 * s5
+		d2 += m2 * r0
+		d3 += m2 * r1
+		d4 += m2 * r2
+		d5 += m2 * r3
+		d0 += m3 * s3
+		d1 += m3 * s4
+		d2 += m3 * s5
+		d3 += m3 * r0
+		d4 += m3 * r1
+		d5 += m3 * r2
+		d0 += m4 * s2
+		d1 += m4 * s3
+		d2 += m4 * s4
+		d3 += m4 * s5
+		d4 += m4 * r0
+		d5 += m4 * r1
+		d0 += m5 * s1
+		d1 += m5 * s2
+		d2 += m5 * s3
+		d3 += m5 * s4
+		d4 += m5 * s5
+		d5 += m5 * r0
+		carry = (d2 + ROUND_3) - ROUND_3
+		d2 -= carry
+		d3 += carry
+		carry = (d5 + ROUND_6) - ROUND_6
+		d5 -= carry
+		d0 += carry * FOLD
+		carry = (d0 + ROUND_1) - ROUND_1
+		d0 -= carry
+		d1 += carry
+		carry = (d3 + ROUND_4) - ROUND_4
+		d3 -= carry
+		d4 += carry
+		carry = (d1 + ROUND_2) - ROUND_2
+		d1 -= carry
+		d2 += carry
+		carry = (d4 + ROUND_5) - ROUND_5
+		d4 -= carry
+		d5 += carry
+		carry = (d2 + ROUND_3) - ROUND_3
+		d2 -= carry
+		d3 += carry
+		carry = (d5 + ROUND_6) - ROUND_6
+		d5 -= carry
+		d0 += carry * FOLD
+		h0, h1, h2, h3, h4, h5 = d0, d1, d2, d3, d4, d5
+	end
+	writef64(work, 144, h0)
+	writef64(work, 152, h1)
+	writef64(work, 160, h2)
+	writef64(work, 168, h3)
+	writef64(work, 176, h4)
+	writef64(work, 184, h5)
+end
+-- END GENERATED
 
-	local done = blocks * 16
-	if done < length then
-		local last = buffer.create(16)
-		buffer.copy(last, 0, data, done, length - done)
-		absorbBlocks(h, r, last, 0, 1)
+-- Clamps the one-time key in the working space and stores its powers.
+local function loadMultiplier(work: buffer, batched: boolean)
+	local k0, k1 = band(readu32(work, 0), 0x0fffffff), band(readu32(work, 4), 0x0ffffffc)
+	local k2, k3 = band(readu32(work, 8), 0x0ffffffc), band(readu32(work, 12), 0x0ffffffc)
+	local r1 = bor(rshift(k0, 22), lshift(band(k1, 0xfff), 10)) * 2 ^ 22
+	local r2 = bor(rshift(k1, 12), lshift(band(k2, 1), 20)) * 2 ^ 44
+	local r3 = band(rshift(k2, 1), 0x3fffff) * 2 ^ 65
+	local r4 = bor(rshift(k2, 23), lshift(band(k3, 0x1fff), 9)) * 2 ^ 87
+	local r5 = rshift(k3, 13) * 2 ^ 109
+	writef64(work, 192, band(k0, 0x3fffff))
+	writef64(work, 200, r1)
+	writef64(work, 208, r2)
+	writef64(work, 216, r3)
+	writef64(work, 224, r4)
+	writef64(work, 232, r5)
+	writef64(work, 240, r1 * FOLD)
+	writef64(work, 248, r2 * FOLD)
+	writef64(work, 256, r3 * FOLD)
+	writef64(work, 264, r4 * FOLD)
+	writef64(work, 272, r5 * FOLD)
+	if batched then
+		nextPower(work, 1)
+		nextPower(work, 2)
+		nextPower(work, 3)
 	end
 end
 
--- Fully reduces the accumulator, adds the second half of `key` modulo 2^128, and returns
--- the tag as four little-endian words.
-local function finish(h: buffer, key: buffer): (number, number, number, number)
-	-- From here on, limbs are plain integers rather than multiples of their weight.
-	local h0, h1, h2 = readf64(h, 0), readf64(h, 8) * 2 ^ -22, readf64(h, 16) * 2 ^ -44
-	local h3, h4, h5 = readf64(h, 24) * 2 ^ -65, readf64(h, 32) * 2 ^ -87, readf64(h, 40) * 2 ^ -109
-	-- Three passes bring the value into [0, 2^130), whatever the signs of the limbs.
-	for _ = 1, 3 do
-		h1 += h0 // 0x400000
-		h2 += h1 // 0x400000
-		h3 += h2 // 0x200000
-		h4 += h3 // 0x400000
-		h5 += h4 // 0x400000
-		h0 = h0 % 0x400000 + h5 // 0x200000 * 5
-		h1, h2, h3, h4, h5 = h1 % 0x400000, h2 % 0x200000, h3 % 0x400000, h4 % 0x400000, h5 % 0x200000
+local function absorb(work: buffer, data: buffer, offset: number, blocks: number, batched: boolean)
+	if batched and blocks >= 4 then
+		local whole = blocks - blocks % 4
+		absorbBatches(work, data, offset, whole)
+		offset += whole * 16
+		blocks -= whole
+	end
+	if blocks > 0 then
+		absorbBlocks(work, data, offset, blocks)
+	end
+end
+
+-- Fully reduces the accumulator, adds the second half of the one-time key modulo 2^128, and
+-- returns the tag as four little-endian words.
+local function finish(work: buffer): (number, number, number, number)
+	-- From here on, limbs are plain integers rather than multiples of their weight. Adding 2 p
+	-- makes all of them positive.
+	local h0 = readf64(work, 144) + 0x7ffff6
+	local h1 = readf64(work, 152) * 2 ^ -22 + 0x7ffffe
+	local h2 = readf64(work, 160) * 2 ^ -44 + 0x3ffffe
+	local h3 = readf64(work, 168) * 2 ^ -65 + 0x7ffffe
+	local h4 = readf64(work, 176) * 2 ^ -87 + 0x7ffffe
+	local h5 = readf64(work, 184) * 2 ^ -109 + 0x3ffffe
+	-- The first pass brings the value below 2^130 + 20, and the second one below 2^130.
+	for _ = 1, 2 do
+		h1 += rshift(h0, 22)
+		h2 += rshift(h1, 22)
+		h3 += rshift(h2, 21)
+		h4 += rshift(h3, 22)
+		h5 += rshift(h4, 22)
+		h0 = band(h0, 0x3fffff) + rshift(h5, 21) * 5
+		h1, h2, h3 = band(h1, 0x3fffff), band(h2, 0x1fffff), band(h3, 0x3fffff)
+		h4, h5 = band(h4, 0x3fffff), band(h5, 0x1fffff)
 	end
 
 	-- The value is at least p exactly when adding 5 reaches 2^130. Select the reduced value
@@ -862,140 +1277,209 @@ local function finish(h: buffer, key: buffer): (number, number, number, number)
 	h4 = bor(band(h4, keep), band(g4, take, 0x3fffff))
 	h5 = bor(band(h5, keep), band(g5, take, 0x1fffff))
 
-	local t0 = bor(h0, lshift(h1, 22)) + readu32(key, 16)
-	local t1 = bor(rshift(h1, 10), lshift(h2, 12)) + readu32(key, 20) + t0 // 0x100000000
-	local t2 = bor(rshift(h2, 20), lshift(h3, 1), lshift(h4, 23)) + readu32(key, 24) + t1 // 0x100000000
-	local t3 = bor(rshift(h4, 9), lshift(h5, 13)) + readu32(key, 28) + t2 // 0x100000000
+	local t0 = bor(h0, lshift(h1, 22)) + readu32(work, 16)
+	local t1 = bor(rshift(h1, 10), lshift(h2, 12)) + readu32(work, 20) + t0 // 0x100000000
+	local t2 = bor(rshift(h2, 20), lshift(h3, 1), lshift(h4, 23)) + readu32(work, 24) + t1 // 0x100000000
+	local t3 = bor(rshift(h4, 9), lshift(h5, 13)) + readu32(work, 28) + t2 // 0x100000000
 	return bor(t0, 0), bor(t1, 0), bor(t2, 0), bor(t3, 0)
 end
 
 -- Returns the tag of a message of whole blocks. Only tests use this: some of the values that
 -- `finish` must handle are out of reach through the ciphers.
 local function poly1305(key: buffer, message: buffer): buffer
-	local oneTimeKey = buffer.create(32)
-	buffer.copy(oneTimeKey, 0, key)
-	local r, h = loadMultiplier(oneTimeKey), buffer.create(48)
-	absorbBlocks(h, r, message, 0, buffer.len(message) // 16)
+	local size = buffer.len(message)
+	local batched = size >= BATCH_THRESHOLD
+	buffer.copy(WORK, 0, key, 0, KEY_SIZE)
+	loadMultiplier(WORK, batched)
+	absorb(WORK, message, 0, size // 16, batched)
 	local tag = buffer.create(TAG_SIZE)
-	local t0, t1, t2, t3 = finish(h, oneTimeKey)
+	local t0, t1, t2, t3 = finish(WORK)
 	writeu32(tag, 0, t0)
 	writeu32(tag, 4, t1)
 	writeu32(tag, 8, t2)
 	writeu32(tag, 12, t3)
-	for _, secret in { oneTimeKey, r, h } do
-		buffer.fill(secret, 0, 0)
-	end
+	buffer.fill(WORK, 0, 0)
 	return tag
 end
 
--- Computes the tag over `aad` and the first `length` bytes of `ciphertext`.
+-- Computes the tag over `aad` and the `length` bytes of ciphertext in `data` from `offset`.
+-- The last `rest` of them, which do not fill a cipher block, must be in the working space too.
 local function authenticate(
 	key: buffer,
 	nonce: buffer,
 	aad: buffer,
-	ciphertext: buffer,
-	length: number
+	data: buffer,
+	offset: number,
+	length: number,
+	rest: number
 ): (number, number, number, number)
+	local work = WORK
+	local aadLength = buffer.len(aad)
+	local batched = aadLength + length >= BATCH_THRESHOLD
 	-- The one-time Poly1305 key is the start of keystream block 0.
-	local oneTimeKey = buffer.create(BLOCK_SIZE)
-	xorBlocks(key, nonce, 0, oneTimeKey, oneTimeKey, 0, 1)
-	local r = loadMultiplier(oneTimeKey)
+	xorBlocks(key, nonce, 0, work, 0, work, 0, 1)
+	loadMultiplier(work, batched)
+
+	if aadLength > 0 then
+		local partial = aadLength % 16
+		absorb(work, aad, 0, aadLength // 16, batched)
+		if partial > 0 then
+			-- The second half of keystream block 0 has no use, so pad there.
+			writef64(work, 32, 0)
+			writef64(work, 40, 0)
+			buffer.copy(work, 32, aad, aadLength - partial, partial)
+			absorbBlocks(work, work, 32, 1)
+		end
+	end
+	absorb(work, data, offset, (length - rest) // 16, batched)
 
 	-- Buffers are far smaller than 2^32 bytes, so the high length words stay zero.
-	local lengths = buffer.create(16)
-	writeu32(lengths, 0, buffer.len(aad))
-	writeu32(lengths, 8, length)
-
-	local h = buffer.create(48)
-	absorbPadded(h, r, aad, buffer.len(aad))
-	absorbPadded(h, r, ciphertext, length)
-	absorbBlocks(h, r, lengths, 0, 1)
-	local t0, t1, t2, t3 = finish(h, oneTimeKey)
-	buffer.fill(oneTimeKey, 0, 0)
-	buffer.fill(r, 0, 0)
-	buffer.fill(h, 0, 0)
-	return t0, t1, t2, t3
+	local blocks = (rest + 15) // 16
+	writeu32(work, TAIL + blocks * 16, aadLength)
+	writeu32(work, TAIL + blocks * 16 + 8, length)
+	absorbBlocks(work, work, TAIL, blocks + 1)
+	return finish(work)
 end
 
--- Encrypts `plaintext` with a 32-byte key and 12-byte nonce, and returns the ciphertext
--- followed by the 16-byte tag. A nonce must never be reused with the same key.
-local function seal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
+-- Encrypts `plaintext` with a 32-byte key and 12-byte nonce, and writes the ciphertext
+-- followed by the 16-byte tag to `out` at `start`. A nonce must never be reused with the same
+-- key.
+local function sealTo(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer, out: buffer, start: number)
 	local length = buffer.len(plaintext)
-	local sealed = buffer.create(length + TAG_SIZE)
-	xorStream(key, nonce, plaintext, sealed, length)
+	local rest = length % BLOCK_SIZE
+	local whole = length - rest
+	local blocks = whole // BLOCK_SIZE
+	if blocks > 0 then
+		xorBlocks(key, nonce, 1, plaintext, 0, out, start, blocks)
+	end
+	if rest > 0 then
+		buffer.copy(WORK, TAIL, plaintext, whole, rest)
+		xorBlocks(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
+		buffer.copy(out, start + whole, WORK, TAIL, rest)
+		-- Leave padding rather than unused keystream after the ciphertext.
+		buffer.fill(WORK, TAIL + rest, 0, BLOCK_SIZE - rest)
+	end
 
-	local t0, t1, t2, t3 = authenticate(key, nonce, aad, sealed, length)
-	writeu32(sealed, length, t0)
-	writeu32(sealed, length + 4, t1)
-	writeu32(sealed, length + 8, t2)
-	writeu32(sealed, length + 12, t3)
-	return sealed
+	local t0, t1, t2, t3 = authenticate(key, nonce, aad, out, start, length, rest)
+	writeu32(out, start + length, t0)
+	writeu32(out, start + length + 4, t1)
+	writeu32(out, start + length + 8, t2)
+	writeu32(out, start + length + 12, t3)
+	buffer.fill(WORK, 0, 0)
 end
 
--- Returns the plaintext, or nil if `sealed` is not authentic. Nothing is
--- decrypted until the tag has been verified.
-local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
-	local length = buffer.len(sealed) - TAG_SIZE
+-- Returns the plaintext of what `sealTo` wrote to `sealed` at `start`, which must extend to the
+-- end, or nil if it is not authentic. Nothing is decrypted until the tag has been verified.
+local function openFrom(key: buffer, nonce: buffer, sealed: buffer, start: number, aad: buffer): buffer?
+	local length = buffer.len(sealed) - start - TAG_SIZE
 	if length < 0 then
 		return nil
 	end
-
-	-- Compare every tag word without an early exit. Luau gives no timing guarantee.
-	local t0, t1, t2, t3 = authenticate(key, nonce, aad, sealed, length)
-	local difference = bor(
-		bxor(t0, readu32(sealed, length)),
-		bxor(t1, readu32(sealed, length + 4)),
-		bxor(t2, readu32(sealed, length + 8)),
-		bxor(t3, readu32(sealed, length + 12))
-	)
-	if difference ~= 0 then
-		return nil
+	local rest = length % BLOCK_SIZE
+	local whole = length - rest
+	if rest > 0 then
+		buffer.copy(WORK, TAIL, sealed, start + whole, rest)
 	end
 
-	local plaintext = buffer.create(length)
-	xorStream(key, nonce, sealed, plaintext, length)
+	-- Compare every tag word without an early exit. Luau gives no timing guarantee.
+	local t0, t1, t2, t3 = authenticate(key, nonce, aad, sealed, start, length, rest)
+	local tag = start + length
+	local difference = bor(
+		bxor(t0, readu32(sealed, tag)),
+		bxor(t1, readu32(sealed, tag + 4)),
+		bxor(t2, readu32(sealed, tag + 8)),
+		bxor(t3, readu32(sealed, tag + 12))
+	)
+
+	local plaintext = nil
+	if difference == 0 then
+		plaintext = buffer.create(length)
+		local blocks = whole // BLOCK_SIZE
+		if blocks > 0 then
+			xorBlocks(key, nonce, 1, sealed, start, plaintext, 0, blocks)
+		end
+		if rest > 0 then
+			xorBlocks(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
+			buffer.copy(plaintext, whole, WORK, TAIL, rest)
+		end
+	end
+	buffer.fill(WORK, 0, 0)
 	return plaintext
 end
 
--- Derives the key and 12-byte nonce that stand in for `key` and a 24-byte nonce.
-local function extend(key: buffer, nonce: buffer): (buffer, buffer)
-	-- HChaCha20 is the ChaCha20 block with nonce bytes 0 to 15 as its counter and nonce,
-	-- without the final addition. Undo that for the eight output words, whose addends are
-	-- the public constants and nonce.
-	local block = buffer.create(BLOCK_SIZE)
-	local tail = buffer.create(12)
-	buffer.copy(tail, 0, nonce, 4, 12)
-	xorBlocks(key, tail, readu32(nonce, 0), block, block, 0, 1)
-
-	local subkey = buffer.create(KEY_SIZE)
-	writeu32(subkey, 0, bor(readu32(block, 0) - C0, 0))
-	writeu32(subkey, 4, bor(readu32(block, 4) - C1, 0))
-	writeu32(subkey, 8, bor(readu32(block, 8) - C2, 0))
-	writeu32(subkey, 12, bor(readu32(block, 12) - C3, 0))
-	for offset = 0, 12, 4 do
-		writeu32(subkey, 16 + offset, bor(readu32(block, 48 + offset) - readu32(nonce, offset), 0))
-	end
-	buffer.fill(block, 0, 0)
-
-	writeu32(tail, 0, 0)
-	buffer.copy(tail, 4, nonce, 16, 8)
-	return subkey, tail
-end
-
--- `seal` with a 24-byte nonce, which is long enough to choose at random.
-local function xseal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
-	local subkey, tail = extend(key, nonce)
-	local sealed = seal(subkey, tail, plaintext, aad)
-	buffer.fill(subkey, 0, 0)
+local function seal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
+	local sealed = buffer.create(buffer.len(plaintext) + TAG_SIZE)
+	sealTo(key, nonce, plaintext, aad, sealed, 0)
 	return sealed
 end
 
--- `open` with a 24-byte nonce.
-local function xopen(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
-	local subkey, tail = extend(key, nonce)
-	local plaintext = open(subkey, tail, sealed, aad)
-	buffer.fill(subkey, 0, 0)
+local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
+	return openFrom(key, nonce, sealed, 0, aad)
+end
+
+-- The key and nonce that stand in for a 24-byte nonce. Used only within the functions below,
+-- which never yield and leave the key zero.
+local SUBKEY = buffer.create(KEY_SIZE)
+local SUBNONCE = buffer.create(12)
+
+-- Derives them from `key` and the 24 bytes of `nonce` at `at`.
+local function extend(key: buffer, nonce: buffer, at: number)
+	-- HChaCha20 is the ChaCha20 block with nonce bytes 0 to 15 as its counter and nonce,
+	-- without the final addition. Undo that for the eight output words, whose addends are
+	-- the public constants and nonce.
+	local n0, n1 = readu32(nonce, at), readu32(nonce, at + 4)
+	local n2, n3 = readu32(nonce, at + 8), readu32(nonce, at + 12)
+	writeu32(SUBNONCE, 0, n1)
+	writeu32(SUBNONCE, 4, n2)
+	writeu32(SUBNONCE, 8, n3)
+	xorBlocks(key, SUBNONCE, n0, WORK, 0, WORK, 0, 1)
+
+	writeu32(SUBKEY, 0, bor(readu32(WORK, 0) - C0, 0))
+	writeu32(SUBKEY, 4, bor(readu32(WORK, 4) - C1, 0))
+	writeu32(SUBKEY, 8, bor(readu32(WORK, 8) - C2, 0))
+	writeu32(SUBKEY, 12, bor(readu32(WORK, 12) - C3, 0))
+	writeu32(SUBKEY, 16, bor(readu32(WORK, 48) - n0, 0))
+	writeu32(SUBKEY, 20, bor(readu32(WORK, 52) - n1, 0))
+	writeu32(SUBKEY, 24, bor(readu32(WORK, 56) - n2, 0))
+	writeu32(SUBKEY, 28, bor(readu32(WORK, 60) - n3, 0))
+	buffer.fill(WORK, 0, 0, BLOCK_SIZE)
+
+	writeu32(SUBNONCE, 0, 0)
+	writeu32(SUBNONCE, 4, readu32(nonce, at + 16))
+	writeu32(SUBNONCE, 8, readu32(nonce, at + 20))
+end
+
+-- `sealTo` with a 24-byte nonce, which is long enough to choose at random.
+local function xsealTo(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer, out: buffer, start: number)
+	extend(key, nonce, 0)
+	sealTo(SUBKEY, SUBNONCE, plaintext, aad, out, start)
+	buffer.fill(SUBKEY, 0, 0)
+end
+
+-- `openFrom` with the 24-byte nonce in `nonce` at `at`.
+local function xopenFrom(key: buffer, nonce: buffer, at: number, sealed: buffer, start: number, aad: buffer): buffer?
+	extend(key, nonce, at)
+	local plaintext = openFrom(SUBKEY, SUBNONCE, sealed, start, aad)
+	buffer.fill(SUBKEY, 0, 0)
 	return plaintext
 end
 
-return table.freeze({ seal = seal, open = open, xseal = xseal, xopen = xopen, poly1305 = poly1305 })
+local function xseal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
+	local sealed = buffer.create(buffer.len(plaintext) + TAG_SIZE)
+	xsealTo(key, nonce, plaintext, aad, sealed, 0)
+	return sealed
+end
+
+local function xopen(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
+	return xopenFrom(key, nonce, 0, sealed, 0, aad)
+end
+
+return table.freeze({
+	seal = seal,
+	open = open,
+	xseal = xseal,
+	xopen = xopen,
+	xsealTo = xsealTo,
+	xopenFrom = xopenFrom,
+	poly1305 = poly1305,
+})

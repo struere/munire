@@ -1,0 +1,30 @@
+library,measure,value
+original,load ms,104.202
+original,retained KiB after load,591
+original,first ed25519.publicKey us,275.5
+original,first ed25519.sign us,209.1
+original,first ed25519.verify us,336.8
+original,first x25519.sharedSecret us,131.5
+original,first sha256 us,6.1
+original,first sha512 us,14.8
+original,first blake3 us,2.9
+original,first hmacSha256 us,10.8
+original,first hkdfSha256 us,9.4
+original,first chacha20poly1305.seal us,10.2
+original,first aesgcm.seal us,52.1
+original,first crc32 us,15.2
+original,first unbase64 us,1.9
+original,retained KiB after first calls,612
+original,allocated bytes per ed25519.publicKey,6080
+original,allocated bytes per ed25519.sign,6000
+original,allocated bytes per ed25519.verify,15936
+original,allocated bytes per x25519.sharedSecret,1840
+original,allocated bytes per sha256,112
+original,allocated bytes per sha512,624
+original,allocated bytes per blake3,64
+original,allocated bytes per hmacSha256,1024
+original,allocated bytes per hkdfSha256,3200
+original,allocated bytes per chacha20poly1305.seal,1264
+original,allocated bytes per aesgcm.seal,6256
+original,allocated bytes per crc32,0
+original,allocated bytes per unbase64,32

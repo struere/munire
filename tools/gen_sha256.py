@@ -3,7 +3,9 @@
 
 The compression function is fully unrolled: register names rotate instead of
 their values moving, the message schedule lives in 16 rolling locals, and round
-constants are inline. Every addition wraps on its own. docs/DESIGN.md explains why. Edit this file, not the output.
+constants are inline. Every addition wraps on its own, and terms are added in the order
+that made native code spill the least. docs/DESIGN.md explains why. Edit this file, not
+the output.
 """
 
 from pathlib import Path
@@ -45,6 +47,16 @@ def add(*terms):
     return total
 
 
+def rotations(x, r1, r2, r3):
+    """x >>> r1 ^ x >>> r2 ^ x >>> r3, nested so that one register is enough."""
+    return f"rrotate(bxor(rrotate(bxor(rrotate({x}, {r3 - r2}), {x}), {r2 - r1}), {x}), {r1})"
+
+
+def rotations_and_shift(x, r1, r2, shift):
+    """x >>> r1 ^ x >>> r2 ^ x >> shift."""
+    return f"bxor(rrotate(bxor(rrotate({x}, {r2 - r1}), {x}), {r1}), rshift({x}, {shift}))"
+
+
 def rounds():
     lines = []
     names = list("abcdefgh")
@@ -52,26 +64,25 @@ def rounds():
         a, b, c, d, e, f, g, h = names
         w = f"w{i % 16}"
         if i < 16:
-            offset = "offset" if i == 0 else f"offset + {i * 4}"
-            lines.append(f"{w} = byteswap(readu32(data, {offset}))")
+            at = "at" if i == 0 else f"at + {i * 4}"
+            lines.append(f"{w} = byteswap(readu32(data, {at}))")
         else:
             x, y, z = f"w{(i + 1) % 16}", f"w{(i + 9) % 16}", f"w{(i + 14) % 16}"
-            s0 = f"bxor(rrotate({x}, 7), rrotate({x}, 18), rshift({x}, 3))"
-            s1 = f"bxor(rrotate({z}, 17), rrotate({z}, 19), rshift({z}, 10))"
-            lines.append(f"{w} = {add(w, y, s0, s1)}")
-        choice = f"bxor({g}, band({e}, bxor({f}, {g})))"
-        s1 = f"bxor(rrotate({e}, 6), rrotate({e}, 11), rrotate({e}, 25))"
-        lines.append(f"t = {add(h, f'0x{K[i]:08x}', w, choice, s1)}")
-        lines.append(f"{d} = {add(d, 't')}")
-        majority = f"bxor(band({a}, {b}), band({c}, bxor({a}, {b})))"
-        s0 = f"bxor(rrotate({a}, 2), rrotate({a}, 13), rrotate({a}, 22))"
-        lines.append(f"{h} = {add('t', majority, s0)}")
+            lines.append(f"{w} = {add(w, y, rotations_and_shift(z, 17, 19, 10), rotations_and_shift(x, 7, 18, 3))}")
+        # a ~ b of this round is b ~ c of the next one, which majority also needs.
+        new, old = ("x", "y") if i % 2 == 0 else ("y", "x")
+        choice = f"bxor(band(bxor({f}, {g}), {e}), {g})"
+        majority = f"bxor(band({old}, {new}), {b})"
+        lines += [
+            "do",
+            f"local t = {add(h, f'0x{K[i]:08x}', w, choice, rotations(e, 6, 11, 25))}",
+            f"{d} = {add(d, 't')}",
+            f"{new} = bxor({a}, {b})",
+            f"{h} = {add('t', majority, rotations(a, 2, 13, 22))}",
+            "end",
+        ]
         names = [h] + names[:7]
     return "\n".join("\t\t" + line for line in lines)
-
-
-def state_reads():
-    return "\n".join(f"\tlocal h{i} = readu32(state, {i * 4})" for i in range(8))
 
 
 def initial_writes():
@@ -92,40 +103,41 @@ local DIGEST_SIZE = 32
 
 local band, bor, bxor = bit32.band, bit32.bor, bit32.bxor
 local rrotate, rshift, byteswap = bit32.rrotate, bit32.rshift, bit32.byteswap
-local readu32, writeu32 = buffer.readu32, buffer.writeu32
+local readu32, writeu32, writef64 = buffer.readu32, buffer.writeu32, buffer.writef64
 
 -- Compresses `blocks` consecutive blocks of `data`, starting at `offset`, into `state`.
 local function compress(state: buffer, data: buffer, offset: number, blocks: number)
-@STATE_READS@
-
-	for _ = 1, blocks do
-		local a, b, c, d, e, f, g, h = h0, h1, h2, h3, h4, h5, h6, h7
+	-- The state stays in its buffer between blocks: native code would turn locals that live
+	-- across the loop into doubles and back.
+	for at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+		local a, b, c, d = readu32(state, 0), readu32(state, 4), readu32(state, 8), readu32(state, 12)
+		local e, f, g, h = readu32(state, 16), readu32(state, 20), readu32(state, 24), readu32(state, 28)
 		local w0, w1, w2, w3, w4, w5, w6, w7
 		local w8, w9, w10, w11, w12, w13, w14, w15
-		local t
+		local x, y = 0, bxor(b, c)
 
 @ROUNDS@
 
-		h0, h1, h2, h3 = bor(h0 + a, 0), bor(h1 + b, 0), bor(h2 + c, 0), bor(h3 + d, 0)
-		h4, h5, h6, h7 = bor(h4 + e, 0), bor(h5 + f, 0), bor(h6 + g, 0), bor(h7 + h, 0)
-		offset += BLOCK_SIZE
-	end
-
 @STATE_WRITES@
+	end
 end
 
-local function initialState(): buffer
-	local state = buffer.create(DIGEST_SIZE)
+-- Makes `state` the one before any input.
+local function reset(state: buffer)
 @INITIAL_WRITES@
-	return state
 end
+
+-- The padded end of a message. Used only within `pad`, which never yields and leaves it zero.
+local TAIL = buffer.create(2 * BLOCK_SIZE)
 
 -- Pads the last `remaining` (< BLOCK_SIZE) bytes of a `length` byte message, found
 -- at `offset` in `data`, and turns `state` into the digest in place.
 local function pad(state: buffer, data: buffer, offset: number, remaining: number, length: number)
 	local blocks = if remaining < BLOCK_SIZE - 8 then 1 else 2
-	local tail = buffer.create(blocks * BLOCK_SIZE)
-	buffer.copy(tail, 0, data, offset, remaining)
+	local tail = TAIL
+	if remaining > 0 then
+		buffer.copy(tail, 0, data, offset, remaining)
+	end
 	buffer.writeu8(tail, remaining, 0x80)
 
 	-- 64-bit big-endian bit length, split so each half stays an exact integer.
@@ -134,10 +146,11 @@ local function pad(state: buffer, data: buffer, offset: number, remaining: numbe
 	writeu32(tail, lengthOffset + 4, byteswap((length % 0x20000000) * 8))
 
 	compress(state, tail, 0, blocks)
-	buffer.fill(tail, 0, 0)
-	for position = 0, DIGEST_SIZE - 4, 4 do
-		writeu32(state, position, byteswap(readu32(state, position)))
+@WIPE_TAIL@
+	if blocks > 1 then
+@WIPE_SECOND@
 	end
+@BYTE_ORDER@
 end
 
 local Hasher = {}
@@ -152,10 +165,8 @@ type HasherData = {
 
 export type Hasher = typeof(setmetatable({} :: HasherData, Hasher))
 
--- Absorbs `data`. A buffer is not retained or modified.
-function Hasher.update(self: Hasher, message: Input.Bytes)
-	Input.method(self, Hasher, "Hasher:update")
-	local data = Input.bytes(message, "Hasher:update", "data")
+-- Absorbs `data`, which is not retained or modified.
+local function absorb(self: Hasher, data: buffer)
 	local size = buffer.len(data)
 	local pendingLength = self._pendingLength
 	local offset = 0
@@ -180,8 +191,15 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 	end
 
 	local remaining = size - offset
-	buffer.copy(self._pending, 0, data, offset, remaining)
+	if remaining > 0 then
+		buffer.copy(self._pending, 0, data, offset, remaining)
+	end
 	self._pendingLength = remaining
+end
+
+function Hasher.update(self: Hasher, message: Input.Bytes)
+	Input.method(self, Hasher, "Hasher:update")
+	absorb(self, Input.bytes(message, "Hasher:update", "data"))
 end
 
 -- Returns the 32-byte digest of everything absorbed so far. Does not alter the
@@ -197,50 +215,73 @@ end
 -- Cast so freezing does not refine Hasher into a type distinct from the exported one.
 table.freeze(Hasher :: any)
 
-local Sha256 = {}
-
 -- Creates an empty incremental hasher.
-function Sha256.new(): Hasher
+local function new(): Hasher
+	local state = buffer.create(DIGEST_SIZE)
+	reset(state)
 	return setmetatable({
-		_state = initialState(),
+		_state = state,
 		_pending = buffer.create(BLOCK_SIZE),
 		_pendingLength = 0,
 		_length = 0,
 	}, Hasher)
 end
 
--- Hashes `data` in one call, returning the 32-byte digest.
-function Sha256.hash(data: buffer): buffer
-	local size = buffer.len(data)
-	local blocks = size // BLOCK_SIZE
-	local state = initialState()
-	if blocks > 0 then
-		compress(state, data, 0, blocks)
+-- Turns the state of `hasher`, which must not be used again, into the digest in place.
+local function close(hasher: Hasher): buffer
+	pad(hasher._state, hasher._pending, 0, hasher._pendingLength, hasher._length)
+	buffer.fill(hasher._pending, 0, 0)
+	return hasher._state
+end
+
+-- Turns `state`, which has absorbed `before` bytes of whole blocks, into the digest of those
+-- followed by `data` from `offset` on.
+local function finish(state: buffer, data: buffer, offset: number, before: number)
+	local size = buffer.len(data) - offset
+	local remaining = size % BLOCK_SIZE
+	local whole = size - remaining
+	if whole > 0 then
+		compress(state, data, offset, whole // BLOCK_SIZE)
 	end
-	local offset = blocks * BLOCK_SIZE
-	pad(state, data, offset, size - offset, size)
+	pad(state, data, offset + whole, remaining, before + size)
+end
+
+-- Hashes `data` in one call, returning the 32-byte digest.
+local function hash(data: buffer): buffer
+	local state = buffer.create(DIGEST_SIZE)
+	reset(state)
+	local size = buffer.len(data)
+	local whole = size - size % BLOCK_SIZE
+	if whole > 0 then
+		compress(state, data, 0, whole // BLOCK_SIZE)
+	end
+	pad(state, data, whole, size - whole, size)
 	return state
 end
 
--- Returns the digest and wipes `hasher`, which must not be used again.
-function Sha256.finish(hasher: Hasher): buffer
-	local digest = hasher:digest()
-	buffer.fill(hasher._state, 0, 0)
-	buffer.fill(hasher._pending, 0, 0)
-	return digest
-end
-
-return table.freeze(Sha256)
+return table.freeze({
+	compress = compress,
+	reset = reset,
+	finish = finish,
+	absorb = absorb,
+	close = close,
+	hash = hash,
+	new = new,
+})
 """
 
 
 def main():
     source = TEMPLATE
     for marker, text in {
-        "@STATE_READS@": state_reads(),
         "@ROUNDS@": rounds(),
-        "@STATE_WRITES@": "\n".join(f"\twriteu32(state, {i * 4}, h{i})" for i in range(8)),
+        "@STATE_WRITES@": "\n".join(
+            f"\t\twriteu32(state, {i * 4}, bor(readu32(state, {i * 4}) + {v}, 0))" for i, v in enumerate("abcdefgh")
+        ),
         "@INITIAL_WRITES@": initial_writes(),
+        "@WIPE_TAIL@": "\n".join(f"\twritef64(tail, {i}, 0)" for i in range(0, 64, 8)),
+        "@WIPE_SECOND@": "\n".join(f"\t\twritef64(tail, {i}, 0)" for i in range(64, 128, 8)),
+        "@BYTE_ORDER@": "\n".join(f"\twriteu32(state, {i * 4}, byteswap(readu32(state, {i * 4})))" for i in range(8)),
     }.items():
         source = source.replace(marker, text)
     target = Path(__file__).resolve().parent.parent / "src" / "Sha256.luau"
