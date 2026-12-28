@@ -7,6 +7,7 @@ right size to the modules behind it, which do not check again.
 init ── Envelope ── ChaCha20Poly1305
   │        └─────── Hmac ── Sha256, Sha512
   ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
+  │                       └──────── Quartic25519
   ├── X25519 ──────── ┘
   ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey
   └── Encoding, Checksum, Native, Input
@@ -217,13 +218,27 @@ RFC 8032 leaves room for implementations to disagree about odd inputs. Munire ac
 what is valid under every reading of it: canonical encodings, `S` below the group
 order, and a public key and `R` of exactly prime order. The public key check excludes the identity and points outside the prime-order subgroup.
 
-Both paths share the same decoder and subgroup predicate. The predicate uses two
-field power chains in place of multiplying the decoded point by the order. The
-first checks that the affine point lifts through the 2-isogeny. The second tests
-the fourth-power condition on that lift. See `Edwards25519.luau` for the constants
-and intermediate values. The subgroup spec compares this predicate with independent
-multiplication by the order on every torsion coset, small-order points, generated
-keys and random decodable inputs. Testing does not prove equivalence for all inputs.
+Both paths share the same decoder and subgroup predicate. The predicate uses one
+field power chain to lift the affine point through the 2-isogeny, and then tests
+the fourth-power condition `Z != 0` and `Z^((p − 1) / 4) = 1` using the exact
+Gaussian-integer quartic residue symbol `[Z / π]_4` in `Quartic25519.luau`
+(Ireland & Rosen, ch. 9). Because `p = 2^255 − 19 ≡ 5 (mod 8)`, `p` splits in
+`Z[i]` as `p = π π̄` with primary Gaussian prime `π = π_A + π_B i` satisfying
+`π_A + π_B · SQRT_MINUS_ONE ≡ 0 (mod p)`. The ring homomorphism
+`Z[i] → Z[i]/(π) ≅ F_p` sends `i` to `SQRT_MINUS_ONE`, so `π | Z` iff `p | Z`
+(returning `−1`, matching `isZero`), and for `Z ≢ 0 (mod p)` the symbol satisfies
+`[Z / π]_4 ≡ Z^((p − 1) / 4) (mod π)`. Both sides lie in `{1, i, −1, −i}`, which
+injects into `F_p^*`. Replacing `SQRT_MINUS_ONE` with its negative replaces `π`
+with `π̄`, which conjugates `[Z / π]_4` to `[Z / π]_4^(-1)` and leaves the
+`== 1` test unchanged. `tools/gen_quartic25519.py` generates the module and
+mechanically proves every IEEE-754 operation exact (peak `2^52.00` of `2^53`);
+if any in-loop range or step guard triggers (return value `−2`),
+`inPrimeOrderSubgroup` falls back to `isQuarticResidueByPow`, the original
+exponentiation, on the value it already computed. `inPrimeOrderSubgroupRef` keeps the
+whole original predicate as the reference. The norm comparison that orders each
+reciprocity step is approximate, but it only affects the step count, never the result. The subgroup and quartic specs compare
+both against independent multiplication by the order and `Field.powRoot`.
+Testing does not prove equivalence of the 2-isogeny criterion for all inputs.
 
 A prepared verifier closes over an owned copy of the encoded key and four tables of
 128 packed affine points each. The module builds the matching base table on first

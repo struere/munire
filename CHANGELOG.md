@@ -4,6 +4,12 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made one-shot Ed25519 verification 4.1% faster in native code and 3.5% faster in the
+  interpreter, where it now beats rbx-cryptography. The strict subgroup check decides its
+  fourth-power test with an exact Gaussian-integer quartic residue symbol (new
+  `Quartic25519`, generated with a mechanised 2^53 bound) in place of an exponentiation, and
+  falls back to the exponentiation whenever a guard trips. Acceptance is unchanged.
+
 - Made one-shot Ed25519 verification 3.6% faster in native code, and key generation, signing
   and X25519 public keys 1 to 3% faster, with a shorter point-decoding root, branch-free
   one-hot table selection and paired-limb canonical encoding. Acceptance, outputs and the

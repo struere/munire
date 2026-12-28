@@ -6,6 +6,7 @@
 
 local Encoding = require("./Encoding")
 local Field = require("./Field25519")
+local Quartic = require("./Quartic25519")
 
 local KEY_SIZE = 32
 local ELEMENT_SIZE = 96
@@ -616,14 +617,9 @@ local function decode(bytes: buffer): Point?
 	return { x = x, y = y, z = one(), t = t }
 end
 
--- Whether an affine point from `decode` has order exactly L, from public values in variable time.
--- E(F_p) is Z/8 x Z/L, so this asks whether A is in 8 E. With u = (1 + y) / (1 - y) on the
--- Montgomery curve, A is in 2 E exactly when u is a square, that is when 1 + d y^2 is. The
--- 2-isogeny psi onto curve25519 then has a preimage A' of A, and A is in 8 E exactly when A' is in
--- 4 E' + ker psi. E'(F_p) has the 2-part Z/2 x Z/4, and the reduced 4-Tate pairing with Q decides
--- this: A' qualifies exactly when (x(A') - x(2 Q)) l(A')^2 is a fourth power, where l is the
--- tangent at Q. Both preimages give the same answer. See docs/DESIGN.md.
-local function inPrimeOrderSubgroup(a: Point): boolean
+-- Shared 2-isogeny lift and Z computation for both subgroup predicates. Returns true if
+-- A lifts and writes Z into SUBGROUP_M.
+local function subgroupValue(a: Point): boolean
 	local x, y = a.x, a.y
 	if isZero(x) then
 		return false
@@ -682,15 +678,49 @@ local function inPrimeOrderSubgroup(a: Point): boolean
 	mul(m, m, shifted)
 	mul(dd, dd, d)
 	mul(m, m, dd)
+	return true
+end
+
+-- Reference quartic-character test via exponentiation: Z != 0 and Z^((p - 1) / 4) == 1.
+local function isQuarticResidueByPow(m: buffer): boolean
 	if isZero(m) then
 		return false
 	end
+	local k = SUBGROUP_K
 	-- Z^((p - 1) / 4) = (Z^((p - 5) / 8))^2 Z.
 	Field.powRoot(k, m)
 	square(k, k)
 	mul(k, k, m)
 	sub(k, k, ONE)
 	return isZero(k)
+end
+
+-- Whether an affine point from `decode` has order exactly L, from public values in variable time.
+-- E(F_p) is Z/8 x Z/L, so this asks whether A is in 8 E. With u = (1 + y) / (1 - y) on the
+-- Montgomery curve, A is in 2 E exactly when u is a square, that is when 1 + d y^2 is. The
+-- 2-isogeny psi onto curve25519 then has a preimage A' of A, and A is in 8 E exactly when A' is in
+-- 4 E' + ker psi. E'(F_p) has the 2-part Z/2 x Z/4, and the reduced 4-Tate pairing with Q decides
+-- this: A' qualifies exactly when (x(A') - x(2 Q)) l(A')^2 is a fourth power, where l is the
+-- tangent at Q. Both preimages give the same answer. Tests the quartic character using the exact
+-- Gaussian-integer quartic residue symbol [Z / pi]_4 in Quartic25519, falling back to
+-- exponentiation if a safety guard triggers. See docs/DESIGN.md.
+local function inPrimeOrderSubgroup(a: Point): boolean
+	if not subgroupValue(a) then
+		return false
+	end
+	local symbol = Quartic.symbolField(SUBGROUP_M)
+	if symbol ~= -2 then
+		return symbol == 0
+	end
+	return isQuarticResidueByPow(SUBGROUP_M)
+end
+
+-- Reference subgroup predicate using Field.powRoot directly. Kept for specs and fallback testing.
+local function inPrimeOrderSubgroupRef(a: Point): boolean
+	if not subgroupValue(a) then
+		return false
+	end
+	return isQuarticResidueByPow(SUBGROUP_M)
 end
 
 -- The definition: L A is the identity, x = 0 and y = 1. Kept to test the fast check.
@@ -902,6 +932,7 @@ return table.freeze({
 	checkSplit = checkSplit,
 	signedDigits = signedDigits,
 	inPrimeOrderSubgroup = inPrimeOrderSubgroup,
+	inPrimeOrderSubgroupRef = inPrimeOrderSubgroupRef,
 	buildComb = buildComb,
 	subtractMultipleWithComb = subtractMultipleWithComb,
 	hasPrimeOrderByMultiplying = hasPrimeOrderByMultiplying,

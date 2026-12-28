@@ -153,6 +153,7 @@ local function main()
 	runAll({
 		{ program = PYTHON, arguments = { "tests/Interop/hashes.py" } },
 		{ program = PYTHON, arguments = { "tools/convert_wycheproof.py", "--check" } },
+		{ program = PYTHON, arguments = { "tools/check_quartic.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/edge_hashes.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/chaskey.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/chacha.py" } },
