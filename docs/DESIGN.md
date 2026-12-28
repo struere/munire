@@ -8,7 +8,7 @@ init ── Envelope ── ChaCha20Poly1305
   │        └─────── Hmac ── Sha256, Sha512
   ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
   ├── X25519 ──────── ┘
-  ├── AesGcm, Blake2s, Blake3
+  ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey
   └── Encoding, Checksum, Native, Input
 ```
 
@@ -75,11 +75,28 @@ Other results worth keeping:
 
 - Loops are unrolled wherever their variables would not fit in registers, since native code
   writes them all back at the end of each pass. ChaCha20-Poly1305 nearly doubled.
+- `ChaCha20Poly1305.luau` keeps its 8-, 12- and 20-round block kernels in one module,
+  emitted from the same template in `tools/gen_arx.py` into named generated regions. The
+  private `authenticate`, `sealToWith`, `openFromWith` and `xorStream` helpers take the
+  block function as a parameter, so Poly1305 and the AEAD composition have a single source.
 - A function can also be too large. All 80 rounds of SHA-512 in one body exceed the
   compiler's limits, and it then runs interpreted, 20 times slower, without a warning. The
   release gate times each hot function both ways to catch this.
 - Copying module-level tables to locals before a loop made AES 10% faster.
 - Precomputing the SHA-512 schedule in a buffer was slower than sixteen rolling locals.
+
+## Ascon
+
+`src/Ascon.luau` implements the final NIST SP 800-232 (August 2025) variants:
+Ascon-AEAD128, Ascon-Hash256, Ascon-XOF128 and Ascon-CXOF128. Because SP 800-232 is
+little-endian and Luau's `bit32` library is 32-bit, each 64-bit state lane uses the
+bit-interleaved `bi32` representation (even bits in word 0, odd bits in word 1).
+Every 64-bit rotation becomes two 32-bit rotations, and the 5-bit S-box runs bitsliced
+across both halves. Branch-free helpers convert on absorb and squeeze.
+`tools/gen_ascon.py` emits the unrolled 12-round (`p12`) and 8-round (`p8`)
+permutations with all ten 32-bit state halves in locals. Decryption verifies the full
+16-byte tag before allocating or writing plaintext, reusing a saved post-AD state in
+the module-level scratch buffer, which is wiped before every return.
 
 ## Curve implementation
 
@@ -153,6 +170,20 @@ The generated squaring loop loads its input once, carries after every square
 and stores only the final result. It supports aliased input and output.
 The inversion spec also uses that chain as an independent reference.
 
+## Chaskey-12
+
+`src/Chaskey.luau` implements the 12-round Chaskey MAC (ISO/IEC 29192-6:2019) with a
+shared kernel that serves both one-shot and prepared calls. The 12-round ARX permutation
+is fully unrolled by `tools/gen_chaskey.py` so native code keeps all four 32-bit state
+words in registers without loop spills, wrapping additions as `bit32.bor(a + b, 0)`.
+
+The kernel returns the four tag words directly so `verify` allocates nothing and compares
+all four words without an early exit. Partial final blocks (including empty messages) are
+copied into a 16-byte module-level scratch buffer, padded with `0x01`, loaded as four
+little-endian words, and immediately zeroed before returning. On the one-shot path,
+derived subkeys live only in local numbers. `prepare` copies the key words and derives
+`K1` and `K2` once into a frozen record, leaving no reference to the caller's key buffer.
+
 ## Side channels
 
 Luau promises nothing about timing, so neither does Munire. Within that limit:
@@ -218,3 +249,25 @@ multiplications. The generator checks bounds for the product, both reciprocals
 and their use in encoding. The encoder clears the product, reciprocal, temporary
 coordinate and both projective points before returning the two encodings.
 The challenge still hashes the commitment, public key and message in that order.
+
+## Xoodyak and SPARKLE
+
+`src/Xoodyak.luau` implements the Xoodoo[12] permutation and the Cyclist mode from the
+NIST Lightweight Cryptography final-round submission (`xoodyak.zip`). All twelve rounds
+are emitted unrolled by `tools/gen_xoodoo.py` with the twelve 32-bit state words in locals
+and the plane permutations tracked in the generator. Xoodoo uses no additions, so no
+wrapping `bor(a + b, 0)` is needed. Keyed operations hold the 48-byte state in a single
+module-level buffer wiped before return; `open` verifies all four tag words without an
+early exit and wipes its output buffer on failure. `newXoodyakHash()` holds back up to one
+full 16-byte block so `digest` never finalizes the hasher and `update` may follow.
+
+`src/Sparkle.luau` implements the SPARKLE384 permutation, Esch256 hash and Schwaemm256-128
+AEAD from the NIST Lightweight Cryptography final-round submission (`sparkle.zip`).
+`tools/gen_sparkle.py` emits steps 0–6 as `sparkle7` and steps 7–10 as `sparkleTail4`,
+with `sparkle11` calling both so the hot 7-step loop stays compact enough for Luau's
+native compiler while tracking the branch swap in the generator. Every 32-bit addition
+wraps with `bor(a + b, 0)`. An 80-byte module-level buffer holds the 48-byte state and a
+32-byte padding block, wiped before return. `schwaemmOpen` checks all four tag words
+without an early exit and wipes its output buffer on failure. `newEsch256()` holds back
+up to one full 16-byte block because full and padded final blocks use different domain
+separation constants (`M2` and `M1`).

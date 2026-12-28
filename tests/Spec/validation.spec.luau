@@ -77,6 +77,30 @@ checkArgs(
 	{ { name = "key" }, { name = "sealed" }, { name = "aad", optional = true } }
 )
 
+checkArgs("chacha8poly1305.seal", Munire.chacha8poly1305.seal, { k32, n12, empty, empty }, {
+	{ name = "key" },
+	{ name = "nonce" },
+	{ name = "plaintext" },
+	{ name = "aad", optional = true },
+})
+checkArgs("chacha8poly1305.open", Munire.chacha8poly1305.open, { k32, n12, empty, empty }, {
+	{ name = "key" },
+	{ name = "nonce" },
+	{ name = "sealed" },
+	{ name = "aad", optional = true },
+})
+checkArgs("chacha12poly1305.seal", Munire.chacha12poly1305.seal, { k32, n12, empty, empty }, {
+	{ name = "key" },
+	{ name = "nonce" },
+	{ name = "plaintext" },
+	{ name = "aad", optional = true },
+})
+checkArgs("chacha12poly1305.open", Munire.chacha12poly1305.open, { k32, n12, empty, empty }, {
+	{ name = "key" },
+	{ name = "nonce" },
+	{ name = "sealed" },
+	{ name = "aad", optional = true },
+})
 checkArgs("chacha20poly1305.seal", Munire.chacha20poly1305.seal, { k32, n12, empty, empty }, {
 	{ name = "key" },
 	{ name = "nonce" },
@@ -89,6 +113,36 @@ checkArgs("chacha20poly1305.open", Munire.chacha20poly1305.open, { k32, n12, emp
 	{ name = "sealed" },
 	{ name = "aad", optional = true },
 })
+for _, name in { "chacha8", "chacha12", "chacha20" } do
+	local stream = (Munire :: any)[name]
+	checkArgs(`{name}.xor`, stream.xor, { k32, n12, empty, 0 }, {
+		{ name = "key" },
+		{ name = "nonce" },
+		{ name = "data" },
+	})
+	for _, badCounter in
+		{
+			{ label = "string", value = "0" :: any },
+			{ label = "table", value = {} :: any },
+			{ label = "boolean", value = true :: any },
+			{ label = "negative", value = -1 :: any },
+			{ label = "fraction", value = 1.5 :: any },
+			{ label = "overflow", value = 0x100000000 :: any },
+			{ label = "nan", value = 0 / 0 :: any },
+			{ label = "huge", value = math.huge :: any },
+		}
+	do
+		expectError(
+			`{name}.xor arg counter={badCounter.label}`,
+			"counter",
+			stream.xor,
+			k32,
+			n12,
+			empty,
+			badCounter.value
+		)
+	end
+end
 checkArgs("xchacha20poly1305.seal", Munire.xchacha20poly1305.seal, { k32, n24, empty, empty }, {
 	{ name = "key" },
 	{ name = "nonce" },
@@ -113,11 +167,47 @@ checkArgs("aesgcm.open", Munire.aesgcm.open, { k16, n12, empty, empty }, {
 	{ name = "sealed" },
 	{ name = "aad", optional = true },
 })
+checkArgs("asconAead128.seal", Munire.asconAead128.seal, { k16, buffer.create(16), empty, empty }, {
+	{ name = "key" },
+	{ name = "nonce" },
+	{ name = "plaintext" },
+	{ name = "aad", optional = true },
+})
+checkArgs("asconAead128.open", Munire.asconAead128.open, { k16, buffer.create(16), empty, empty }, {
+	{ name = "key" },
+	{ name = "nonce" },
+	{ name = "sealed" },
+	{ name = "aad", optional = true },
+})
 
 checkArgs("sha256", Munire.sha256, { empty }, { { name = "message" } })
 checkArgs("sha512", Munire.sha512, { empty }, { { name = "message" } })
 checkArgs("blake2s", Munire.blake2s, { empty }, { { name = "message" } })
 checkArgs("blake3", Munire.blake3, { empty }, { { name = "message" } })
+checkArgs("asconHash256", Munire.asconHash256, { empty }, { { name = "message" } })
+checkArgs("asconXof128", Munire.asconXof128, { empty, 32 }, { { name = "message" } })
+checkArgs("asconCxof128", Munire.asconCxof128, { empty, 32, empty }, { { name = "message" } })
+for _, bad in BAD_OPTIONAL do
+	expectError(
+		`asconCxof128 arg customization={bad.label}`,
+		"customization",
+		Munire.asconCxof128,
+		empty,
+		32,
+		bad.value
+	)
+end
+for _, badLen in
+	{
+		{ label = "nil", value = nil :: any },
+		{ label = "table", value = {} :: any },
+		{ label = "boolean", value = true :: any },
+		{ label = "string", value = "32" :: any },
+	}
+do
+	expectError(`asconXof128 arg length={badLen.label}`, "length", Munire.asconXof128, empty, badLen.value)
+	expectError(`asconCxof128 arg length={badLen.label}`, "length", Munire.asconCxof128, empty, badLen.value, empty)
+end
 
 checkArgs("hmacSha256", Munire.hmacSha256, { empty, empty }, { { name = "key" }, { name = "message" } })
 checkArgs("hmacSha512", Munire.hmacSha512, { empty, empty }, { { name = "key" }, { name = "message" } })
@@ -131,6 +221,17 @@ checkArgs("verifyHmacSha512", Munire.verifyHmacSha512, { empty, empty, empty }, 
 	{ name = "message" },
 	{ name = "tag" },
 })
+checkArgs("chaskey12.prepare", Munire.chaskey12.prepare, { k16 }, { { name = "key" } })
+checkArgs("chaskey12.mac", Munire.chaskey12.mac, { k16, empty }, { { name = "key" }, { name = "message" } })
+checkArgs("chaskey12.verify", Munire.chaskey12.verify, { k16, empty, k16 }, {
+	{ name = "key" },
+	{ name = "message" },
+	{ name = "tag" },
+})
+local preparedMac = Munire.chaskey12.prepare(k16)
+assert(table.isfrozen(preparedMac), "prepared Mac table is frozen")
+checkArgs("chaskey12 prepared mac", preparedMac.mac, { empty }, { { name = "message" } })
+checkArgs("chaskey12 prepared verify", preparedMac.verify, { empty, k16 }, { { name = "message" }, { name = "tag" } })
 
 -- hkdfSha256: length argument is a number, so test nil, table, boolean, and string separately
 checkArgs("hkdfSha256", Munire.hkdfSha256, { empty, empty, empty, 32 }, {
@@ -186,8 +287,15 @@ for _, badSize in { 0, 1, 15, 16, 31, 33, 64 } do
 	local badKey = buffer.create(badSize)
 	expectError(`encrypt key size={badSize}`, "key", Munire.encrypt, badKey, empty)
 	expectError(`decrypt key size={badSize}`, "key", Munire.decrypt, badKey, empty)
+	expectError(`chacha8poly1305.seal key size={badSize}`, "key", Munire.chacha8poly1305.seal, badKey, n12, empty)
+	expectError(`chacha8poly1305.open key size={badSize}`, "key", Munire.chacha8poly1305.open, badKey, n12, empty)
+	expectError(`chacha12poly1305.seal key size={badSize}`, "key", Munire.chacha12poly1305.seal, badKey, n12, empty)
+	expectError(`chacha12poly1305.open key size={badSize}`, "key", Munire.chacha12poly1305.open, badKey, n12, empty)
 	expectError(`chacha20poly1305.seal key size={badSize}`, "key", Munire.chacha20poly1305.seal, badKey, n12, empty)
 	expectError(`chacha20poly1305.open key size={badSize}`, "key", Munire.chacha20poly1305.open, badKey, n12, empty)
+	expectError(`chacha8.xor key size={badSize}`, "key", Munire.chacha8.xor, badKey, n12, empty)
+	expectError(`chacha12.xor key size={badSize}`, "key", Munire.chacha12.xor, badKey, n12, empty)
+	expectError(`chacha20.xor key size={badSize}`, "key", Munire.chacha20.xor, badKey, n12, empty)
 	expectError(`xchacha20poly1305.seal key size={badSize}`, "key", Munire.xchacha20poly1305.seal, badKey, n24, empty)
 	expectError(`xchacha20poly1305.open key size={badSize}`, "key", Munire.xchacha20poly1305.open, badKey, n24, empty)
 	expectError(`ed25519.publicKey seed size={badSize}`, "seed", Munire.ed25519.publicKey, badKey)
@@ -207,10 +315,31 @@ for _, badSize in { 0, 1, 15, 17, 23, 25, 31, 33, 64 } do
 	local badKey = buffer.create(badSize)
 	expectError(`aesgcm.seal key size={badSize}`, "key", Munire.aesgcm.seal, badKey, n12, empty)
 	expectError(`aesgcm.open key size={badSize}`, "key", Munire.aesgcm.open, badKey, n12, empty)
+	expectError(`chaskey12.prepare key size={badSize}`, "key", Munire.chaskey12.prepare, badKey)
+	expectError(`chaskey12.mac key size={badSize}`, "key", Munire.chaskey12.mac, badKey, empty)
+	expectError(`chaskey12.verify key size={badSize}`, "key", Munire.chaskey12.verify, badKey, empty, k16)
 end
 
 for _, badSize in { 0, 1, 11, 13, 24, 32 } do
 	local badNonce = buffer.create(badSize)
+	expectError(`chacha8poly1305.seal nonce size={badSize}`, "nonce", Munire.chacha8poly1305.seal, k32, badNonce, empty)
+	expectError(`chacha8poly1305.open nonce size={badSize}`, "nonce", Munire.chacha8poly1305.open, k32, badNonce, empty)
+	expectError(
+		`chacha12poly1305.seal nonce size={badSize}`,
+		"nonce",
+		Munire.chacha12poly1305.seal,
+		k32,
+		badNonce,
+		empty
+	)
+	expectError(
+		`chacha12poly1305.open nonce size={badSize}`,
+		"nonce",
+		Munire.chacha12poly1305.open,
+		k32,
+		badNonce,
+		empty
+	)
 	expectError(
 		`chacha20poly1305.seal nonce size={badSize}`,
 		"nonce",
@@ -227,6 +356,9 @@ for _, badSize in { 0, 1, 11, 13, 24, 32 } do
 		badNonce,
 		empty
 	)
+	expectError(`chacha8.xor nonce size={badSize}`, "nonce", Munire.chacha8.xor, k32, badNonce, empty)
+	expectError(`chacha12.xor nonce size={badSize}`, "nonce", Munire.chacha12.xor, k32, badNonce, empty)
+	expectError(`chacha20.xor nonce size={badSize}`, "nonce", Munire.chacha20.xor, k32, badNonce, empty)
 	expectError(`aesgcm.seal nonce size={badSize}`, "nonce", Munire.aesgcm.seal, k16, badNonce, empty)
 	expectError(`aesgcm.open nonce size={badSize}`, "nonce", Munire.aesgcm.open, k16, badNonce, empty)
 end
@@ -252,7 +384,7 @@ for _, badSize in { 0, 1, 12, 23, 25, 32 } do
 end
 
 -- Hashers check their argument, and that they were called with a colon
-for _, name in { "newSha256", "newSha512", "newBlake2s", "newBlake3" } do
+for _, name in { "newSha256", "newSha512", "newBlake2s", "newBlake3", "newAsconHash256" } do
 	local hasher = (Munire :: any)[name]()
 	checkArgs(`{name}:update`, hasher.update, { hasher, empty }, { { name = "hasher" }, { name = "data" } })
 	expectError(`{name}.digest()`, "colon", hasher.digest)
@@ -273,11 +405,29 @@ do
 	expectHere("encrypt", debug.info(1, "l"), function()
 		M.encrypt("short", "")
 	end)
+	expectHere("chacha8poly1305.seal", debug.info(1, "l"), function()
+		M.chacha8poly1305.seal("short", n12, "")
+	end)
+	expectHere("chacha12.xor", debug.info(1, "l"), function()
+		M.chacha12.xor("short", n12, "")
+	end)
+	expectHere("chacha12.xor counter", debug.info(1, "l"), function()
+		M.chacha12.xor(k32, n12, "", -1)
+	end)
 	expectHere("aesgcm.seal", debug.info(1, "l"), function()
 		M.aesgcm.seal("short", n12, "")
 	end)
 	expectHere("hkdfSha256", debug.info(1, "l"), function()
 		M.hkdfSha256("", "", "", -1)
+	end)
+	expectHere("asconXof128", debug.info(1, "l"), function()
+		M.asconXof128("", -1)
+	end)
+	expectHere("asconCxof128", debug.info(1, "l"), function()
+		M.asconCxof128("", 32, string.rep("z", 257))
+	end)
+	expectHere("asconAead128.seal", debug.info(1, "l"), function()
+		M.asconAead128.seal("short", buffer.create(16), "")
 	end)
 	expectHere("unhex", debug.info(1, "l"), function()
 		M.encoding.unhex("0")
@@ -287,6 +437,107 @@ do
 	end)
 	expectHere("Hasher:digest", debug.info(1, "l"), function()
 		M.newBlake3().digest()
+	end)
+end
+
+-- Xoodyak and SPARKLE (NIST LWC finalists)
+do
+	local n16 = buffer.create(16)
+	local n32 = buffer.create(32)
+	checkArgs("xoodyak.seal", Munire.xoodyak.seal, { k16, n16, empty, empty }, {
+		{ name = "key" },
+		{ name = "nonce" },
+		{ name = "plaintext" },
+		{ name = "aad", optional = true },
+	})
+	checkArgs("xoodyak.open", Munire.xoodyak.open, { k16, n16, empty, empty }, {
+		{ name = "key" },
+		{ name = "nonce" },
+		{ name = "sealed" },
+		{ name = "aad", optional = true },
+	})
+	checkArgs("schwaemm256128.seal", Munire.schwaemm256128.seal, { k16, n32, empty, empty }, {
+		{ name = "key" },
+		{ name = "nonce" },
+		{ name = "plaintext" },
+		{ name = "aad", optional = true },
+	})
+	checkArgs("schwaemm256128.open", Munire.schwaemm256128.open, { k16, n32, empty, empty }, {
+		{ name = "key" },
+		{ name = "nonce" },
+		{ name = "sealed" },
+		{ name = "aad", optional = true },
+	})
+	checkArgs("xoodyakHash", Munire.xoodyakHash, { empty }, { { name = "message" } })
+	checkArgs("esch256", Munire.esch256, { empty }, { { name = "message" } })
+
+	for _, badSize in { 0, 1, 15, 17, 24, 32 } do
+		local badBuf = buffer.create(badSize)
+		expectError(`xoodyak.seal key size={badSize}`, "key", Munire.xoodyak.seal, badBuf, n16, empty)
+		expectError(`xoodyak.open key size={badSize}`, "key", Munire.xoodyak.open, badBuf, n16, empty)
+		expectError(`xoodyak.seal nonce size={badSize}`, "nonce", Munire.xoodyak.seal, k16, badBuf, empty)
+		expectError(`xoodyak.open nonce size={badSize}`, "nonce", Munire.xoodyak.open, k16, badBuf, empty)
+		expectError(`schwaemm256128.seal key size={badSize}`, "key", Munire.schwaemm256128.seal, badBuf, n32, empty)
+		expectError(`schwaemm256128.open key size={badSize}`, "key", Munire.schwaemm256128.open, badBuf, n32, empty)
+	end
+	for _, badSize in { 0, 1, 12, 16, 24, 31, 33 } do
+		local badNonce = buffer.create(badSize)
+		expectError(
+			`schwaemm256128.seal nonce size={badSize}`,
+			"nonce",
+			Munire.schwaemm256128.seal,
+			k16,
+			badNonce,
+			empty
+		)
+		expectError(
+			`schwaemm256128.open nonce size={badSize}`,
+			"nonce",
+			Munire.schwaemm256128.open,
+			k16,
+			badNonce,
+			empty
+		)
+	end
+	for _, name in { "newXoodyakHash", "newEsch256" } do
+		local hasher = (Munire :: any)[name]()
+		checkArgs(`{name}:update`, hasher.update, { hasher, empty }, { { name = "hasher" }, { name = "data" } })
+		expectError(`{name}.digest()`, "colon", hasher.digest)
+		expectError(`{name}.update(data)`, "colon", hasher.update, "data")
+	end
+
+	-- Exact error formatting and caller-line attribution.
+	local ok, err = pcall(function()
+		return Munire.schwaemm256128.seal(k16, n12, empty)
+	end)
+	assert(not ok and string.find(tostring(err), "Munire%.schwaemm256128%.seal: nonce must be 32 bytes, got 12"))
+
+	local function expectHere(name: string, line: number, fn: () -> ())
+		local ran, problem = pcall(fn :: () -> any)
+		local here = `validation.spec[%w%.]*:{line + 1}: Munire%.`
+		assert(
+			not ran and string.find(tostring(problem), here) ~= nil,
+			`{name}: error must point at the caller, got {problem}`
+		)
+	end
+	local M: any = Munire
+	expectHere("xoodyak.seal", debug.info(1, "l"), function()
+		M.xoodyak.seal("short", n16, "")
+	end)
+	expectHere("schwaemm256128.seal", debug.info(1, "l"), function()
+		M.schwaemm256128.seal(k16, n12, "")
+	end)
+	expectHere("xoodyakHash", debug.info(1, "l"), function()
+		M.xoodyakHash(1)
+	end)
+	expectHere("esch256", debug.info(1, "l"), function()
+		M.esch256(1)
+	end)
+	expectHere("newXoodyakHash:update", debug.info(1, "l"), function()
+		M.newXoodyakHash():update(1)
+	end)
+	expectHere("newEsch256:digest", debug.info(1, "l"), function()
+		M.newEsch256().digest()
 	end)
 end
 

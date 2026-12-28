@@ -9,8 +9,11 @@ Munire provides hashing, MACs, key derivation, authenticated encryption, signatu
 - [Encrypting data](#encrypting-data)
 - [Hashes](#hashes)
 - [HMAC](#hmac)
+- [Chaskey-12](#chaskey-12)
 - [HKDF](#hkdf)
 - [Ciphers with your own nonces](#ciphers-with-your-own-nonces)
+- [Stream ciphers (unauthenticated)](#stream-ciphers-unauthenticated)
+- [Xoodyak and SPARKLE](#xoodyak-and-sparkle)
 - [Keys and nonces](#keys-and-nonces)
 - [Ed25519](#ed25519)
 - [X25519](#x25519)
@@ -64,7 +67,7 @@ The examples below assume `Munire` has been required as shown above.
 - Munire never keeps or modifies a buffer you pass in.
 - Every function checks its arguments. Mistakes in the calling code raise an error that starts with `Munire.`, names the argument and points at your line. Data that is merely not authentic gives `nil` or `false`. See [Errors](#errors).
 - The public module tables are frozen. `Munire.VERSION` is the release version.
-- Exported types are `Bytes`, `Hasher`, `Aead`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
+- Exported types are `Bytes`, `Hasher`, `Aead`, `StreamCipher`, `Mac`, `Chaskey`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
 
 ```luau
 local data: Munire.Bytes = buffer.fromstring("payload")
@@ -108,8 +111,11 @@ The nonce is derived from the key, the message, the `aad` and a salt that Munire
 | `sha512(message)` | `newSha512()` | 64 | SHA-512 |
 | `blake2s(message)` | `newBlake2s()` | 32 | unkeyed BLAKE2s-256 |
 | `blake3(message)` | `newBlake3()` | 32 | unkeyed BLAKE3, default hash mode |
+| `asconHash256(message)` | `newAsconHash256()` | 32 | Ascon-Hash256 (NIST SP 800-232) |
 
-All four constructors return the same type, `Hasher`, with two methods:
+Prefer SHA-256 or BLAKE3 for general Luau workloads. Ascon-Hash256 is the hash from NIST's lightweight-cryptography standard ([SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final)) and is suited to interoperating with constrained devices.
+
+All five constructors return the same type, `Hasher`, with two methods:
 
 - `hasher:update(data: Bytes)` adds bytes.
 - `hasher:digest(): buffer` returns a fresh digest of everything added so far. It does not finalize the hasher, so you can keep updating it.
@@ -129,6 +135,18 @@ assert(hex(hasher:digest()) == hex(Munire.sha256("abc")))
 ```
 
 A plain hash does not authenticate anything, because anyone can compute it. Do not build a MAC as `sha256(key .. message)`; use HMAC. Do not use these hashes to store passwords.
+
+### Extendable-output functions
+
+```text
+Munire.asconXof128(message: Bytes, length: number): buffer
+Munire.asconCxof128(message: Bytes, length: number, customization: Bytes?): buffer
+```
+
+These implement Ascon-XOF128 and Ascon-CXOF128 from [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) (final, August 2025).
+
+- `length`: an integer from `0` to `1073741824` (2^30, Luau's buffer limit). Anything else raises an error. A shorter output is always a prefix of a longer output for the same inputs.
+- `customization` (`asconCxof128` only): optional domain-separation bytes, up to `256` bytes (2048 bits). Leaving it out is the same as passing `""`. Longer values raise an error. Ascon-CXOF128 with empty customization is distinct from Ascon-XOF128.
 
 ## HMAC
 
@@ -159,6 +177,46 @@ end
 
 A valid tag does not show that a message is new. Include a timestamp, sequence number or request ID in the authenticated bytes and check it to prevent replay.
 
+## Chaskey-12
+
+Chaskey-12 is a fast message authentication code for short messages between parties that
+share a 128-bit (16-byte) secret key. It is standardized in ISO/IEC 29192-6:2019. Its
+security target is lower than HMAC-SHA256's: about 2^80 offline work, and only while each
+key stays within the data limit below. Use HMAC-SHA256 by default, and when
+interoperability matters. Choose Chaskey-12 only when the speed of authenticating many
+short messages matters more.
+
+| Function | Returns |
+| --- | --- |
+| `chaskey12.mac(key: Bytes, message: Bytes)` | 16-byte tag |
+| `chaskey12.verify(key: Bytes, message: Bytes, tag: Bytes)` | boolean |
+| `chaskey12.prepare(key: Bytes)` | frozen `Mac` object |
+
+Keys must be exactly 16 bytes; any other length raises an error. Tags are always the full
+16 bytes with no truncation option. `verify` returns `false` for any tag of a different
+length and compares all words without an early exit, though Luau gives no timing guarantee.
+
+For repeated messages under one key, call `prepare` once to copy the key and derive the
+subkeys `K1` and `K2`. Its methods are called with a dot, not a colon:
+
+```luau
+local mac = Munire.chaskey12.prepare(key)
+local tag = mac.mac(body)
+assert(mac.verify(body, tag))
+```
+
+Changing your key buffer after calling `prepare` does not change the prepared object's
+output. The prepared `mac` path performs no subkey derivation and allocates only the
+returned 16-byte tag; `verify` allocates nothing.
+
+The designers restrict the total number of blocks authenticated under a single key to at
+most 2^48 (4 petabytes, at 16 bytes per block) before rekeying. Chaskey is an
+Even–Mansour construction, so an attacker's offline work times the data seen under one key
+is bounded by about 2^128. The limit keeps the required work near 2^80 (Mouha et al.,
+SAC 2014, [ePrint 2014/386](https://eprint.iacr.org/2014/386)). The 12-round variant gives
+a larger security margin against cryptanalysis of the permutation than the original
+8-round design (Mouha, [ePrint 2015/1182](https://eprint.iacr.org/2015/1182)).
+
 ## HKDF
 
 ```text
@@ -188,8 +246,11 @@ Prefer [`encrypt`](#encrypting-data). Use these when a protocol dictates the cip
 | Cipher | Key bytes | Nonce bytes | Tag bytes |
 | --- | --- | --- | --- |
 | `chacha20poly1305` | 32 | 12 | 16 |
+| `chacha12poly1305` | 32 | 12 | 16 |
+| `chacha8poly1305` | 32 | 12 | 16 |
 | `xchacha20poly1305` | 32 | 24 | 16 |
 | `aesgcm` | 16, 24 or 32 | 12 | 16 |
+| `asconAead128` | 16 | 16 | 16 |
 
 ```text
 cipher.seal(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
@@ -201,7 +262,11 @@ cipher.open(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
 - Both raise an error for a wrong key or nonce size.
 - Leaving out `aad` is the same as passing an empty one.
 
-ChaCha20-Poly1305 is the better default here. It is faster, and the AES implementation uses table lookups that depend on secret data. The 24-byte nonce of XChaCha20-Poly1305 is long enough to pick at random, if you have a secure random source.
+`encrypt` and `chacha20poly1305` remain the recommended defaults. `chacha20poly1305` is faster than AES here, and the AES implementation uses table lookups that depend on secret data. The 24-byte nonce of XChaCha20-Poly1305 is long enough to pick at random, if you have a secure random source.
+
+`chacha12poly1305` and `chacha8poly1305` use the RFC 8439 section 2.8 construction with the 20-round block function replaced by 12 or 8 rounds everywhere, including the Poly1305 one-time key derived from block 0. There are no extended-nonce variants. ChaCha12 keeps a smaller security margin than ChaCha20. For ChaCha8, the best published cryptanalysis reaches 7 of its 8 rounds (beginning with [Aumasson et al., FSE 2008 / ePrint 2007/472](https://eprint.iacr.org/2007/472) and later differential-linear improvements), so use it only where speed matters more than margin. See also [Aumasson, *Too Much Crypto* (ePrint 2019/1492)](https://eprint.iacr.org/2019/1492) for the rationale behind reduced-round ChaCha.
+
+`asconAead128` implements the final [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) lightweight-cryptography standard, suited to interoperating with constrained devices. Nonces must never repeat under the same key, and tags are always the full 16 bytes with no truncation. Keep `encrypt` or `chacha20poly1305` as the default for general Luau workloads.
 
 ```luau
 local cipher = Munire.chacha20poly1305
@@ -216,6 +281,49 @@ local function open(key: buffer, nonce: buffer, sealed: buffer): string?
 	return if plaintext then buffer.tostring(plaintext) else nil
 end
 ```
+
+## Stream ciphers (unauthenticated)
+
+```text
+cipher.xor(key: Bytes, nonce: Bytes, data: Bytes, counter: number?): buffer
+```
+
+| Cipher | Rounds | Key bytes | Nonce bytes |
+| --- | --- | --- | --- |
+| `chacha20` | 20 | 32 | 12 |
+| `chacha12` | 12 | 32 | 12 |
+| `chacha8` | 8 | 32 | 12 |
+
+Each uses the RFC 8439 sections 2.3 and 2.4 state layout: a 32-bit block counter in word 12 and a 96-bit nonce in words 13 to 15. `counter` defaults to `0` and must be an integer from `0` to `2^32 - 1`. Calling `xor` raises an error if the data would need a block counter above `2^32 - 1`; the counter never wraps. It returns a new buffer and never modifies the input.
+
+**Raw stream ciphers provide no authentication.** Anyone who can modify ciphertext can flip plaintext bits undetected. Prefer `encrypt` or `chacha20poly1305` unless you are implementing a protocol that adds its own authentication. **Never reuse a `(key, nonce)` pair** for overlapping counter ranges: XORing two ciphertexts encrypted with the same keystream reveals the XOR of their plaintexts.
+
+The same round-count margins apply: `chacha20` is the recommended default, `chacha12` keeps a smaller security margin than `chacha20`, and for `chacha8` the best published cryptanalysis reaches 7 of its 8 rounds ([ePrint 2007/472](https://eprint.iacr.org/2007/472)).
+
+```luau
+-- Encryption and decryption are the same operation.
+local ciphertext = Munire.chacha20.xor(key, nonce, "hello", 0)
+local plaintext = Munire.chacha20.xor(key, nonce, ciphertext, 0)
+```
+
+## Xoodyak and SPARKLE
+
+Xoodyak and SPARKLE (Schwaemm256-128 and Esch256) were finalists in the NIST Lightweight Cryptography standardization process. NIST selected Ascon (SP 800-232) as the standard. Keep `encrypt` and `chacha20poly1305` as the default AEAD choices, and SHA-256 or BLAKE3 as the default hashes, unless a protocol specifically requires Xoodyak or SPARKLE.
+
+| AEAD | Key bytes | Nonce bytes | Tag bytes |
+| --- | --- | --- | --- |
+| `xoodyak` | 16 | 16 | 16 |
+| `schwaemm256128` | 16 | 32 | 16 |
+
+| One-shot | Streaming constructor | Digest bytes | Algorithm |
+| --- | --- | --- | --- |
+| `xoodyakHash(message)` | `newXoodyakHash()` | 32 | Xoodyak hash mode |
+| `esch256(message)` | `newEsch256()` | 32 | Esch256 |
+
+- `xoodyak` and `schwaemm256128` implement `Aead`: `seal` returns ciphertext followed by the full 16-byte tag, and `open` returns `nil` on any failure without releasing unauthenticated plaintext.
+- Nonces must never repeat under the same key. Tags are always the full 16 bytes.
+- Leaving out `aad` is the same as passing an empty one. Wrong key or nonce sizes raise an error naming the argument, for example `Munire.schwaemm256128.seal: nonce must be 32 bytes, got 12`.
+- `newXoodyakHash()` and `newEsch256()` return `Hasher`. `digest` does not finalize the hasher, so it can be called repeatedly and followed by more `update` calls.
 
 ## Keys and nonces
 
@@ -368,10 +476,10 @@ Both are one-shot only. They detect accidental corruption and **give no protecti
 | --- | --- |
 | Data that `decrypt` or `open` cannot authenticate, of any length | returns `nil` |
 | Invalid signature, or a public key or signature of the wrong length | `verify` returns `false` |
-| Wrong HMAC tag length or value | verifier returns `false` |
+| Wrong HMAC or Chaskey-12 tag length or value | verifier returns `false` |
 | All-zero X25519 result | `sharedSecret` returns `nil` |
 | Wrong key, seed or nonce size | error |
-| Invalid HKDF length | error |
+| Invalid HKDF, XOF or CXOF length, or CXOF customization over 256 bytes | error |
 | Malformed encoded text | decoder raises an error |
 | An argument that is not a string or buffer | error, always, even if the result was already decided |
 
@@ -383,7 +491,7 @@ At trust boundaries, such as `RemoteEvent` handlers, check types and sizes with 
 
 - **Unaudited.** Known-answer and interoperability tests do not replace a security review.
 - **Timing.** No operation is guaranteed constant time. AES-GCM has secret-dependent table lookups.
-- **Memory.** Munire overwrites the buffers it fills with keys and key-derived values before it returns, but this is best effort. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
+- **Memory.** Munire overwrites the buffers it fills with keys and key-derived values before it returns, but this is best effort. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. A prepared `chaskey12` `Mac` keeps its key and derived subkeys in memory for its lifetime, and Luau cannot erase them reliably; drop references to it when you are done. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
 - **Key commitment.** As with most ciphers, someone who knows two keys can craft data that decrypts under both. Do not use a successful `decrypt` to work out which of several keys a stranger holds.
 - **Synchronous.** Calls do not yield. Large inputs and public-key operations can stall a frame or hit script time limits. Bound the size and rate of untrusted work.
 - **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. Inputs and outputs are limited by Luau buffer and string limits and available memory.
@@ -419,12 +527,18 @@ These run outside Roblox, so they test the `EncodingService` paths only against 
 | BLAKE2s | [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) |
 | BLAKE3 | [BLAKE3 specification](https://github.com/BLAKE3-team/BLAKE3-specs) |
 | HMAC and test vectors | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) |
+| Chaskey-12 | [ISO/IEC 29192-6:2019](https://www.iso.org/standard/71116.html), Mouha et al. [SAC 2014](https://eprint.iacr.org/2014/386) and [2015 update](https://eprint.iacr.org/2015/1182) |
 | HKDF | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) |
 | ChaCha20-Poly1305 | [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) |
+| ChaCha8/12/20 test vectors | [draft-strombergson-chacha-test-vectors-01](https://datatracker.ietf.org/doc/draft-strombergson-chacha-test-vectors/) |
+| ChaCha reduced-round analysis | [Aumasson et al., ePrint 2007/472](https://eprint.iacr.org/2007/472), [Aumasson, *Too Much Crypto*, ePrint 2019/1492](https://eprint.iacr.org/2019/1492) |
 | AES, GCM | [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), [NIST SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) |
 | XChaCha20-Poly1305 | [draft-irtf-cfrg-xchacha-03](https://datatracker.ietf.org/doc/html/draft-irtf-cfrg-xchacha-03) |
+| Ascon-AEAD128, Ascon-Hash256, Ascon-XOF128, Ascon-CXOF128 | [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) |
 | Ed25519 | [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) |
 | X25519 | [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) |
 | Base16, Base64 | [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) |
 | Adler-32, CRC-32 | [RFC 1950](https://www.rfc-editor.org/rfc/rfc1950), [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952) |
+| Xoodyak | [Xoodyak final-round submission](https://csrc.nist.gov/CSRC/media/Projects/lightweight-cryptography/documents/finalist-round/updated-spec-doc/xoodyak-spec-final.pdf) |
+| SPARKLE (Schwaemm256-128, Esch256) | [SPARKLE final-round submission](https://csrc.nist.gov/CSRC/media/Projects/lightweight-cryptography/documents/finalist-round/updated-spec-doc/sparkle-spec-final.pdf) |
 | Roblox engine calls | [EncodingService](https://create.roblox.com/docs/reference/engine/classes/EncodingService) |

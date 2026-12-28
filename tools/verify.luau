@@ -152,6 +152,13 @@ local function main()
 	step("other implementations")
 	runAll({
 		{ program = PYTHON, arguments = { "tests/Interop/hashes.py" } },
+		{ program = PYTHON, arguments = { "tests/Interop/chaskey.py" } },
+		{ program = PYTHON, arguments = { "tests/Interop/chacha.py" } },
+		{ program = PYTHON, arguments = { "tests/Interop/xoodyak.py" } },
+		{ program = PYTHON, arguments = { "tests/Interop/sparkle.py" } },
+		{ program = PYTHON, arguments = { "tests/Interop/xoodyak.py", "luau", "--codegen", "-O2" } },
+		{ program = PYTHON, arguments = { "tests/Interop/sparkle.py", "luau", "--codegen", "-O2" } },
+		{ program = PYTHON, arguments = { "tests/Interop/ascon_interop.py" } },
 		{ program = "node", arguments = { "tests/Interop/aead.mjs" } },
 		{ program = "node", arguments = { "tests/Interop/curves.mjs" } },
 	})

@@ -65,13 +65,16 @@ Every byte input takes a string or a buffer.
 | Purpose | Functions |
 | --- | --- |
 | **Encryption, the safe default** | `encrypt`, `decrypt` |
-| Message authentication | `hmacSha256`, `hmacSha512` and their `verify…` versions, `equal` |
+| Message authentication | `hmacSha256`, `hmacSha512` and their `verify…` versions, `chaskey12`, `equal` |
 | Key derivation | `hkdfSha256` |
 | Signatures | `ed25519.publicKey`, `.sign`, `.verify` |
 | Key agreement | `x25519.publicKey`, `.sharedSecret` |
-| Hashing | `sha256`, `sha512`, `blake2s`, `blake3`, and `newSha256` and so on for streaming |
+| Hashing | `sha256`, `sha512`, `blake2s`, `blake3`, `asconHash256`, and `newSha256` and so on for streaming |
+| Extendable-output hashing | `asconXof128`, `asconCxof128` |
 | Encoding | `encoding.hex`, `.base64`, `.base64url` and their strict decoders |
-| Ciphers that need your own nonce | `chacha20poly1305`, `xchacha20poly1305`, `aesgcm` |
+| Ciphers that need your own nonce | `chacha20poly1305`, `chacha12poly1305`, `chacha8poly1305`, `xchacha20poly1305`, `aesgcm`, `asconAead128` |
+| Stream ciphers, unauthenticated | `chacha20`, `chacha12`, `chacha8` |
+| Xoodyak and SPARKLE (NIST LWC finalists) | `xoodyak`, `xoodyakHash`, `newXoodyakHash`, `schwaemm256128`, `esch256`, `newEsch256` |
 | Checksums, for accidents only | `checksum.crc32`, `.adler32` |
 
 Not included: random or key generation, because Roblox documents no source of secure

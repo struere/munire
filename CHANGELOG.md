@@ -4,6 +4,30 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Added `chacha8poly1305` and `chacha12poly1305` AEADs (RFC 8439 section 2.8
+  construction with 8- or 12-round ChaCha) and raw `chacha8`, `chacha12` and
+  `chacha20` stream ciphers (`StreamCipher.xor`), sharing the existing
+  Poly1305, AEAD composition and `tools/gen_arx.py` kernel template. `encrypt`
+  and `chacha20poly1305` remain the recommended defaults. See the
+  [API guide](docs/API.md#ciphers-with-your-own-nonces) for security margins.
+
+- Added `chaskey12` (ISO/IEC 29192-6:2019), a 128-bit-key, 128-bit-tag message
+  authentication code for short messages, with one-shot `.mac` / `.verify` and
+  `.prepare(key)` for repeated calls without per-call subkey derivation.
+  Exported the `Mac` and `Chaskey` types.
+
+- Added Xoodyak (`xoodyak`, `xoodyakHash`, `newXoodyakHash`) and SPARKLE
+  (`schwaemm256128`, `esch256`, `newEsch256`) from the NIST Lightweight Cryptography
+  final-round submissions, verified against their official Round 3 KAT files and
+  independent Python implementations. See [docs/API.md](docs/API.md#xoodyak-and-sparkle).
+
+- Added the final NIST SP 800-232 (August 2025) Ascon suite: `asconAead128`
+  (16-byte key, nonce and full tag), `asconHash256`, `newAsconHash256`,
+  `asconXof128` and `asconCxof128` (output up to 2^30 bytes, customization up to
+  256 bytes). Uses the bit-interleaved `bi32` representation with generated unrolled
+  `p12` and `p8` permutations, verified against official `ascon-c` KATs and the
+  vendored `pyascon` reference.
+
 - Made one-shot Ed25519 verification 1.19× faster in native code and 1.29×
   faster in the interpreter by checking d S B = d R + c A, with k = c / d modulo L and
   d odd, which halves the doublings. Acceptance is unchanged: the key and

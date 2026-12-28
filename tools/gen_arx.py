@@ -69,17 +69,20 @@ def unroll(rounds, rotations, rotate):
     return "\n".join(lines[:-1]) + "\n"
 
 
+def replace_region(path, begin, code):
+    head, rest = path.read_text(encoding="utf-8").split(begin)
+    _, tail = rest.split(END, 1)
+    path.write_text(head + begin + code + END + tail, encoding="utf-8", newline="\n")
+
+
 def main():
-    for name, code in (
-        ("Blake2s", unroll(BLAKE2S_ROUNDS, (16, 12, 8, 7), "rrotate")),
-        ("Blake3", unroll(blake3_rounds(), (16, 12, 8, 7), "rrotate")),
-        # Ten double rounds, each a column round and a diagonal round.
-        ("ChaCha20Poly1305", unroll([None] * 10, (16, 12, 8, 7), "lrotate")),
-    ):
-        source = SOURCES / f"{name}.luau"
-        head, rest = source.read_text(encoding="utf-8").split(BEGIN)
-        _, tail = rest.split(END, 1)
-        source.write_text(head + BEGIN + code + END + tail, encoding="utf-8", newline="\n")
+    replace_region(SOURCES / "Blake2s.luau", BEGIN, unroll(BLAKE2S_ROUNDS, (16, 12, 8, 7), "rrotate"))
+    replace_region(SOURCES / "Blake3.luau", BEGIN, unroll(blake3_rounds(), (16, 12, 8, 7), "rrotate"))
+    chacha = SOURCES / "ChaCha20Poly1305.luau"
+    # Ten, four, and six double rounds (each a column round and a diagonal round).
+    replace_region(chacha, BEGIN, unroll([None] * 10, (16, 12, 8, 7), "lrotate"))
+    replace_region(chacha, "-- BEGIN GENERATED: tools/gen_arx.py chacha8\n", unroll([None] * 4, (16, 12, 8, 7), "lrotate"))
+    replace_region(chacha, "-- BEGIN GENERATED: tools/gen_arx.py chacha12\n", unroll([None] * 6, (16, 12, 8, 7), "lrotate"))
 
 
 if __name__ == "__main__":

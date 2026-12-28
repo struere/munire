@@ -190,4 +190,55 @@ do
 	Edwards25519.wipePoint(first)
 end
 
+-- ChaCha20Poly1305.WORK must be zero after every call, including reduced-round AEADs,
+-- raw stream XOR with partial blocks, truncated inputs, and failed openings.
+do
+	local key = buffer.create(32)
+	local nonce = buffer.create(12)
+	local aad = buffer.fromstring("header-1234567890")
+	for i = 0, 31 do
+		buffer.writeu8(key, i, (i * 13 + 7) % 256)
+	end
+	for i = 0, 11 do
+		buffer.writeu8(nonce, i, (i * 29 + 3) % 256)
+	end
+	local shortPt = buffer.create(19)
+	local longPt = buffer.create(300)
+	for i = 0, buffer.len(longPt) - 1 do
+		buffer.writeu8(longPt, i, i % 251)
+	end
+	assert(ChaCha20Poly1305.workIsZero(), "WORK initially zero")
+	for _, pair in
+		{
+			{ name = "chacha8poly1305", seal = ChaCha20Poly1305.seal8, open = ChaCha20Poly1305.open8 },
+			{ name = "chacha12poly1305", seal = ChaCha20Poly1305.seal12, open = ChaCha20Poly1305.open12 },
+			{ name = "chacha20poly1305", seal = ChaCha20Poly1305.seal, open = ChaCha20Poly1305.open },
+		}
+	do
+		for _, pt in { buffer.create(0), shortPt, longPt } do
+			local sealed = pair.seal(key, nonce, pt, aad)
+			assert(ChaCha20Poly1305.workIsZero(), `WORK zero after {pair.name}.seal len={buffer.len(pt)}`)
+			assert(pair.open(key, nonce, sealed, aad) ~= nil)
+			assert(ChaCha20Poly1305.workIsZero(), `WORK zero after {pair.name}.open ok len={buffer.len(pt)}`)
+			buffer.writeu8(sealed, buffer.len(sealed) - 1, bit32.bxor(buffer.readu8(sealed, buffer.len(sealed) - 1), 1))
+			assert(pair.open(key, nonce, sealed, aad) == nil)
+			assert(ChaCha20Poly1305.workIsZero(), `WORK zero after {pair.name}.open fail len={buffer.len(pt)}`)
+		end
+		assert(pair.open(key, nonce, buffer.create(5), aad) == nil)
+		assert(ChaCha20Poly1305.workIsZero(), `WORK zero after {pair.name}.open truncated`)
+	end
+	for _, pair in
+		{
+			{ name = "chacha8", xor = ChaCha20Poly1305.xor8 },
+			{ name = "chacha12", xor = ChaCha20Poly1305.xor12 },
+			{ name = "chacha20", xor = ChaCha20Poly1305.xor20 },
+		}
+	do
+		for _, len in { 0, 1, 63, 64, 65, 300 } do
+			pair.xor(key, nonce, buffer.create(len), 0)
+			assert(ChaCha20Poly1305.workIsZero(), `WORK zero after {pair.name}.xor len={len}`)
+		end
+	end
+end
+
 print("internals spec passed")

@@ -5,6 +5,7 @@ local Munire = require(ReplicatedStorage.Munire)
 
 local key = buffer.create(32)
 local hasher = Munire.newSha256()
+local preparedMac = Munire.chaskey12.prepare(key)
 
 local function wrong()
 	local badMessage = Munire.sha256(1) -- error: message must be Bytes
@@ -12,9 +13,21 @@ local function wrong()
 	local badKey = Munire.encrypt(nil, "text") -- error: key is required
 	local badOpen: buffer = Munire.decrypt(key, "sealed") -- error: decrypt can return nil
 	local badAad = Munire.chacha20poly1305.seal(key, key, "text", 5) -- error: aad must be Bytes?
+	local badReduced = Munire.chacha8poly1305.seal(key, key) -- error: missing plaintext
+	local badReducedOpen: buffer = Munire.chacha12poly1305.open(key, key, "sealed") -- error: open can return nil
+	local badCounter = Munire.chacha12.xor(key, key, "text", "0") -- error: counter must be number?
+	local badStreamOut: string = Munire.chacha20.xor(key, key, "text") -- error: xor returns a buffer
 	local badCipher: buffer = Munire.aesgcm.open(key, key, "sealed") -- error: open can return nil
 	local badLength = Munire.hkdfSha256(key, "", "", "32") -- error: length must be a number
+	local badAsconMessage = Munire.asconHash256(1) -- error: message must be Bytes
+	local badAsconXofLength = Munire.asconXof128("abc") -- error: length is required
+	local badAsconCxofCustom = Munire.asconCxof128("abc", 32, 5) -- error: customization must be Bytes?
+	local badAsconOpen: buffer = Munire.asconAead128.open(key, key, "sealed") -- error: open can return nil
 	local badTag: buffer = Munire.verifyHmacSha256(key, "text", key) -- error: a verifier returns a boolean
+	local badChaskeyKey = Munire.chaskey12.mac(42, "text") -- error: key must be Bytes
+	local badChaskeyTag: string = Munire.chaskey12.mac(key, "text") -- error: tag is a buffer
+	local badPrepared = preparedMac.mac() -- error: message is required
+	local badPreparedVerify: buffer = preparedMac.verify("text", key) -- error: verify returns a boolean
 	local badShared: buffer = Munire.x25519.sharedSecret(key, key) -- error: sharedSecret can return nil
 	local badVerify: string = Munire.ed25519.verify(key, "text", key) -- error: verify returns a boolean
 	local badText = Munire.encoding.unhex(key) -- error: decoders take strings
@@ -24,7 +37,20 @@ local function wrong()
 	hasher:finish() -- error: unknown method
 	print(hasher._state) -- error: private fields are not part of the type
 	print(Munire.sha1) -- error: unknown function
-	print(badMessage, badDigest, badKey, badOpen, badAad, badCipher, badLength, badTag, badShared)
+	-- Xoodyak and SPARKLE (NIST LWC finalists)
+	local badXoodyak: buffer = Munire.xoodyak.open(key, key, "sealed") -- error: open can return nil
+	local badSchwaemm = Munire.schwaemm256128.seal(key, key, "text", 5) -- error: aad must be Bytes?
+	local badXoodyakHash = Munire.xoodyakHash(1) -- error: message must be Bytes
+	local badEschHash: string = Munire.esch256("abc") -- error: a digest is a buffer
+	local xoodyakHasher = Munire.newXoodyakHash()
+	local eschHasher = Munire.newEsch256()
+	xoodyakHasher:update(5) -- error: update takes Bytes
+	eschHasher:finish() -- error: unknown method
+	print(badXoodyak, badSchwaemm, badXoodyakHash, badEschHash)
+	print(badMessage, badDigest, badKey, badOpen, badAad, badReduced, badReducedOpen, badCounter, badStreamOut)
+	print(badCipher, badLength, badTag, badShared)
+	print(badChaskeyKey, badChaskeyTag, badPrepared, badPreparedVerify)
+	print(badAsconMessage, badAsconXofLength, badAsconCxofCustom, badAsconOpen)
 	print(badVerify, badText, badHex, badSum)
 end
 

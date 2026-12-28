@@ -2,8 +2,20 @@
 --!native
 --!optimize 2
 
--- ChaCha20-Poly1305 authenticated encryption (RFC 8439), and its extended nonce variant
--- XChaCha20-Poly1305 (draft-irtf-cfrg-xchacha-03).
+-- ChaCha20-Poly1305 authenticated encryption (RFC 8439), its reduced-round variants
+-- ChaCha8-Poly1305 and ChaCha12-Poly1305, its extended nonce variant XChaCha20-Poly1305
+-- (draft-irtf-cfrg-xchacha-03), and raw ChaCha8/ChaCha12/ChaCha20 stream XOR.
+
+type XorBlocks = (
+	key: buffer,
+	nonce: buffer,
+	counter: number,
+	input: buffer,
+	from: number,
+	output: buffer,
+	to: number,
+	blocks: number
+) -> ()
 
 local KEY_SIZE = 32
 local TAG_SIZE = 16
@@ -298,6 +310,738 @@ local function xorBlocks(
 		v9 = bor(v9 + v14, 0)
 		v4 = lrotate(bxor(v4, v9), 7)
 
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+		-- END GENERATED
+
+		writeu32(output, to, bxor(readu32(input, at), bor(v0 + C0, 0)))
+		writeu32(output, to + 4, bxor(readu32(input, at + 4), bor(v1 + C1, 0)))
+		writeu32(output, to + 8, bxor(readu32(input, at + 8), bor(v2 + C2, 0)))
+		writeu32(output, to + 12, bxor(readu32(input, at + 12), bor(v3 + C3, 0)))
+		writeu32(output, to + 16, bxor(readu32(input, at + 16), bor(v4 + readu32(key, 0), 0)))
+		writeu32(output, to + 20, bxor(readu32(input, at + 20), bor(v5 + readu32(key, 4), 0)))
+		writeu32(output, to + 24, bxor(readu32(input, at + 24), bor(v6 + readu32(key, 8), 0)))
+		writeu32(output, to + 28, bxor(readu32(input, at + 28), bor(v7 + readu32(key, 12), 0)))
+		writeu32(output, to + 32, bxor(readu32(input, at + 32), bor(v8 + readu32(key, 16), 0)))
+		writeu32(output, to + 36, bxor(readu32(input, at + 36), bor(v9 + readu32(key, 20), 0)))
+		writeu32(output, to + 40, bxor(readu32(input, at + 40), bor(v10 + readu32(key, 24), 0)))
+		writeu32(output, to + 44, bxor(readu32(input, at + 44), bor(v11 + readu32(key, 28), 0)))
+		writeu32(output, to + 48, bxor(readu32(input, at + 48), bor(v12 + counter, 0)))
+		writeu32(output, to + 52, bxor(readu32(input, at + 52), bor(v13 + readu32(nonce, 0), 0)))
+		writeu32(output, to + 56, bxor(readu32(input, at + 56), bor(v14 + readu32(nonce, 4), 0)))
+		writeu32(output, to + 60, bxor(readu32(input, at + 60), bor(v15 + readu32(nonce, 8), 0)))
+
+		counter += 1
+		to += BLOCK_SIZE
+	end
+end
+
+-- Same block function with 8 rounds (4 double rounds).
+local function xorBlocks8(
+	key: buffer,
+	nonce: buffer,
+	counter: number,
+	input: buffer,
+	from: number,
+	output: buffer,
+	to: number,
+	blocks: number
+)
+	for at = from, from + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+		local v0, v1, v2, v3 = C0, C1, C2, C3
+		local v4, v5, v6, v7 = readu32(key, 0), readu32(key, 4), readu32(key, 8), readu32(key, 12)
+		local v8, v9, v10, v11 = readu32(key, 16), readu32(key, 20), readu32(key, 24), readu32(key, 28)
+		local v12, v13, v14, v15 = counter, readu32(nonce, 0), readu32(nonce, 4), readu32(nonce, 8)
+
+		-- BEGIN GENERATED: tools/gen_arx.py chacha8
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 16)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 12)
+		v0 = bor(v0 + v4, 0)
+		v12 = lrotate(bxor(v12, v0), 8)
+		v8 = bor(v8 + v12, 0)
+		v4 = lrotate(bxor(v4, v8), 7)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 16)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 12)
+		v1 = bor(v1 + v5, 0)
+		v13 = lrotate(bxor(v13, v1), 8)
+		v9 = bor(v9 + v13, 0)
+		v5 = lrotate(bxor(v5, v9), 7)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 16)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 12)
+		v2 = bor(v2 + v6, 0)
+		v14 = lrotate(bxor(v14, v2), 8)
+		v10 = bor(v10 + v14, 0)
+		v6 = lrotate(bxor(v6, v10), 7)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 16)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 12)
+		v3 = bor(v3 + v7, 0)
+		v15 = lrotate(bxor(v15, v3), 8)
+		v11 = bor(v11 + v15, 0)
+		v7 = lrotate(bxor(v7, v11), 7)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 16)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 12)
+		v0 = bor(v0 + v5, 0)
+		v15 = lrotate(bxor(v15, v0), 8)
+		v10 = bor(v10 + v15, 0)
+		v5 = lrotate(bxor(v5, v10), 7)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 16)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 12)
+		v1 = bor(v1 + v6, 0)
+		v12 = lrotate(bxor(v12, v1), 8)
+		v11 = bor(v11 + v12, 0)
+		v6 = lrotate(bxor(v6, v11), 7)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 16)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 12)
+		v2 = bor(v2 + v7, 0)
+		v13 = lrotate(bxor(v13, v2), 8)
+		v8 = bor(v8 + v13, 0)
+		v7 = lrotate(bxor(v7, v8), 7)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 16)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 12)
+		v3 = bor(v3 + v4, 0)
+		v14 = lrotate(bxor(v14, v3), 8)
+		v9 = bor(v9 + v14, 0)
+		v4 = lrotate(bxor(v4, v9), 7)
+		-- END GENERATED
+
+		writeu32(output, to, bxor(readu32(input, at), bor(v0 + C0, 0)))
+		writeu32(output, to + 4, bxor(readu32(input, at + 4), bor(v1 + C1, 0)))
+		writeu32(output, to + 8, bxor(readu32(input, at + 8), bor(v2 + C2, 0)))
+		writeu32(output, to + 12, bxor(readu32(input, at + 12), bor(v3 + C3, 0)))
+		writeu32(output, to + 16, bxor(readu32(input, at + 16), bor(v4 + readu32(key, 0), 0)))
+		writeu32(output, to + 20, bxor(readu32(input, at + 20), bor(v5 + readu32(key, 4), 0)))
+		writeu32(output, to + 24, bxor(readu32(input, at + 24), bor(v6 + readu32(key, 8), 0)))
+		writeu32(output, to + 28, bxor(readu32(input, at + 28), bor(v7 + readu32(key, 12), 0)))
+		writeu32(output, to + 32, bxor(readu32(input, at + 32), bor(v8 + readu32(key, 16), 0)))
+		writeu32(output, to + 36, bxor(readu32(input, at + 36), bor(v9 + readu32(key, 20), 0)))
+		writeu32(output, to + 40, bxor(readu32(input, at + 40), bor(v10 + readu32(key, 24), 0)))
+		writeu32(output, to + 44, bxor(readu32(input, at + 44), bor(v11 + readu32(key, 28), 0)))
+		writeu32(output, to + 48, bxor(readu32(input, at + 48), bor(v12 + counter, 0)))
+		writeu32(output, to + 52, bxor(readu32(input, at + 52), bor(v13 + readu32(nonce, 0), 0)))
+		writeu32(output, to + 56, bxor(readu32(input, at + 56), bor(v14 + readu32(nonce, 4), 0)))
+		writeu32(output, to + 60, bxor(readu32(input, at + 60), bor(v15 + readu32(nonce, 8), 0)))
+
+		counter += 1
+		to += BLOCK_SIZE
+	end
+end
+
+-- Same block function with 12 rounds (6 double rounds).
+local function xorBlocks12(
+	key: buffer,
+	nonce: buffer,
+	counter: number,
+	input: buffer,
+	from: number,
+	output: buffer,
+	to: number,
+	blocks: number
+)
+	for at = from, from + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+		local v0, v1, v2, v3 = C0, C1, C2, C3
+		local v4, v5, v6, v7 = readu32(key, 0), readu32(key, 4), readu32(key, 8), readu32(key, 12)
+		local v8, v9, v10, v11 = readu32(key, 16), readu32(key, 20), readu32(key, 24), readu32(key, 28)
+		local v12, v13, v14, v15 = counter, readu32(nonce, 0), readu32(nonce, 4), readu32(nonce, 8)
+
+		-- BEGIN GENERATED: tools/gen_arx.py chacha12
 		v0 = bor(v0 + v4, 0)
 		v12 = lrotate(bxor(v12, v0), 16)
 		v8 = bor(v8 + v12, 0)
@@ -1305,6 +2049,7 @@ end
 -- Computes the tag over `aad` and the `length` bytes of ciphertext in `data` from `offset`.
 -- The last `rest` of them, which do not fill a cipher block, must be in the working space too.
 local function authenticate(
+	mix: XorBlocks,
 	key: buffer,
 	nonce: buffer,
 	aad: buffer,
@@ -1317,7 +2062,7 @@ local function authenticate(
 	local aadLength = buffer.len(aad)
 	local batched = aadLength + length >= BATCH_THRESHOLD
 	-- The one-time Poly1305 key is the start of keystream block 0.
-	xorBlocks(key, nonce, 0, work, 0, work, 0, 1)
+	mix(key, nonce, 0, work, 0, work, 0, 1)
 	loadMultiplier(work, batched)
 
 	if aadLength > 0 then
@@ -1341,26 +2086,34 @@ local function authenticate(
 	return finish(work)
 end
 
--- Encrypts `plaintext` with a 32-byte key and 12-byte nonce, and writes the ciphertext
--- followed by the 16-byte tag to `out` at `start`. A nonce must never be reused with the same
--- key.
-local function sealTo(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer, out: buffer, start: number)
+-- Encrypts `plaintext` with a 32-byte key and 12-byte nonce using `mix`, and writes the
+-- ciphertext followed by the 16-byte tag to `out` at `start`. A nonce must never be reused
+-- with the same key.
+local function sealToWith(
+	mix: XorBlocks,
+	key: buffer,
+	nonce: buffer,
+	plaintext: buffer,
+	aad: buffer,
+	out: buffer,
+	start: number
+)
 	local length = buffer.len(plaintext)
 	local rest = length % BLOCK_SIZE
 	local whole = length - rest
 	local blocks = whole // BLOCK_SIZE
 	if blocks > 0 then
-		xorBlocks(key, nonce, 1, plaintext, 0, out, start, blocks)
+		mix(key, nonce, 1, plaintext, 0, out, start, blocks)
 	end
 	if rest > 0 then
 		buffer.copy(WORK, TAIL, plaintext, whole, rest)
-		xorBlocks(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
+		mix(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
 		buffer.copy(out, start + whole, WORK, TAIL, rest)
 		-- Leave padding rather than unused keystream after the ciphertext.
 		buffer.fill(WORK, TAIL + rest, 0, BLOCK_SIZE - rest)
 	end
 
-	local t0, t1, t2, t3 = authenticate(key, nonce, aad, out, start, length, rest)
+	local t0, t1, t2, t3 = authenticate(mix, key, nonce, aad, out, start, length, rest)
 	writeu32(out, start + length, t0)
 	writeu32(out, start + length + 4, t1)
 	writeu32(out, start + length + 8, t2)
@@ -1368,9 +2121,17 @@ local function sealTo(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer
 	buffer.fill(WORK, 0, 0)
 end
 
--- Returns the plaintext of what `sealTo` wrote to `sealed` at `start`, which must extend to the
--- end, or nil if it is not authentic. Nothing is decrypted until the tag has been verified.
-local function openFrom(key: buffer, nonce: buffer, sealed: buffer, start: number, aad: buffer): buffer?
+-- Returns the plaintext of what `sealToWith` wrote to `sealed` at `start`, which must extend
+-- to the end, or nil if it is not authentic. Nothing is decrypted until the tag has been
+-- verified.
+local function openFromWith(
+	mix: XorBlocks,
+	key: buffer,
+	nonce: buffer,
+	sealed: buffer,
+	start: number,
+	aad: buffer
+): buffer?
 	local length = buffer.len(sealed) - start - TAG_SIZE
 	if length < 0 then
 		return nil
@@ -1382,7 +2143,7 @@ local function openFrom(key: buffer, nonce: buffer, sealed: buffer, start: numbe
 	end
 
 	-- Compare every tag word without an early exit. Luau gives no timing guarantee.
-	local t0, t1, t2, t3 = authenticate(key, nonce, aad, sealed, start, length, rest)
+	local t0, t1, t2, t3 = authenticate(mix, key, nonce, aad, sealed, start, length, rest)
 	local tag = start + length
 	local difference = bor(
 		bxor(t0, readu32(sealed, tag)),
@@ -1396,10 +2157,10 @@ local function openFrom(key: buffer, nonce: buffer, sealed: buffer, start: numbe
 		plaintext = buffer.create(length)
 		local blocks = whole // BLOCK_SIZE
 		if blocks > 0 then
-			xorBlocks(key, nonce, 1, sealed, start, plaintext, 0, blocks)
+			mix(key, nonce, 1, sealed, start, plaintext, 0, blocks)
 		end
 		if rest > 0 then
-			xorBlocks(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
+			mix(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
 			buffer.copy(plaintext, whole, WORK, TAIL, rest)
 		end
 	end
@@ -1407,14 +2168,83 @@ local function openFrom(key: buffer, nonce: buffer, sealed: buffer, start: numbe
 	return plaintext
 end
 
+local function sealTo(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer, out: buffer, start: number)
+	sealToWith(xorBlocks, key, nonce, plaintext, aad, out, start)
+end
+
+local function openFrom(key: buffer, nonce: buffer, sealed: buffer, start: number, aad: buffer): buffer?
+	return openFromWith(xorBlocks, key, nonce, sealed, start, aad)
+end
+
 local function seal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
 	local sealed = buffer.create(buffer.len(plaintext) + TAG_SIZE)
-	sealTo(key, nonce, plaintext, aad, sealed, 0)
+	sealToWith(xorBlocks, key, nonce, plaintext, aad, sealed, 0)
 	return sealed
 end
 
 local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
-	return openFrom(key, nonce, sealed, 0, aad)
+	return openFromWith(xorBlocks, key, nonce, sealed, 0, aad)
+end
+
+local function seal8(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
+	local sealed = buffer.create(buffer.len(plaintext) + TAG_SIZE)
+	sealToWith(xorBlocks8, key, nonce, plaintext, aad, sealed, 0)
+	return sealed
+end
+
+local function open8(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
+	return openFromWith(xorBlocks8, key, nonce, sealed, 0, aad)
+end
+
+local function seal12(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer): buffer
+	local sealed = buffer.create(buffer.len(plaintext) + TAG_SIZE)
+	sealToWith(xorBlocks12, key, nonce, plaintext, aad, sealed, 0)
+	return sealed
+end
+
+local function open12(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
+	return openFromWith(xorBlocks12, key, nonce, sealed, 0, aad)
+end
+
+-- XORs `data` with the keystream from `mix` starting at block `counter`.
+local function xorStream(mix: XorBlocks, key: buffer, nonce: buffer, data: buffer, counter: number): buffer
+	local length = buffer.len(data)
+	local out = buffer.create(length)
+	local rest = length % BLOCK_SIZE
+	local whole = length - rest
+	local blocks = whole // BLOCK_SIZE
+	if blocks > 0 then
+		mix(key, nonce, counter, data, 0, out, 0, blocks)
+	end
+	if rest > 0 then
+		buffer.copy(WORK, TAIL, data, whole, rest)
+		mix(key, nonce, counter + blocks, WORK, TAIL, WORK, TAIL, 1)
+		buffer.copy(out, whole, WORK, TAIL, rest)
+		buffer.fill(WORK, TAIL, 0, BLOCK_SIZE)
+	end
+	return out
+end
+
+local function xor8(key: buffer, nonce: buffer, data: buffer, counter: number): buffer
+	return xorStream(xorBlocks8, key, nonce, data, counter)
+end
+
+local function xor12(key: buffer, nonce: buffer, data: buffer, counter: number): buffer
+	return xorStream(xorBlocks12, key, nonce, data, counter)
+end
+
+local function xor20(key: buffer, nonce: buffer, data: buffer, counter: number): buffer
+	return xorStream(xorBlocks, key, nonce, data, counter)
+end
+
+-- True when the internal scratch holds only zeros. Only tests use this.
+local function workIsZero(): boolean
+	for offset = 0, buffer.len(WORK) - 1 do
+		if buffer.readu8(WORK, offset) ~= 0 then
+			return false
+		end
+	end
+	return true
 end
 
 -- The key and nonce that stand in for a 24-byte nonce. Used only within the functions below,
@@ -1477,9 +2307,17 @@ end
 return table.freeze({
 	seal = seal,
 	open = open,
+	seal8 = seal8,
+	open8 = open8,
+	seal12 = seal12,
+	open12 = open12,
+	xor8 = xor8,
+	xor12 = xor12,
+	xor20 = xor20,
 	xseal = xseal,
 	xopen = xopen,
 	xsealTo = xsealTo,
 	xopenFrom = xopenFrom,
 	poly1305 = poly1305,
+	workIsZero = workIsZero,
 })

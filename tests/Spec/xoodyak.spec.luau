@@ -1,0 +1,212 @@
+--!strict
+-- Xoodyak (NIST LWC final round / Round 3 submission) specification tests.
+--
+-- Official KAT vectors:
+--   tests/Spec/vectors/xoodyak_LWC_AEAD_KAT_128_128.txt
+--     URL: https://csrc.nist.gov/CSRC/media/Projects/lightweight-cryptography/documents/finalist-round/updated-submissions/xoodyak.zip
+--          (xoodyak/Implementations/crypto_aead/xoodyakround3/LWC_AEAD_KAT_128_128.txt)
+--     SHA-256: 6064e17e8ecba23bea6419d2e1da5004241c8cf1436be82be6fef4847e838666
+--     Cases: 1089
+--   tests/Spec/vectors/xoodyak_LWC_HASH_KAT_256.txt
+--     URL: https://csrc.nist.gov/CSRC/media/Projects/lightweight-cryptography/documents/finalist-round/updated-submissions/xoodyak.zip
+--          (xoodyak/Implementations/crypto_hash/xoodyakround3/LWC_HASH_KAT_256.txt)
+--     SHA-256: dc12875027d8d2145a6b58c2ffe78a9ff395e8953d6259328d6e66da8ccd44fb
+--     Cases: 1025
+
+local fs = require("@lune/fs")
+
+local Encoding = require("../../src/Encoding")
+local Xoodyak = require("../../src/Xoodyak")
+
+local hex = Encoding.hex
+local function unhex(text: string): buffer
+	return if text == "" then buffer.create(0) else assert(Encoding.unhex(text), `bad hex: {text}`)
+end
+
+local function clone(buf: buffer): buffer
+	local copy = buffer.create(buffer.len(buf))
+	buffer.copy(copy, 0, buf)
+	return copy
+end
+
+local function parseKat(path: string): { { [string]: string } }
+	local cases: { { [string]: string } } = {}
+	local current: { [string]: string } = {}
+	for _, raw in string.split(fs.readFile(path), "\n") do
+		local line = string.gsub(raw, "\r$", "")
+		if line == "" then
+			if current.Count then
+				table.insert(cases, current)
+				current = {}
+			end
+		else
+			local key, value = string.match(line, "^([^=]+)%s*=%s*(.*)$")
+			assert(key and value, `malformed KAT line: {line}`)
+			current[string.gsub(key, "%s+$", "")] = string.gsub(value, "%s+$", "")
+		end
+	end
+	if current.Count then
+		table.insert(cases, current)
+	end
+	return cases
+end
+
+local aeadCases = parseKat("tests/Spec/vectors/xoodyak_LWC_AEAD_KAT_128_128.txt")
+assert(#aeadCases == 1089, `expected 1089 Xoodyak AEAD KATs, got {#aeadCases}`)
+for _, c in aeadCases do
+	local key = unhex(c.Key)
+	local nonce = unhex(c.Nonce)
+	local pt = unhex(c.PT)
+	local aad = unhex(c.AD)
+	local expectedCt = string.lower(c.CT)
+
+	local sealed = Xoodyak.seal(key, nonce, pt, aad)
+	assert(Xoodyak.isScratchZero(), `scratch dirty after seal KAT {c.Count}`)
+	assert(hex(sealed) == expectedCt, `Xoodyak AEAD KAT {c.Count} seal mismatch`)
+
+	local opened = Xoodyak.open(key, nonce, sealed, aad)
+	assert(Xoodyak.isScratchZero(), `scratch dirty after open KAT {c.Count}`)
+	assert(opened ~= nil and buffer.tostring(opened) == buffer.tostring(pt), `Xoodyak AEAD KAT {c.Count} open mismatch`)
+end
+
+local hashCases = parseKat("tests/Spec/vectors/xoodyak_LWC_HASH_KAT_256.txt")
+assert(#hashCases == 1025, `expected 1025 Xoodyak hash KATs, got {#hashCases}`)
+for _, c in hashCases do
+	local msg = unhex(c.Msg)
+	local digest = Xoodyak.hash(msg)
+	assert(Xoodyak.isScratchZero(), `scratch dirty after hash KAT {c.Count}`)
+	assert(hex(digest) == string.lower(c.MD), `Xoodyak hash KAT {c.Count} mismatch`)
+end
+
+-- Tamper checks: every tag bit, ciphertext byte, AD byte, and truncation.
+do
+	local key = unhex("000102030405060708090a0b0c0d0e0f")
+	local nonce = unhex("101112131415161718191a1b1c1d1e1f")
+	local pt = unhex(string.rep("a55a3cc3", 13)) -- 52 bytes (> 2 * Rkout)
+	local aad = unhex(string.rep("12345678", 14)) -- 56 bytes (> Rkin)
+	local sealed = Xoodyak.seal(key, nonce, pt, aad)
+	local ptLen = buffer.len(pt)
+	assert(Xoodyak.isScratchZero(), "scratch dirty after tamper seal")
+
+	local ok = Xoodyak.open(key, nonce, sealed, aad)
+	assert(ok ~= nil and buffer.tostring(ok) == buffer.tostring(pt), "tamper baseline open")
+
+	-- Flip every bit of the 16-byte tag.
+	for bit = 0, 127 do
+		local bad = clone(sealed)
+		local byteIndex = ptLen + (bit // 8)
+		local mask = bit32.lshift(1, bit % 8)
+		buffer.writeu8(bad, byteIndex, bit32.bxor(buffer.readu8(bad, byteIndex), mask))
+		assert(Xoodyak.open(key, nonce, bad, aad) == nil, `tag bit {bit} accepted`)
+		assert(Xoodyak.isScratchZero(), `scratch dirty after tag bit {bit}`)
+	end
+
+	-- Flip every ciphertext byte.
+	for i = 0, ptLen - 1 do
+		local bad = clone(sealed)
+		buffer.writeu8(bad, i, bit32.bxor(buffer.readu8(bad, i), 0x01))
+		assert(Xoodyak.open(key, nonce, bad, aad) == nil, `ciphertext byte {i} accepted`)
+		assert(Xoodyak.isScratchZero(), `scratch dirty after ciphertext byte {i}`)
+	end
+
+	-- Flip every AD byte.
+	for i = 0, buffer.len(aad) - 1 do
+		local badAad = clone(aad)
+		buffer.writeu8(badAad, i, bit32.bxor(buffer.readu8(badAad, i), 0x80))
+		assert(Xoodyak.open(key, nonce, sealed, badAad) == nil, `aad byte {i} accepted`)
+		assert(Xoodyak.isScratchZero(), `scratch dirty after aad byte {i}`)
+	end
+
+	-- Truncation at every length shorter than sealed.
+	for len = 0, buffer.len(sealed) - 1 do
+		local short = buffer.create(len)
+		buffer.copy(short, 0, sealed, 0, len)
+		assert(Xoodyak.open(key, nonce, short, aad) == nil, `truncated len {len} accepted`)
+		assert(Xoodyak.isScratchZero(), `scratch dirty after truncated len {len}`)
+	end
+
+	-- Empty plaintext tamper: tag flip and truncation.
+	local emptySealed = Xoodyak.seal(key, nonce, buffer.create(0), aad)
+	assert(buffer.len(emptySealed) == 16)
+	local badEmpty = clone(emptySealed)
+	buffer.writeu8(badEmpty, 0, bit32.bxor(buffer.readu8(badEmpty, 0), 1))
+	assert(Xoodyak.open(key, nonce, badEmpty, aad) == nil, "empty pt tag flip accepted")
+	assert(Xoodyak.isScratchZero(), "scratch dirty after empty pt tag flip")
+
+	-- Consecutive calls with different keys must not interfere.
+	local key2 = unhex("f0e1d2c3b4a5968778695a4b3c2d1e0f")
+	local s1a = Xoodyak.seal(key, nonce, pt, aad)
+	local s2 = Xoodyak.seal(key2, nonce, pt, aad)
+	local s1b = Xoodyak.seal(key, nonce, pt, aad)
+	assert(hex(s1a) == hex(s1b), "consecutive calls with key1 differed")
+	assert(hex(s1a) ~= hex(s2), "different keys produced same output")
+	assert(Xoodyak.open(key2, nonce, s1a, aad) == nil, "key2 opened key1 ciphertext")
+	assert(Xoodyak.open(key, nonce, s2, aad) == nil, "key1 opened key2 ciphertext")
+	assert(Xoodyak.isScratchZero(), "scratch dirty after cross-key checks")
+end
+
+-- Streaming hasher checks: every 2-way split around block boundaries, repeated
+-- digest, mutating returned digest, update after digest, and interleaved hashers.
+do
+	local function slice(buf: buffer, offset: number, count: number): buffer
+		local out = buffer.create(count)
+		if count > 0 then
+			buffer.copy(out, 0, buf, offset, count)
+		end
+		return out
+	end
+
+	-- Empty message.
+	local emptyH = Xoodyak.newHash()
+	local emptyExpected = hex(Xoodyak.hash(buffer.create(0)))
+	assert(hex(emptyH:digest()) == emptyExpected, "streaming empty digest")
+	emptyH:update("")
+	assert(hex(emptyH:digest()) == emptyExpected, "streaming empty after empty update")
+	assert(Xoodyak.isScratchZero(), "scratch dirty after streaming empty digest")
+
+	for _, total in { 1, 15, 16, 17, 31, 32, 33, 64 } do
+		local msg = buffer.create(total)
+		for i = 0, total - 1 do
+			buffer.writeu8(msg, i, (i * 37 + 11) % 256)
+		end
+		local expected = hex(Xoodyak.hash(msg))
+		for split = 0, total do
+			local h = Xoodyak.newHash()
+			h:update(slice(msg, 0, split))
+			h:update(slice(msg, split, total - split))
+			local d = h:digest()
+			assert(Xoodyak.isScratchZero(), `scratch dirty after stream digest total={total} split={split}`)
+			assert(hex(d) == expected, `xoodyak stream total={total} split={split}`)
+		end
+		-- Byte-by-byte with digest after every byte.
+		local stepH = Xoodyak.newHash()
+		for i = 0, total - 1 do
+			stepH:update(slice(msg, i, 1))
+			assert(
+				hex(stepH:digest()) == hex(Xoodyak.hash(slice(msg, 0, i + 1))),
+				`xoodyak step digest {i + 1}/{total}`
+			)
+		end
+	end
+
+	-- Digest twice and mutation safety.
+	local sample = buffer.fromstring("xoodyak-streaming-sample-0123456789abcdef")
+	local h = Xoodyak.newHash()
+	h:update(sample)
+	local d1 = h:digest()
+	local d2 = h:digest()
+	assert(hex(d1) == hex(d2) and hex(d1) == hex(Xoodyak.hash(sample)), "xoodyak repeated digest")
+	buffer.writeu8(d1, 0, bit32.bxor(buffer.readu8(d1, 0), 0xff))
+	assert(hex(h:digest()) == hex(d2), "xoodyak digest mutated by caller")
+
+	-- Public API smoke check (string & buffer equivalence).
+	local Munire = require("../../src")
+	assert(hex(Munire.xoodyakHash("abc")) == hex(Xoodyak.hash(buffer.fromstring("abc"))), "public xoodyakHash")
+	local pubH = Munire.newXoodyakHash()
+	pubH:update("a")
+	assert(hex(pubH:digest()) == hex(Munire.xoodyakHash("a")), "public newXoodyakHash prefix")
+	pubH:update("bc")
+	assert(hex(pubH:digest()) == hex(Munire.xoodyakHash("abc")), "public newXoodyakHash after digest")
+end
+
+print(`xoodyak spec passed ({#aeadCases} AEAD KATs, {#hashCases} hash KATs)`)

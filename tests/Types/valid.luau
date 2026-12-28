@@ -17,17 +17,41 @@ if opened then
 end
 local same: boolean = Munire.equal(sealed, withAad)
 
-local ciphers: { Munire.Aead } = { Munire.chacha20poly1305, Munire.xchacha20poly1305, Munire.aesgcm }
+local ciphers: { Munire.Aead } = {
+	Munire.chacha8poly1305,
+	Munire.chacha12poly1305,
+	Munire.chacha20poly1305,
+	Munire.xchacha20poly1305,
+	Munire.aesgcm,
+	Munire.asconAead128,
+}
 for _, cipher in ciphers do
 	local body: buffer = cipher.seal(raw, raw, text)
 	local plaintext: buffer? = cipher.open(raw, raw, body, "aad")
 	print(plaintext)
 end
 
-local digests: { buffer } = { Munire.sha256(text), Munire.sha512(raw), Munire.blake2s(text), Munire.blake3(raw) }
+local streams: { Munire.StreamCipher } = { Munire.chacha8, Munire.chacha12, Munire.chacha20 }
+for _, stream in streams do
+	local out: buffer = stream.xor(raw, raw, text)
+	local again: buffer = stream.xor(text, raw, out, 1)
+	print(again)
+end
+
+local digests: { buffer } = {
+	Munire.sha256(text),
+	Munire.sha512(raw),
+	Munire.blake2s(text),
+	Munire.blake3(raw),
+	Munire.asconHash256(text),
+	Munire.asconXof128(text, 64),
+	Munire.asconCxof128(raw, 48),
+	Munire.asconCxof128(text, 48, "custom"),
+}
 
 -- All hashers share one type.
-local hashers: { Munire.Hasher } = { Munire.newSha256(), Munire.newSha512(), Munire.newBlake2s(), Munire.newBlake3() }
+local hashers: { Munire.Hasher } =
+	{ Munire.newSha256(), Munire.newSha512(), Munire.newBlake2s(), Munire.newBlake3(), Munire.newAsconHash256() }
 for _, hasher in hashers do
 	hasher:update("part")
 	hasher:update(buffer.create(1))
@@ -38,6 +62,12 @@ end
 local tag: buffer = Munire.hmacSha256(raw, text)
 local wideTag: buffer = Munire.hmacSha512(text, raw)
 local valid: boolean = Munire.verifyHmacSha256(raw, text, tag) and Munire.verifyHmacSha512(text, raw, wideTag)
+local chaskey: Munire.Chaskey = Munire.chaskey12
+local chaskeyTag: buffer = chaskey.mac(raw, text)
+local chaskeyValid: boolean = chaskey.verify(raw, text, chaskeyTag)
+local preparedMac: Munire.Mac = chaskey.prepare(text)
+local preparedTag: buffer = preparedMac.mac(raw)
+local preparedValid: boolean = preparedMac.verify(raw, preparedTag)
 local derived: buffer = Munire.hkdfSha256(raw, nil, "purpose", 32)
 
 local ed: Munire.Ed25519 = Munire.ed25519
@@ -55,4 +85,34 @@ local decoded: { buffer } = { encoding.unhex("00"), encoding.unbase64(""), encod
 local checksum: Munire.Checksum = Munire.checksum
 local sum: number = checksum.crc32(text) + checksum.adler32(raw)
 
-return { version, same, digests, valid, derived, verified, shared, encoded, decoded, sum } :: { any }
+-- Xoodyak and SPARKLE (NIST LWC finalists)
+local lwcCiphers: { Munire.Aead } = { Munire.xoodyak, Munire.schwaemm256128 }
+for _, cipher in lwcCiphers do
+	local body: buffer = cipher.seal(raw, raw, text)
+	local plaintext: buffer? = cipher.open(raw, raw, body, "aad")
+	print(plaintext)
+end
+local lwcDigests: { buffer } = { Munire.xoodyakHash(text), Munire.esch256(raw) }
+local lwcHashers: { Munire.Hasher } = { Munire.newXoodyakHash(), Munire.newEsch256() }
+for _, hasher in lwcHashers do
+	hasher:update("part")
+	hasher:update(buffer.create(1))
+	local digest: buffer = hasher:digest()
+	print(digest)
+end
+
+return {
+	version,
+	same,
+	digests,
+	valid,
+	chaskeyValid,
+	preparedValid,
+	derived,
+	verified,
+	shared,
+	encoded,
+	decoded,
+	sum,
+	lwcDigests,
+} :: { any }

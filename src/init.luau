@@ -7,9 +7,11 @@
 -- of the right size, so they do not check again.
 
 local AesGcm = require("@self/AesGcm")
+local Ascon = require("@self/Ascon")
 local Blake2s = require("@self/Blake2s")
 local Blake3 = require("@self/Blake3")
 local ChaCha20Poly1305 = require("@self/ChaCha20Poly1305")
+local Chaskey = require("@self/Chaskey")
 local Checksum = require("@self/Checksum")
 local Ed25519 = require("@self/Ed25519")
 local Encoding = require("@self/Encoding")
@@ -20,6 +22,10 @@ local Native = require("@self/Native")
 local Sha256 = require("@self/Sha256")
 local Sha512 = require("@self/Sha512")
 local X25519 = require("@self/X25519")
+
+-- Xoodyak and SPARKLE (NIST LWC finalists)
+local Sparkle = require("@self/Sparkle")
+local Xoodyak = require("@self/Xoodyak")
 
 local VERSION = "0.1.0"
 
@@ -36,6 +42,23 @@ export type Hasher = {
 export type Aead = {
 	seal: (key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?) -> buffer,
 	open: (key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?) -> buffer?,
+}
+
+-- XORs data with the keystream. Gives confidentiality only, no authentication.
+export type StreamCipher = {
+	xor: (key: Bytes, nonce: Bytes, data: Bytes, counter: number?) -> buffer,
+}
+
+-- A message authentication code with its key already set up.
+export type Mac = {
+	mac: (message: Bytes) -> buffer,
+	verify: (message: Bytes, tag: Bytes) -> boolean,
+}
+
+export type Chaskey = {
+	prepare: (key: Bytes) -> Mac,
+	mac: (key: Bytes, message: Bytes) -> buffer,
+	verify: (key: Bytes, message: Bytes, tag: Bytes) -> boolean,
 }
 
 export type Verifier = (message: Bytes, signature: Bytes) -> boolean
@@ -110,26 +133,68 @@ local function decrypt(key: Bytes, sealed: Bytes, aad: Bytes?): buffer?
 	)
 end
 
-local chacha20poly1305: Aead = {
-	seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
-		local api = "chacha20poly1305.seal"
-		return ChaCha20Poly1305.seal(
-			bytes(key, api, "key", 32),
-			bytes(nonce, api, "nonce", 12),
-			bytes(plaintext, api, "plaintext"),
-			if aad == nil then EMPTY else bytes(aad, api, "aad")
-		)
-	end,
-	open = function(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
-		local api = "chacha20poly1305.open"
-		return ChaCha20Poly1305.open(
-			bytes(key, api, "key", 32),
-			bytes(nonce, api, "nonce", 12),
-			bytes(sealed, api, "sealed"),
-			if aad == nil then EMPTY else bytes(aad, api, "aad")
-		)
-	end,
-}
+local MAX_COUNTER = 0xffffffff
+
+local function checkCounter(counter: unknown, api: string, dataLength: number): number
+	if counter == nil then
+		return 0
+	end
+	if type(counter) ~= "number" or not (counter >= 0 and counter <= MAX_COUNTER and counter % 1 == 0) then
+		error(`Munire.{api}: counter must be an integer from 0 to {MAX_COUNTER}, got {counter}`, 3)
+	end
+	local blocks = (dataLength + 63) // 64
+	if counter + blocks > MAX_COUNTER + 1 then
+		error(`Munire.{api}: counter must not exceed {MAX_COUNTER} for {dataLength} bytes starting at {counter}`, 3)
+	end
+	return if counter == 0 then 0 else counter
+end
+
+local function chachaAead(
+	name: string,
+	sealFn: (buffer, buffer, buffer, buffer) -> buffer,
+	openFn: (buffer, buffer, buffer, buffer) -> buffer?
+): Aead
+	local sealApi = `{name}.seal`
+	local openApi = `{name}.open`
+	return {
+		seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
+			return sealFn(
+				bytes(key, sealApi, "key", 32),
+				bytes(nonce, sealApi, "nonce", 12),
+				bytes(plaintext, sealApi, "plaintext"),
+				if aad == nil then EMPTY else bytes(aad, sealApi, "aad")
+			)
+		end,
+		open = function(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
+			return openFn(
+				bytes(key, openApi, "key", 32),
+				bytes(nonce, openApi, "nonce", 12),
+				bytes(sealed, openApi, "sealed"),
+				if aad == nil then EMPTY else bytes(aad, openApi, "aad")
+			)
+		end,
+	}
+end
+
+local function chachaStream(name: string, xorFn: (buffer, buffer, buffer, number) -> buffer): StreamCipher
+	local api = `{name}.xor`
+	return {
+		xor = function(key: Bytes, nonce: Bytes, data: Bytes, counter: number?): buffer
+			local keyBytes = bytes(key, api, "key", 32)
+			local nonceBytes = bytes(nonce, api, "nonce", 12)
+			local dataBytes = bytes(data, api, "data")
+			return xorFn(keyBytes, nonceBytes, dataBytes, checkCounter(counter, api, buffer.len(dataBytes)))
+		end,
+	}
+end
+
+local chacha8poly1305: Aead = chachaAead("chacha8poly1305", ChaCha20Poly1305.seal8, ChaCha20Poly1305.open8)
+local chacha12poly1305: Aead = chachaAead("chacha12poly1305", ChaCha20Poly1305.seal12, ChaCha20Poly1305.open12)
+local chacha20poly1305: Aead = chachaAead("chacha20poly1305", ChaCha20Poly1305.seal, ChaCha20Poly1305.open)
+
+local chacha8: StreamCipher = chachaStream("chacha8", ChaCha20Poly1305.xor8)
+local chacha12: StreamCipher = chachaStream("chacha12", ChaCha20Poly1305.xor12)
+local chacha20: StreamCipher = chachaStream("chacha20", ChaCha20Poly1305.xor20)
 
 local xchacha20poly1305: Aead = {
 	seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
@@ -186,6 +251,79 @@ local aesgcm: Aead = {
 	end,
 }
 
+-- Xoodyak and SPARKLE (NIST LWC finalists) -------------------------------------------------
+
+local xoodyak: Aead = {
+	seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
+		local api = "xoodyak.seal"
+		return Xoodyak.seal(
+			bytes(key, api, "key", 16),
+			bytes(nonce, api, "nonce", 16),
+			bytes(plaintext, api, "plaintext"),
+			if aad == nil then EMPTY else bytes(aad, api, "aad")
+		)
+	end,
+	open = function(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
+		local api = "xoodyak.open"
+		return Xoodyak.open(
+			bytes(key, api, "key", 16),
+			bytes(nonce, api, "nonce", 16),
+			bytes(sealed, api, "sealed"),
+			if aad == nil then EMPTY else bytes(aad, api, "aad")
+		)
+	end,
+}
+
+local function xoodyakHash(message: Bytes): buffer
+	return Xoodyak.hash(bytes(message, "xoodyakHash", "message"))
+end
+
+local schwaemm256128: Aead = {
+	seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
+		local api = "schwaemm256128.seal"
+		return Sparkle.schwaemmSeal(
+			bytes(key, api, "key", 16),
+			bytes(nonce, api, "nonce", 32),
+			bytes(plaintext, api, "plaintext"),
+			if aad == nil then EMPTY else bytes(aad, api, "aad")
+		)
+	end,
+	open = function(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
+		local api = "schwaemm256128.open"
+		return Sparkle.schwaemmOpen(
+			bytes(key, api, "key", 16),
+			bytes(nonce, api, "nonce", 32),
+			bytes(sealed, api, "sealed"),
+			if aad == nil then EMPTY else bytes(aad, api, "aad")
+		)
+	end,
+}
+
+local function esch256(message: Bytes): buffer
+	return Sparkle.esch256(bytes(message, "esch256", "message"))
+end
+
+local asconAead128: Aead = {
+	seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
+		local api = "asconAead128.seal"
+		return Ascon.seal(
+			bytes(key, api, "key", 16),
+			bytes(nonce, api, "nonce", 16),
+			bytes(plaintext, api, "plaintext"),
+			if aad == nil then EMPTY else bytes(aad, api, "aad")
+		)
+	end,
+	open = function(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
+		local api = "asconAead128.open"
+		return Ascon.open(
+			bytes(key, api, "key", 16),
+			bytes(nonce, api, "nonce", 16),
+			bytes(sealed, api, "sealed"),
+			if aad == nil then EMPTY else bytes(aad, api, "aad")
+		)
+	end,
+}
+
 -- Hashes, message authentication and key derivation ----------------------------------------
 
 local function sha256(message: Bytes): buffer
@@ -203,6 +341,58 @@ end
 local function blake3(message: Bytes): buffer
 	return engineBlake3(bytes(message, "blake3", "message"))
 end
+
+local function asconHash256(message: Bytes): buffer
+	return Ascon.hash256(bytes(message, "asconHash256", "message"))
+end
+
+local function asconXof128(message: Bytes, length: number): buffer
+	local api = "asconXof128"
+	local messageBytes = bytes(message, api, "message")
+	if type(length) ~= "number" or not (length >= 0 and length <= Ascon.XOF_LENGTH_LIMIT and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 0 to {Ascon.XOF_LENGTH_LIMIT}, got {length}`, 2)
+	end
+	return Ascon.xof128(messageBytes, length)
+end
+
+local function asconCxof128(message: Bytes, length: number, customization: Bytes?): buffer
+	local api = "asconCxof128"
+	local messageBytes = bytes(message, api, "message")
+	if type(length) ~= "number" or not (length >= 0 and length <= Ascon.XOF_LENGTH_LIMIT and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 0 to {Ascon.XOF_LENGTH_LIMIT}, got {length}`, 2)
+	end
+	local customBytes = if customization == nil then EMPTY else bytes(customization, api, "customization")
+	if buffer.len(customBytes) > Ascon.CXOF_CUSTOM_LIMIT then
+		error(
+			`Munire.{api}: customization must be at most {Ascon.CXOF_CUSTOM_LIMIT} bytes, got {buffer.len(customBytes)}`,
+			2
+		)
+	end
+	return Ascon.cxof128(messageBytes, length, customBytes)
+end
+
+local chaskey12: Chaskey = {
+	prepare = function(key: Bytes): Mac
+		local prepared = Chaskey.prepare(bytes(key, "chaskey12.prepare", "key", 16))
+		return table.freeze({
+			mac = function(message: Bytes): buffer
+				return Chaskey.macPrepared(prepared, bytes(message, "chaskey12 prepared mac", "message"))
+			end,
+			verify = function(message: Bytes, tag: Bytes): boolean
+				local api = "chaskey12 prepared verify"
+				return Chaskey.verifyPrepared(prepared, bytes(message, api, "message"), bytes(tag, api, "tag"))
+			end,
+		})
+	end,
+	mac = function(key: Bytes, message: Bytes): buffer
+		local api = "chaskey12.mac"
+		return Chaskey.mac(bytes(key, api, "key", 16), bytes(message, api, "message"))
+	end,
+	verify = function(key: Bytes, message: Bytes, tag: Bytes): boolean
+		local api = "chaskey12.verify"
+		return Chaskey.verify(bytes(key, api, "key", 16), bytes(message, api, "message"), bytes(tag, api, "tag"))
+	end,
+}
 
 local function hmacSha256(key: Bytes, message: Bytes): buffer
 	return Hmac.sha256(bytes(key, "hmacSha256", "key"), bytes(message, "hmacSha256", "message"))
@@ -323,24 +513,36 @@ return table.freeze({
 	decrypt = decrypt,
 	equal = equal,
 
+	chacha8poly1305 = table.freeze(chacha8poly1305),
+	chacha12poly1305 = table.freeze(chacha12poly1305),
 	chacha20poly1305 = table.freeze(chacha20poly1305),
 	xchacha20poly1305 = table.freeze(xchacha20poly1305),
 	aesgcm = table.freeze(aesgcm),
+	asconAead128 = table.freeze(asconAead128),
+
+	chacha8 = table.freeze(chacha8),
+	chacha12 = table.freeze(chacha12),
+	chacha20 = table.freeze(chacha20),
 
 	sha256 = sha256,
 	sha512 = sha512,
 	blake2s = blake2s,
 	blake3 = blake3,
+	asconHash256 = asconHash256,
+	asconXof128 = asconXof128,
+	asconCxof128 = asconCxof128,
 	-- The implementations carry private fields, which the public type leaves out.
 	newSha256 = (Sha256.new :: any) :: () -> Hasher,
 	newSha512 = (Sha512.new :: any) :: () -> Hasher,
 	newBlake2s = (Blake2s.new :: any) :: () -> Hasher,
 	newBlake3 = (Blake3.new :: any) :: () -> Hasher,
+	newAsconHash256 = (Ascon.newHash256 :: any) :: () -> Hasher,
 
 	hmacSha256 = hmacSha256,
 	hmacSha512 = hmacSha512,
 	verifyHmacSha256 = verifyHmacSha256,
 	verifyHmacSha512 = verifyHmacSha512,
+	chaskey12 = table.freeze(chaskey12),
 	hkdfSha256 = hkdfSha256,
 
 	ed25519 = table.freeze(ed25519),
@@ -348,4 +550,12 @@ return table.freeze({
 
 	encoding = table.freeze(encoding),
 	checksum = table.freeze(checksum),
+
+	-- Xoodyak and SPARKLE (NIST LWC finalists)
+	xoodyak = table.freeze(xoodyak),
+	xoodyakHash = xoodyakHash,
+	newXoodyakHash = (Xoodyak.newHash :: any) :: () -> Hasher,
+	schwaemm256128 = table.freeze(schwaemm256128),
+	esch256 = esch256,
+	newEsch256 = (Sparkle.newEsch256 :: any) :: () -> Hasher,
 })
