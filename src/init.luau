@@ -95,6 +95,8 @@ local EMPTY = buffer.create(0)
 local engineSha256 = Native.sha256(Sha256.hash)
 local engineBlake3 = Native.blake3(Blake3.hash)
 local engineBase64 = Native.base64(Encoding.base64)
+local HKDF_LIMIT = Hmac.HKDF_LIMIT
+local hkdfSha256Impl = Hmac.hkdfSha256
 
 -- Compares two buffers, without an early exit if their lengths match. Luau gives no timing
 -- guarantee.
@@ -430,10 +432,10 @@ local function hkdfSha256(ikm: Bytes, salt: Bytes?, info: Bytes?, length: number
 	local ikmBytes = if type(ikm) == "buffer" then ikm else bytes(ikm, api, "ikm")
 	local saltBytes = if salt == nil then EMPTY elseif type(salt) == "buffer" then salt else bytes(salt, api, "salt")
 	local infoBytes = if info == nil then EMPTY elseif type(info) == "buffer" then info else bytes(info, api, "info")
-	if type(length) ~= "number" or not (length >= 0 and length <= Hmac.HKDF_LIMIT and length % 1 == 0) then
-		error(`Munire.{api}: length must be an integer from 0 to {Hmac.HKDF_LIMIT}, got {length}`, 2)
+	if type(length) ~= "number" or not (length >= 0 and length <= HKDF_LIMIT and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 0 to {HKDF_LIMIT}, got {length}`, 2)
 	end
-	return Hmac.hkdfSha256(ikmBytes, saltBytes, infoBytes, length)
+	return hkdfSha256Impl(ikmBytes, saltBytes, infoBytes, length)
 end
 
 -- Signatures and key agreement -------------------------------------------------------------
