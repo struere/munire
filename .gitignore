@@ -18,3 +18,13 @@ __pycache__/
 
 # Benchmark runs in progress (benchmarks/run_macos.sh)
 /benchmarks/results/*.partial
+
+# Documentation site (Astro Starlight)
+/public/
+/tools/site/node_modules/
+/tools/site/.astro/
+/tools/site/dist/
+/tools/site/src/content/docs/
+/tools/site/src/content/fragments/
+/tools/site/src/data/*.json
+/tools/site/public/data/
