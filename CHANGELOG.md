@@ -12,8 +12,9 @@ All notable changes to Munire are documented here.
   are identical. It now loads 2–3% more slowly and keeps the same heap.
 
 - Added [Safe usage and limitations](docs/SAFE_USAGE.md), which gathers the rules for keys,
-  entropy, nonces, replay, prepared verifiers and synchronous PBKDF2, and a documentation
-  site built from these guides in `tools/site`.
+  entropy, nonces, replay, prepared verifiers and synchronous PBKDF2, and a
+  [documentation site](https://struere.github.io/munire/) built from these guides in
+  `tools/site`.
 
 - AES-GCM's cleanup is now under test. After every seal and open, for all key sizes and on
   both sides of the GHASH thresholds, the key schedule, state and GHASH tables must be zero

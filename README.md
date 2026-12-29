@@ -11,8 +11,9 @@ Part of [Struere](https://github.com/struere).
 > constant-time execution or erase memory for certain. Use audited platform cryptography for
 > high-value secrets where you have it, and keep secret keys on the server.
 
-[API guide](docs/API.md) · [Safe usage](docs/SAFE_USAGE.md) · [Design](docs/DESIGN.md) ·
-[Benchmarks](benchmarks/README.md) · [Changelog](CHANGELOG.md) ·
+[Documentation](https://struere.github.io/munire/) · [API guide](docs/API.md) ·
+[Safe usage](docs/SAFE_USAGE.md) · [Design](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) ·
+[Changelog](CHANGELOG.md) ·
 [Latest build](https://github.com/struere/munire/actions/workflows/ci.yml?query=branch%3Amain)
 
 ## Install
