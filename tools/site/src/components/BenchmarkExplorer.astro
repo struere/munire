@@ -1,0 +1,774 @@
+---
+import type { BenchGroup, BenchMode, BenchPlatform, BenchmarksData, PublishedRow } from '../lib/types';
+
+interface Props {
+	data: BenchmarksData;
+}
+
+const { data } = Astro.props;
+
+const GROUP_LABELS: Record<BenchGroup, string> = {
+	hash: 'Hash',
+	mac: 'MAC',
+	kdf: 'KDF',
+	aead: 'AEAD',
+	envelope: 'Envelope',
+	curve: 'Curves',
+	encoding: 'Encoding',
+	random: 'Random',
+	startup: 'Startup',
+};
+
+const MODE_LABELS: Record<BenchMode, string> = {
+	native: 'Native code',
+	interpreted: 'Interpreted',
+};
+
+const defaultPlatform: BenchPlatform = data.platforms[0] ?? 'windows-x64';
+const defaultMode: BenchMode = data.modes[0] ?? 'native';
+
+function formatBytes(bytes: number | null): string {
+	if (bytes === null) return '—';
+	if (bytes >= 1024 && bytes % 1024 === 0) return `${bytes / 1024} KiB`;
+	return `${bytes.toLocaleString('en-US')} B`;
+}
+
+function formatMetric(ns: number, bytes: number | null, metric: 'throughput' | 'latency'): { value: string; unit: string } {
+	if (metric === 'throughput' && bytes && bytes > 0) {
+		const mib = bytes / 1048576 / (ns * 1e-9);
+		return {
+			value: mib >= 100 ? mib.toFixed(0) : mib.toFixed(1),
+			unit: 'MiB/s',
+		};
+	}
+	if (ns >= 1_000_000) {
+		return { value: (ns / 1_000_000).toFixed(2), unit: 'ms' };
+	}
+	return { value: ns >= 100_000 ? (ns / 1000).toFixed(0) : (ns / 1000).toFixed(1), unit: 'µs' };
+}
+
+function formatSpread(spread: number | null): string {
+	if (spread === null) return '';
+	return `±${(spread * 100).toFixed(1)}%`;
+}
+
+function countVerdicts(rows: PublishedRow[]) {
+	let win = 0;
+	let tie = 0;
+	let loss = 0;
+	let solo = 0;
+	for (const r of rows) {
+		if (r.verdict === 'win') win++;
+		else if (r.verdict === 'tie') tie++;
+		else if (r.verdict === 'loss') loss++;
+		else solo++;
+	}
+	return { win, tie, loss, solo };
+}
+
+const initialRows = data.rows.filter((r) => r.platform === defaultPlatform && r.mode === defaultMode);
+const initialCounts = countVerdicts(initialRows);
+const initialPlatformMeta = data.meta.platforms[defaultPlatform];
+const refInfo = data.meta.reference;
+
+const payload = {
+	rows: data.rows,
+	meta: data.meta,
+	platforms: data.platforms,
+	modes: data.modes,
+	groups: data.groups,
+	sizes: data.sizes,
+	groupLabels: GROUP_LABELS,
+	modeLabels: MODE_LABELS,
+	defaultPlatform,
+	defaultMode,
+};
+const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
+---
+
+<div class="cx bx not-content" data-bench-explorer>
+	<div class="bx-notice" role="note">
+		<strong>Scope:</strong> Nothing here measures Roblox itself or its EncodingService.
+		{data.platforms.length > 1 && (
+			<span> Windows x64 and Apple Silicon results come from different hardware and methods — they are kept strictly separate and must not be compared with each other.</span>
+		)}
+	</div>
+
+	<div class="cx-frame">
+		<div class="cx-bar-top bx-controls">
+			<div class="cx-control">
+				<span class="cx-control-label" id="bx-plat-label">Platform (separate)</span>
+				<div class="cx-seg" role="group" aria-labelledby="bx-plat-label">
+					{
+						data.platforms.map((plat) => (
+							<button
+								type="button"
+								data-platform={plat}
+								aria-pressed={plat === defaultPlatform ? 'true' : 'false'}
+							>
+								{data.meta.platforms[plat]?.label ?? plat}
+							</button>
+						))
+					}
+				</div>
+			</div>
+
+			<div class="cx-control">
+				<span class="cx-control-label" id="bx-mode-label">Execution mode</span>
+				<div class="cx-seg" role="group" aria-labelledby="bx-mode-label">
+					{
+						data.modes.map((m) => (
+							<button type="button" data-mode={m} aria-pressed={m === defaultMode ? 'true' : 'false'}>
+								{MODE_LABELS[m]}
+							</button>
+						))
+					}
+				</div>
+			</div>
+
+			<div class="cx-control">
+				<label class="cx-control-label" for="bx-group">Operation group</label>
+				<select class="cx-select" id="bx-group" data-group>
+					<option value="all">All groups</option>
+					{
+						data.groups.map((g) => (
+							<option value={g}>{GROUP_LABELS[g] ?? g}</option>
+						))
+					}
+				</select>
+			</div>
+
+			<div class="cx-control">
+				<label class="cx-control-label" for="bx-size">Input size</label>
+				<select class="cx-select" id="bx-size" data-size>
+					<option value="all">All sizes</option>
+					{
+						data.sizes.map((s) => (
+							<option value={String(s)}>{formatBytes(s)}</option>
+						))
+					}
+					<option value="none">Single call / no size</option>
+				</select>
+			</div>
+
+			<div class="cx-control bx-search-wrap">
+				<label class="cx-control-label" for="bx-op">Filter operation</label>
+				<input
+					class="bx-input"
+					id="bx-op"
+					type="search"
+					placeholder="e.g. SHA-256, Ed25519"
+					autocomplete="off"
+					data-op-filter
+				/>
+			</div>
+		</div>
+
+		<div class="bx-summary">
+			<div class="bx-platform-head">
+				<strong data-plat-title>{initialPlatformMeta?.label ?? defaultPlatform}</strong>
+				<span class="bx-plat-meta" data-plat-meta>
+					{initialPlatformMeta
+						? `${initialPlatformMeta.cpu} · ${initialPlatformMeta.os} · ${initialPlatformMeta.runtime}`
+						: ''}
+				</span>
+			</div>
+			<div class="bx-counts" aria-live="polite" data-counts>
+				<span class="verdict-pill v-win"><strong data-c-win>{initialCounts.win}</strong> win</span>
+				<span class="verdict-pill v-tie"><strong data-c-tie>{initialCounts.tie}</strong> tie</span>
+				<span class="verdict-pill v-loss"><strong data-c-loss>{initialCounts.loss}</strong> loss</span>
+				<span class="verdict-pill v-solo"><strong data-c-solo>{initialCounts.solo}</strong> Munire only</span>
+			</div>
+		</div>
+
+		<div class="cx-scroll">
+			<table class="bx-table">
+				<caption>
+					Reference: <a href={refInfo.url}>{refInfo.name} {refInfo.version}</a>. Lead = <code>reference_ns / munire_ns</code> (above 1.00× favours Munire). Verdicts are taken verbatim from <code>published.csv</code> (noise rule in <code>benchmarks/report.py</code>).
+				</caption>
+				<thead>
+					<tr>
+						<th>Operation</th>
+						<th>Group</th>
+						<th>Size</th>
+						<th>Munire</th>
+						<th>{refInfo.name}</th>
+						<th>Lead</th>
+						<th>Verdict</th>
+						<th>Runs</th>
+						<th>Source</th>
+					</tr>
+				</thead>
+				<tbody data-tbody>
+					{
+						initialRows.map((row) => {
+							const m = formatMetric(row.munire_ns, row.bytes, row.metric);
+							const r = row.reference_ns !== null ? formatMetric(row.reference_ns, row.bytes, row.metric) : null;
+							return (
+								<tr>
+									<th scope="row">{row.operation}</th>
+									<td class="bx-group-cell">{GROUP_LABELS[row.group] ?? row.group}</td>
+									<td>{formatBytes(row.bytes)}</td>
+									<td>
+										<strong>{m.value} {m.unit}</strong>
+										<small class="spread">{formatSpread(row.munire_spread)}</small>
+									</td>
+									<td>
+										{r ? (
+											<>
+												<span>{r.value} {r.unit}</span>
+												<small class="spread">{formatSpread(row.reference_spread)}</small>
+											</>
+										) : (
+											'—'
+										)}
+									</td>
+									<td>
+										{row.lead !== null ? (
+											<span class:list={['lead-cell', row.verdict ? `v-text-${row.verdict}` : '']}>
+												{row.lead.toFixed(2)}×
+											</span>
+										) : (
+											'—'
+										)}
+									</td>
+									<td>
+										{row.verdict ? (
+											<span class={`verdict-pill v-${row.verdict}`}>{row.verdict}</span>
+										) : (
+											<span class="verdict-none">—</span>
+										)}
+									</td>
+									<td>{row.runs}</td>
+									<td class="src-cell">
+										{row.sourceLinks.map((link, i) => (
+											<>
+												{i > 0 && ' '}
+												<a href={link.githubHref} title={link.path}>
+													{link.path.split('/').pop()}
+												</a>
+											</>
+										))}
+									</td>
+								</tr>
+							);
+						})
+					}
+				</tbody>
+			</table>
+			<p class="bx-empty" data-empty hidden>No rows match the selected filters.</p>
+		</div>
+
+		<div class="bx-method">
+			<details>
+				<summary>Methodology, units, and platform details</summary>
+				<div class="bx-method-grid">
+					<div>
+						<h4>Active platform</h4>
+						<dl data-method-platform>
+							{
+								initialPlatformMeta && (
+									<>
+										<div><dt>CPU</dt><dd>{initialPlatformMeta.cpu}</dd></div>
+										<div><dt>OS</dt><dd>{initialPlatformMeta.os}</dd></div>
+										<div><dt>Runtime</dt><dd>{initialPlatformMeta.runtime}</dd></div>
+										<div><dt>Commit</dt><dd><code>{initialPlatformMeta.commit}</code></dd></div>
+										<div><dt>Date</dt><dd>{initialPlatformMeta.date}</dd></div>
+										<div><dt>Method</dt><dd>{initialPlatformMeta.method}</dd></div>
+									</>
+								)
+							}
+						</dl>
+					</div>
+					<div>
+						<h4>Units</h4>
+						<dl>
+							{
+								Object.entries(data.meta.units).map(([key, value]) => (
+									<div>
+										<dt>{key}</dt>
+										<dd>{String(value)}</dd>
+									</div>
+								))
+							}
+						</dl>
+						{
+							data.meta.notes.length > 0 && (
+								<>
+									<h4>Notes</h4>
+									<ul>
+										{data.meta.notes.map((n) => <li>{n}</li>)}
+									</ul>
+								</>
+							)
+						}
+					</div>
+				</div>
+			</details>
+		</div>
+	</div>
+
+	<script is:inline type="application/json" data-bx-payload set:html={payloadJson} />
+</div>
+
+<script>
+	interface SourceLink {
+		path: string;
+		href: string;
+		githubHref: string;
+	}
+	interface Row {
+		platform: string;
+		mode: string;
+		group: string;
+		operation: string;
+		bytes: number | null;
+		metric: 'throughput' | 'latency';
+		munire_ns: number;
+		munire_spread: number;
+		reference_ns: number | null;
+		reference_spread: number | null;
+		lead: number | null;
+		verdict: 'win' | 'tie' | 'loss' | '';
+		runs: number;
+		source: string[];
+		sourceLinks: SourceLink[];
+	}
+	interface PlatMeta {
+		label: string;
+		cpu: string;
+		os: string;
+		runtime: string;
+		commit: string;
+		date: string;
+		method: string;
+	}
+	interface Payload {
+		rows: Row[];
+		meta: { platforms: Record<string, PlatMeta> };
+		groupLabels: Record<string, string>;
+		defaultPlatform: string;
+		defaultMode: string;
+	}
+
+	function fmtBytes(bytes: number | null): string {
+		if (bytes === null) return '—';
+		if (bytes >= 1024 && bytes % 1024 === 0) return `${bytes / 1024} KiB`;
+		return `${bytes.toLocaleString('en-US')} B`;
+	}
+
+	function fmtMetric(ns: number, bytes: number | null, metric: 'throughput' | 'latency') {
+		if (metric === 'throughput' && bytes && bytes > 0) {
+			const mib = bytes / 1048576 / (ns * 1e-9);
+			return `${mib >= 100 ? mib.toFixed(0) : mib.toFixed(1)} MiB/s`;
+		}
+		if (ns >= 1_000_000) return `${(ns / 1_000_000).toFixed(2)} ms`;
+		return `${ns >= 100_000 ? (ns / 1000).toFixed(0) : (ns / 1000).toFixed(1)} µs`;
+	}
+
+	function fmtSpread(spread: number | null): string {
+		return spread === null ? '' : `±${(spread * 100).toFixed(1)}%`;
+	}
+
+	function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
+		const node = document.createElement(tag);
+		if (cls) node.className = cls;
+		if (text !== undefined) node.textContent = text;
+		return node;
+	}
+
+	for (const root of document.querySelectorAll<HTMLElement>('[data-bench-explorer]')) {
+		const raw = root.querySelector<HTMLScriptElement>('script[data-bx-payload]')?.textContent;
+		if (!raw) continue;
+		const payload = JSON.parse(raw) as Payload;
+
+		let platform = payload.defaultPlatform;
+		let mode = payload.defaultMode;
+		let group = 'all';
+		let size = 'all';
+		let query = '';
+
+		const platBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-platform]')];
+		const modeBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-mode]')];
+		const groupSel = root.querySelector<HTMLSelectElement>('[data-group]')!;
+		const sizeSel = root.querySelector<HTMLSelectElement>('[data-size]')!;
+		const opInput = root.querySelector<HTMLInputElement>('[data-op-filter]')!;
+		const tbody = root.querySelector<HTMLTableSectionElement>('[data-tbody]')!;
+		const emptyEl = root.querySelector<HTMLElement>('[data-empty]')!;
+		const platTitle = root.querySelector<HTMLElement>('[data-plat-title]')!;
+		const platMeta = root.querySelector<HTMLElement>('[data-plat-meta]')!;
+		const methodPlat = root.querySelector<HTMLElement>('[data-method-platform]')!;
+		const cWin = root.querySelector<HTMLElement>('[data-c-win]')!;
+		const cTie = root.querySelector<HTMLElement>('[data-c-tie]')!;
+		const cLoss = root.querySelector<HTMLElement>('[data-c-loss]')!;
+		const cSolo = root.querySelector<HTMLElement>('[data-c-solo]')!;
+
+		const render = () => {
+			for (const b of platBtns) b.setAttribute('aria-pressed', String(b.dataset.platform === platform));
+			for (const b of modeBtns) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+
+			const q = query.trim().toLowerCase();
+			const filtered = payload.rows.filter((r) => {
+				if (r.platform !== platform || r.mode !== mode) return false;
+				if (group !== 'all' && r.group !== group) return false;
+				if (size === 'none' && r.bytes !== null) return false;
+				if (size !== 'all' && size !== 'none' && String(r.bytes) !== size) return false;
+				if (q && !r.operation.toLowerCase().includes(q) && !r.group.toLowerCase().includes(q)) return false;
+				return true;
+			});
+
+			let win = 0;
+			let tie = 0;
+			let loss = 0;
+			let solo = 0;
+			const frag = document.createDocumentFragment();
+			for (const r of filtered) {
+				if (r.verdict === 'win') win++;
+				else if (r.verdict === 'tie') tie++;
+				else if (r.verdict === 'loss') loss++;
+				else solo++;
+
+				const tr = document.createElement('tr');
+				const th = el('th', undefined, r.operation);
+				th.scope = 'row';
+				tr.appendChild(th);
+
+				tr.appendChild(el('td', 'bx-group-cell', payload.groupLabels[r.group] ?? r.group));
+				tr.appendChild(el('td', undefined, fmtBytes(r.bytes)));
+
+				const tdM = el('td');
+				tdM.appendChild(el('strong', undefined, fmtMetric(r.munire_ns, r.bytes, r.metric)));
+				tdM.appendChild(el('small', 'spread', fmtSpread(r.munire_spread)));
+				tr.appendChild(tdM);
+
+				const tdR = el('td');
+				if (r.reference_ns !== null) {
+					tdR.appendChild(el('span', undefined, fmtMetric(r.reference_ns, r.bytes, r.metric)));
+					tdR.appendChild(el('small', 'spread', fmtSpread(r.reference_spread)));
+				} else {
+					tdR.textContent = '—';
+				}
+				tr.appendChild(tdR);
+
+				const tdL = el('td');
+				if (r.lead !== null) {
+					tdL.appendChild(
+						el('span', r.verdict ? `lead-cell v-text-${r.verdict}` : 'lead-cell', `${r.lead.toFixed(2)}×`)
+					);
+				} else {
+					tdL.textContent = '—';
+				}
+				tr.appendChild(tdL);
+
+				const tdV = el('td');
+				if (r.verdict) tdV.appendChild(el('span', `verdict-pill v-${r.verdict}`, r.verdict));
+				else tdV.appendChild(el('span', 'verdict-none', '—'));
+				tr.appendChild(tdV);
+
+				tr.appendChild(el('td', undefined, String(r.runs)));
+
+				const tdS = el('td', 'src-cell');
+				r.sourceLinks.forEach((link, idx) => {
+					if (idx > 0) tdS.appendChild(document.createTextNode(' '));
+					const a = el('a', undefined, link.path.split('/').pop() ?? link.path);
+					a.href = link.githubHref;
+					a.title = link.path;
+					tdS.appendChild(a);
+				});
+				tr.appendChild(tdS);
+
+				frag.appendChild(tr);
+			}
+
+			tbody.replaceChildren(frag);
+			emptyEl.hidden = filtered.length > 0;
+			cWin.textContent = String(win);
+			cTie.textContent = String(tie);
+			cLoss.textContent = String(loss);
+			cSolo.textContent = String(solo);
+
+			const pm = payload.meta.platforms[platform];
+			platTitle.textContent = pm?.label ?? platform;
+			platMeta.textContent = pm ? `${pm.cpu} · ${pm.os} · ${pm.runtime}` : '';
+			if (pm) {
+				const pairs: [string, string, boolean][] = [
+					['CPU', pm.cpu, false],
+					['OS', pm.os, false],
+					['Runtime', pm.runtime, false],
+					['Commit', pm.commit, true],
+					['Date', pm.date, false],
+					['Method', pm.method, false],
+				];
+				const mFrag = document.createDocumentFragment();
+				for (const [k, v, isCode] of pairs) {
+					const wrap = el('div');
+					wrap.appendChild(el('dt', undefined, k));
+					const dd = el('dd');
+					dd.appendChild(isCode ? el('code', undefined, v) : document.createTextNode(v));
+					wrap.appendChild(dd);
+					mFrag.appendChild(wrap);
+				}
+				methodPlat.replaceChildren(mFrag);
+			}
+		};
+
+		for (const b of platBtns) {
+			b.addEventListener('click', () => {
+				platform = b.dataset.platform!;
+				render();
+			});
+		}
+		for (const b of modeBtns) {
+			b.addEventListener('click', () => {
+				mode = b.dataset.mode!;
+				render();
+			});
+		}
+		groupSel.addEventListener('change', () => {
+			group = groupSel.value;
+			render();
+		});
+		sizeSel.addEventListener('change', () => {
+			size = sizeSel.value;
+			render();
+		});
+		opInput.addEventListener('input', () => {
+			query = opInput.value;
+			render();
+		});
+	}
+</script>
+
+<style>
+	.bx {
+		display: grid;
+		gap: 0.875rem;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.bx-notice {
+		border: 1px solid var(--st-border-strong);
+		border-inline-start: 3px solid var(--st-accent);
+		border-radius: 0 var(--st-radius) var(--st-radius) 0;
+		background: var(--st-surface);
+		padding: 0.75rem 1rem;
+		font-size: var(--sl-text-xs);
+		line-height: 1.5;
+		color: var(--st-body);
+	}
+
+	.bx-notice strong {
+		color: var(--st-ink);
+	}
+
+	.bx-controls {
+		align-items: end;
+	}
+
+	.bx-search-wrap {
+		flex: 1 1 11rem;
+	}
+
+	.bx-input {
+		appearance: none;
+		width: 100%;
+		min-width: 9rem;
+		border: 1px solid var(--st-border);
+		border-radius: var(--st-radius);
+		background: var(--st-surface);
+		color: var(--st-ink);
+		padding: 0.4375rem 0.75rem;
+		font-size: var(--sl-text-xs);
+		line-height: 1.35;
+	}
+
+	.bx-input::placeholder {
+		color: var(--st-muted);
+	}
+
+	.bx-summary {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.625rem 1rem;
+		padding: 0.875rem 1.25rem;
+		border-bottom: 1px solid var(--st-border);
+		background: var(--st-surface);
+	}
+
+	.bx-platform-head {
+		display: grid;
+		gap: 0.125rem;
+	}
+
+	.bx-platform-head strong {
+		color: var(--st-ink);
+		font-size: var(--sl-text-sm);
+		font-weight: 600;
+	}
+
+	.bx-plat-meta {
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+		font-family: var(--sl-font-mono);
+	}
+
+	.bx-counts {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+	}
+
+	.verdict-pill {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		padding: 0.125rem 0.5rem;
+		border-radius: 999px;
+		font-size: var(--sl-text-2xs);
+		font-weight: 500;
+		font-family: var(--sl-font-mono);
+		border: 1px solid var(--st-border);
+		background: var(--st-recessed);
+		color: var(--st-muted);
+	}
+
+	.v-win {
+		background: var(--st-ok-wash);
+		border-color: var(--st-ok-border);
+		color: var(--st-ok);
+	}
+
+	.v-tie {
+		background: var(--st-warn-wash);
+		border-color: var(--st-warn-border);
+		color: var(--st-warn);
+	}
+
+	.v-loss {
+		background: var(--st-bad-wash);
+		border-color: var(--st-bad-border);
+		color: var(--st-bad);
+	}
+
+	.v-text-win { color: var(--st-ok); font-weight: 600; }
+	.v-text-tie { color: var(--st-warn); }
+	.v-text-loss { color: var(--st-bad); font-weight: 600; }
+
+	.verdict-none {
+		color: var(--st-muted);
+	}
+
+	.bx-table :is(th, td) {
+		padding: 0.5rem 0.5625rem;
+	}
+
+	.bx-table caption {
+		padding: 0.75rem 1.25rem 0.5rem;
+	}
+
+	.bx-table th:first-child,
+	.bx-table td:first-child {
+		padding-inline-start: 1.25rem;
+	}
+
+	.bx-table th:last-child,
+	.bx-table td:last-child {
+		padding-inline-end: 1.25rem;
+	}
+
+	.bx-group-cell {
+		font-family: var(--sl-font) !important;
+		color: var(--st-muted);
+	}
+
+	.spread {
+		display: block;
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+		font-weight: 400;
+	}
+
+	.src-cell {
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+	}
+
+	.bx-empty {
+		padding: 1.5rem 1.25rem;
+		color: var(--st-muted);
+		text-align: center;
+	}
+
+	.bx-method {
+		border-top: 1px solid var(--st-border);
+		background: var(--st-recessed);
+		padding: 0.875rem 1.25rem;
+	}
+
+	.bx-method summary {
+		cursor: pointer;
+		color: var(--st-ink);
+		font-size: var(--sl-text-xs);
+		font-weight: 500;
+	}
+
+	.bx-method-grid {
+		display: grid;
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 1.25rem;
+		margin-top: 0.875rem;
+		font-size: var(--sl-text-xs);
+	}
+
+	.bx-method h4 {
+		margin: 0 0 0.5rem;
+		color: var(--st-ink);
+		font-size: var(--sl-text-xs);
+		font-weight: 600;
+	}
+
+	.bx-method dl {
+		display: grid;
+		gap: 0.3125rem;
+	}
+
+	.bx-method dl > div {
+		display: grid;
+		grid-template-columns: 5.5rem minmax(0, 1fr);
+		gap: 0.5rem;
+	}
+
+	.bx-method dt {
+		color: var(--st-muted);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+	}
+
+	.bx-method dd {
+		color: var(--st-body);
+		overflow-wrap: anywhere;
+	}
+
+	.bx-method ul {
+		margin: 0;
+		padding-inline-start: 1.125rem;
+		display: grid;
+		gap: 0.25rem;
+		color: var(--st-body);
+	}
+
+	@media (max-width: 48rem) {
+		.bx-method-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	@media (pointer: coarse) {
+		.bx-input {
+			min-height: 2.5rem;
+		}
+	}
+</style>
