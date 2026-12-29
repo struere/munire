@@ -360,6 +360,26 @@ local function check()
 		local caseKey = Munire.encoding.unhex(c.keyHex)
 		local caseSealed = Munire.encoding.unhex(c.sealedHex)
 		assert(caseKey ~= nil and caseSealed ~= nil, `invalid hex in case {c.id}`)
+		-- Each case is the recorded envelope, changed only as its label says.
+		if c.alteredOffset == nil then
+			assert(c.sealedHex == env.sealedHex, `case {c.id}: envelope differs from the recorded one`)
+		else
+			local offset = c.alteredOffset
+			assert(buffer.len(caseSealed) == buffer.len(sealed), `case {c.id}: length differs`)
+			for index = 0, buffer.len(sealed) - 1 do
+				local before, after = buffer.readu8(sealed, index), buffer.readu8(caseSealed, index)
+				if index == offset then
+					assert(bit32.bxor(before, after) == 1, `case {c.id}: offset {offset} is not one flipped bit`)
+					assert(c.alteredByteBefore == string.format("%02x", before), `case {c.id}: wrong byte before`)
+					assert(c.alteredByteAfter == string.format("%02x", after), `case {c.id}: wrong byte after`)
+				else
+					assert(before == after, `case {c.id}: byte {index} differs from the recorded envelope`)
+				end
+			end
+		end
+		if c.id ~= "wrong-key" then
+			assert(c.keyHex == data.publicTestKeyHex, `case {c.id}: not the public test key`)
+		end
 		local result = Munire.decrypt(caseKey, caseSealed, c.aad)
 		if c.outcome == "ok" then
 			assert(

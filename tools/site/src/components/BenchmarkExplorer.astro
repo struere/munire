@@ -44,7 +44,7 @@ function formatMetric(ns: number, bytes: number | null, metric: 'throughput' | '
 	if (ns >= 1_000_000) {
 		return { value: (ns / 1_000_000).toFixed(2), unit: 'ms' };
 	}
-	return { value: ns >= 100_000 ? (ns / 1000).toFixed(0) : (ns / 1000).toFixed(1), unit: 'µs' };
+	return { value: (ns / 1000).toFixed(ns >= 100_000 ? 0 : ns >= 10_000 ? 1 : 2), unit: 'µs' };
 }
 
 function formatSpread(spread: number | null): string {
@@ -363,7 +363,7 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 			return `${mib >= 100 ? mib.toFixed(0) : mib.toFixed(1)} MiB/s`;
 		}
 		if (ns >= 1_000_000) return `${(ns / 1_000_000).toFixed(2)} ms`;
-		return `${ns >= 100_000 ? (ns / 1000).toFixed(0) : (ns / 1000).toFixed(1)} µs`;
+		return `${(ns / 1000).toFixed(ns >= 100_000 ? 0 : ns >= 10_000 ? 1 : 2)} µs`;
 	}
 
 	function fmtSpread(spread: number | null): string {

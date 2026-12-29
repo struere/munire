@@ -829,9 +829,10 @@ function assertMdxSafe(name, text) {
 }
 
 function readVersion(root) {
-	const src = readTextAt(root, 'src/init.luau');
+	// Lite holds the version; the full import re-exports it.
+	const src = readTextAt(root, 'src/Lite.luau');
 	const m = /\blocal\s+VERSION\s*=\s*"([^"]+)"/.exec(src);
-	assert(m, 'src/init.luau: missing `local VERSION = "..."`');
+	assert(m, 'src/Lite.luau: missing `local VERSION = "..."`');
 	return m[1];
 }
 

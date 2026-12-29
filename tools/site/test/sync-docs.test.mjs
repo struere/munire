@@ -130,7 +130,7 @@ function makeTempRepo() {
 	mkdirSync(siteDir, { recursive: true });
 
 	writeFile(root, 'LICENSE', 'MIT');
-	writeFile(root, 'src/init.luau', 'local VERSION = "0.1.0"\nreturn { VERSION = VERSION }\n');
+	writeFile(root, 'src/Lite.luau', 'local VERSION = "0.1.0"\nreturn { VERSION = VERSION }\n');
 	writeFile(root, 'README.md', VALID_README);
 	writeFile(root, 'docs/API.md', VALID_API);
 	writeFile(root, 'docs/SAFE_USAGE.md', VALID_SAFE);

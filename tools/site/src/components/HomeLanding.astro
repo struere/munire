@@ -18,7 +18,7 @@ const guides = [
 	{ href: withBase('/api/'), title: 'API reference', text: 'Every function, key size, nonce requirement, error message, and exported type.' },
 	{ href: withBase('/design/'), title: 'Design', text: 'Envelope layout, exact floating-point math, curve checks, and generated kernels.' },
 	{ href: withBase('/benchmarks/'), title: 'Benchmarks', text: 'Platform-separated native and interpreted measurements with raw CSV downloads.' },
-	{ href: withBase('/changelog/'), title: 'Changelog', text: 'What changed in each release.' },
+	{ href: withBase('/changelog/'), title: 'Changelog', text: 'Unreleased changes on main and the 0.1.0 release.' },
 ];
 
 const ecosystem = [
@@ -42,7 +42,7 @@ const ecosystem = [
 		<div class="intro">
 			<a class="release" href={withBase('/changelog/')}>
 				<span class="release-dot" aria-hidden="true"></span>
-				Version {home.version}
+				Docs for main · last release {home.version}
 			</a>
 			<h1 class="name">Munire</h1>
 			<p class="summary">{home.tagline}</p>
@@ -84,8 +84,9 @@ const ecosystem = [
 			<div>
 				<h3>No-nonce safe default</h3>
 				<p>
-					<code>Munire.encrypt</code> and <code>decrypt</code> derive a unique 24-byte XChaCha20 nonce from the
-					associated data, plaintext, and a fresh salt, with no nonce parameter to reuse by mistake.
+					<code>Munire.encrypt</code> derives its 24-byte XChaCha20 nonce from the key, the associated data, the
+					plaintext and a salt, so there is no nonce parameter to reuse by mistake. <code>decrypt</code> returns
+					<code>nil</code> for anything that is not authentic.
 				</p>
 			</div>
 			<div>
@@ -98,15 +99,15 @@ const ecosystem = [
 			<div>
 				<h3>Checked Curve25519 operations</h3>
 				<p>
-					Ed25519 signatures and X25519 key agreement use branch-free table selection and strict prime-order
-					subgroup checks, keeping key and signature validation honest.
+					Secret scalars in Ed25519 and X25519 select table entries without branching. Ed25519 verification
+					also requires canonical public keys and commitments of prime order.
 				</p>
 			</div>
 			<div>
 				<h3>Zero dependencies, strictly typed</h3>
 				<p>
-					Works in Roblox Studio, Rojo/Argon projects, standalone Luau, and Lune. Verified against published
-					test vectors, Wycheproof, and independent Python and Node.js implementations.
+					Works in Roblox Studio, Rojo/Argon projects, standalone Luau, and Lune. Tested against published
+					vectors, Wycheproof, and independent Python and Node.js implementations. Not independently audited.
 				</p>
 			</div>
 		</div>
