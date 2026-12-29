@@ -198,7 +198,7 @@ only a real x64 run can price.
 
 ## x64 re-qualification checklist
 
-Each file needs a pinned run on the Windows x64 machine (`CodysPC`, `benchmarks/pinned.ps1`)
+Each file needs a pinned run on the Windows x64 machine (`benchmarks/pinned.ps1`)
 before release, native and interpreted, against `results/pass12-final-*`, together with the
 [Pass 13 list](PASS13.md#x64-re-qualification-checklist).
 

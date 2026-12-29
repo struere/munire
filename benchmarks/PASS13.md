@@ -307,7 +307,7 @@ Each commit was checked against these rules:
 ## x64 re-qualification checklist
 
 These are the source files this pass changed. Each needs a pinned run on the Windows x64 machine
-(`CodysPC`, `benchmarks/pinned.ps1`) before release, both native and interpreted, against
+(`benchmarks/pinned.ps1`) before release, both native and interpreted, against
 `results/pass12-final-*`.
 
 | File | Change | What to confirm on x64 |

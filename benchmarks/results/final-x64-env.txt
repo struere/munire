@@ -1,0 +1,11 @@
+date: 2026-12-29T08:26:18Z
+cpu: 12th Gen Intel(R) Core(TM) i7-12700F
+windows: Microsoft Windows 11 Home 10.0.26300.0
+power plan: High performance
+commit: fad9a99b758c4ac1ff98b76cb99402def5131e04 plus uncommitted documentation only
+luau: 0.748.0 (rokit.toml)
+settings: 3 processes per mode, 15 rounds of at least 100 ms, benchmarks/pinned.ps1
+snapshots: final/start = 0d7b65d src, final/sha3pre = 8139139 src, final/p13end = df812d6 src
+load before: 1%
+load after: 4%
+sha3 run: 2026-12-29T08:50:58Z, hash group against final/sha3pre with SHA-3 snapshot rows, load before 5%

@@ -1,0 +1,19 @@
+operation,bytes,library,rounds,min_ns,q1_ns,median_ns,q3_ns,max_ns
+CSPRNG bytes,32,checkpoint,15,167.3,172.9,174.7,181.0,190.2
+CSPRNG bytes,32,munire,15,167.2,171.3,175.7,181.6,185.3
+CSPRNG bytes,32,rbx-cryptography,15,127.0,132.9,134.7,135.9,137.0
+CSPRNG bytes,64,checkpoint,15,233.2,238.9,242.1,244.4,249.3
+CSPRNG bytes,64,munire,15,230.9,233.3,235.3,239.4,245.2
+CSPRNG bytes,64,rbx-cryptography,15,172.4,174.8,176.4,178.0,181.7
+CSPRNG bytes,1024,checkpoint,15,1919.1,1961.0,1999.0,2021.5,2065.1
+CSPRNG bytes,1024,munire,15,1898.2,1921.8,1946.2,1972.6,2125.8
+CSPRNG bytes,1024,rbx-cryptography,15,1303.8,1352.3,1385.4,1391.8,1540.0
+CSPRNG bytes,65536,checkpoint,15,112046.5,115089.6,116722.5,118889.7,136682.0
+CSPRNG bytes,65536,munire,15,109689.0,111988.5,113024.0,114582.0,126221.2
+CSPRNG bytes,65536,rbx-cryptography,15,74694.4,79012.8,80207.5,81264.0,86672.1
+CSPRNG integer 1..100,,munire,15,67.0,67.6,67.8,68.1,69.3
+CSPRNG integer 1..100,,rbx-cryptography,15,58.8,59.2,59.6,60.1,60.5
+CSPRNG integer 1..2^40,,munire,15,73.9,74.7,75.5,76.2,82.8
+CSPRNG integer 1..2^40,,rbx-cryptography,15,72.4,73.4,73.7,74.3,76.0
+CSPRNG number,,munire,15,59.9,60.2,60.6,61.7,76.6
+CSPRNG number,,rbx-cryptography,15,46.0,46.2,46.6,46.8,48.3

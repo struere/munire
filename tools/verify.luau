@@ -143,6 +143,8 @@ local function main()
 		table.insert(tooling, { program = "lune", arguments = { "run", spec } })
 	end
 	table.insert(tooling, { program = "lune", arguments = { "run", "tools/site/fixtures/record.luau", "--check" } })
+	-- The site shows only published data, so it must match the accepted runs it lists.
+	table.insert(tooling, { program = PYTHON, arguments = { "benchmarks/publish.py", "--check" } })
 	runAll(tooling)
 
 	step("generated code and formatting")
