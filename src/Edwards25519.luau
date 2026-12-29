@@ -8,7 +8,6 @@ local Encoding = require("./Encoding")
 local Field = require("./Field25519")
 local Quartic = require("./Quartic25519")
 
-local KEY_SIZE = 32
 local ELEMENT_SIZE = 96
 
 local element, one = Field.element, Field.one
@@ -930,7 +929,6 @@ return table.freeze({
 	multiplyBase = multiplyBase,
 	subtractMultiple = subtractMultiple,
 	checkSplit = checkSplit,
-	signedDigits = signedDigits,
 	inPrimeOrderSubgroup = inPrimeOrderSubgroup,
 	inPrimeOrderSubgroupRef = inPrimeOrderSubgroupRef,
 	buildComb = buildComb,

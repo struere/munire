@@ -15,3 +15,6 @@
 
 # Python
 __pycache__/
+
+# Benchmark runs in progress (benchmarks/run_macos.sh)
+/benchmarks/results/*.partial
