@@ -1,7 +1,7 @@
 [tools]
 argon = "argon-rbx/argon@2.0.29"
 darklua = "seaofvoices/darklua@0.19.0"
-luau = "luau-lang/luau@0.748.0"
+luau = "luau-lang/luau@0.751.0"
 luau-lsp = "JohnnyMorganz/luau-lsp@1.70.1"
-lune = "lune-org/lune@0.10.4"
+lune = "lune-org/lune@0.11.2"
 stylua = "JohnnyMorganz/StyLua@2.6.0"

@@ -38,7 +38,7 @@ print(Munire.encoding.hex(Munire.sha256("abc")))
 -- ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
 ```
 
-The repository pins Luau 0.748.0 and Lune 0.10.4 in `rokit.toml`. All algorithms run in portable Luau.
+The repository pins Luau 0.751.0 and Lune 0.11.2 in `rokit.toml`. All algorithms run in portable Luau.
 
 ### Roblox
 

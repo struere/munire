@@ -60,7 +60,7 @@ its `src` folder:
 ### Standalone Luau and Lune
 
 `require` the `src` folder. The path is relative to the file that calls `require`. The
-repository pins Luau 0.748.0 and Lune 0.10.4 in `rokit.toml`.
+repository pins Luau 0.751.0 and Lune 0.11.2 in `rokit.toml`.
 
 ```luau
 local Munire = require("./vendor/munire/src")
