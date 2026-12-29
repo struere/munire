@@ -162,8 +162,10 @@ Other results worth keeping:
 SHA-3 and SHAKE share one Keccak-f[1600] permutation. Each lane holds its even bits
 in one 32-bit word and its odd bits in another. A rotation takes at most two
 `bit32.lrotate` calls. Only absorption and squeezing convert between this layout and
-little-endian bytes. The generator keeps six lanes inverted between rounds to save
-`bit32.bnot` calls in chi.
+little-endian bytes. Six lanes stay inverted to save `bit32.bnot` calls in chi. The
+state starts as inverted zeros and absorbing by XOR keeps the inversion, so only
+squeezing undoes it. The final padding bit goes straight into the high bit of the last
+lane's odd word, and only the lanes up to the suffix byte are converted.
 
 The 24 rounds alternate between two 200-byte buffers. Writing theta's ten corrections
 to scratch and discarding cached loads between rows lets the permutation compile with

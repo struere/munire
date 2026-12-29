@@ -63,20 +63,36 @@ def chi(x, y):
     # The XOR must change the mask on b[x] back to the round boundary mask.
     # If that inverts the AND, apply De Morgan's law to its two operands.
     invert = mask(x) ^ (x + 5 * y in INVERT)
-    op = "bor" if invert else "band"
     a, b = (x + 1) % 5, (x + 2) % 5
-    left = f"bnot(b{a})" if 1 ^ mask(a) ^ invert else f"b{a}"
-    right = f"bnot(b{b})" if mask(b) ^ invert else f"b{b}"
+    negate_left = 1 ^ mask(a) ^ invert
+    negate_right = mask(b) ^ invert
+    # Applying De Morgan again moves two NOTs to one NOT on the XOR input.
+    if negate_left and negate_right:
+        op = "band" if invert else "bor"
+        return f"bxor(bnot(b{x}), {op}(b{a}, b{b}))"
+    op = "bor" if invert else "band"
+    left = f"bnot(b{a})" if negate_left else f"b{a}"
+    right = f"bnot(b{b})" if negate_right else f"b{b}"
     return f"bxor(b{x}, {op}({left}, {right}))"
 
 
 def generate():
-    yield "-- First 40 bytes hold theta corrections. Each constant has one spare byte."
+    yield "-- Theta scratch (40 bytes), then 24 constants each preceded by a spare byte."
     yield "local RC = buffer.create(40 + 24 * 9)"
     for i, word in enumerate(constants()):
-        yield f"writeu32(RC, {40 + 9 * (i // 2) + 4 * (i % 2)}, 0x{word:08x})"
+        yield f"writeu32(RC, {41 + 9 * (i // 2) + 4 * (i % 2)}, 0x{word:08x})"
     yield ""
-    yield "-- Convert to or from the complemented lane representation at permutation boundaries."
+    yield "-- Absorbing by XOR preserves the lane mask, so start with a complemented zero state."
+    yield "local function initialize(state: buffer)"
+    for lane in range(25):
+        if lane in INVERT:
+            yield f"writeu32(state, {8 * lane}, 0xffffffff)"
+            yield f"writeu32(state, {8 * lane + 4}, 0xffffffff)"
+        else:
+            yield f"buffer.writef64(state, {8 * lane}, 0)"
+    yield "end"
+    yield ""
+    yield "-- Convert only when crossing between permutation and output."
     yield "local function complement(state: buffer)"
     for lane in sorted(INVERT):
         for offset in (8 * lane, 8 * lane + 4):
@@ -84,7 +100,6 @@ def generate():
     yield "end"
     yield ""
     yield "local function permute(state: buffer)"
-    yield "complement(state)"
     yield "local other, rc = OTHER, RC"
     yield "for round = 40, 247, 9 do"
     yield "-- Theta column parities and corrections."
@@ -103,8 +118,8 @@ def generate():
     yield "-- A write at a variable offset drops cached buffer loads between rows."
     yield "-- Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0)."
     for y in range(5):
+        yield "buffer.writeu8(rc, round, 0)"
         for p in range(2):
-            yield "buffer.writeu8(rc, round + 8, 0)"
             yield "do"
             for x in range(5):
                 # Inverse pi maps destination (x, y) to source (x + 3y, x).
@@ -114,19 +129,18 @@ def generate():
             for x in range(5):
                 expr = chi(x, y)
                 if x == y == 0:
-                    offset = "round + 4" if p else "round"
+                    offset = "round + 5" if p else "round + 1"
                     expr = f"bxor({expr}, readu32(rc, {offset}))"
                 yield f"writeu32(other, {8 * (5 * y + x) + 4 * p}, {expr})"
             yield "end"
     yield "state, other = other, state"
     yield "end"
-    yield "complement(state)"
     yield "end"
 
     # Keep the conversions inline. A call for each 32-bit word dominates absorption.
     yield ""
-    yield "local function absorb(state: buffer, data: buffer, offset: number, rate: number)"
-    yield "for i = 0, rate - 8, 8 do"
+    yield "local function absorb(state: buffer, data: buffer, offset: number, length: number)"
+    yield "for i = 0, length - 1, 8 do"
     yield "local lo, hi = readu32(data, offset + i), readu32(data, offset + i + 4)"
     yield "local t"
     yield from shuffle("lo")
@@ -141,7 +155,11 @@ def generate():
     yield "local length = buffer.len(out)"
     yield "local tail = TAIL"
     yield "for offset = 0, length - 1, rate do"
-    yield "if offset > 0 then permute(state) end"
+    yield "if offset > 0 then"
+    yield "complement(state)"
+    yield "permute(state)"
+    yield "end"
+    yield "complement(state)"
     yield "local count = math.min(length - offset, rate)"
     yield "for i = 0, count - 1, 8 do"
     yield "local e, o = readu32(state, i), readu32(state, i + 4)"

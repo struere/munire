@@ -16,58 +16,93 @@ local OTHER = buffer.create(STATE_SIZE)
 local TAIL = buffer.create(168) -- largest rate
 
 -- BEGIN GENERATED: tools/gen_keccak.py
--- First 40 bytes hold theta corrections. Each constant has one spare byte.
+-- Theta scratch (40 bytes), then 24 constants each preceded by a spare byte.
 local RC = buffer.create(40 + 24 * 9)
-writeu32(RC, 40, 0x00000001)
-writeu32(RC, 44, 0x00000000)
-writeu32(RC, 49, 0x00000000)
-writeu32(RC, 53, 0x00000089)
-writeu32(RC, 58, 0x00000000)
-writeu32(RC, 62, 0x8000008b)
-writeu32(RC, 67, 0x00000000)
-writeu32(RC, 71, 0x80008080)
-writeu32(RC, 76, 0x00000001)
-writeu32(RC, 80, 0x0000008b)
-writeu32(RC, 85, 0x00000001)
-writeu32(RC, 89, 0x00008000)
-writeu32(RC, 94, 0x00000001)
-writeu32(RC, 98, 0x80008088)
-writeu32(RC, 103, 0x00000001)
-writeu32(RC, 107, 0x80000082)
-writeu32(RC, 112, 0x00000000)
-writeu32(RC, 116, 0x0000000b)
-writeu32(RC, 121, 0x00000000)
-writeu32(RC, 125, 0x0000000a)
-writeu32(RC, 130, 0x00000001)
-writeu32(RC, 134, 0x00008082)
-writeu32(RC, 139, 0x00000000)
-writeu32(RC, 143, 0x00008003)
-writeu32(RC, 148, 0x00000001)
-writeu32(RC, 152, 0x0000808b)
-writeu32(RC, 157, 0x00000001)
-writeu32(RC, 161, 0x8000000b)
-writeu32(RC, 166, 0x00000001)
-writeu32(RC, 170, 0x8000008a)
-writeu32(RC, 175, 0x00000001)
-writeu32(RC, 179, 0x80000081)
-writeu32(RC, 184, 0x00000000)
-writeu32(RC, 188, 0x80000081)
-writeu32(RC, 193, 0x00000000)
-writeu32(RC, 197, 0x80000008)
-writeu32(RC, 202, 0x00000000)
-writeu32(RC, 206, 0x00000083)
-writeu32(RC, 211, 0x00000000)
-writeu32(RC, 215, 0x80008003)
-writeu32(RC, 220, 0x00000001)
-writeu32(RC, 224, 0x80008088)
-writeu32(RC, 229, 0x00000000)
-writeu32(RC, 233, 0x80000088)
-writeu32(RC, 238, 0x00000001)
-writeu32(RC, 242, 0x00008000)
-writeu32(RC, 247, 0x00000000)
-writeu32(RC, 251, 0x80008082)
+writeu32(RC, 41, 0x00000001)
+writeu32(RC, 45, 0x00000000)
+writeu32(RC, 50, 0x00000000)
+writeu32(RC, 54, 0x00000089)
+writeu32(RC, 59, 0x00000000)
+writeu32(RC, 63, 0x8000008b)
+writeu32(RC, 68, 0x00000000)
+writeu32(RC, 72, 0x80008080)
+writeu32(RC, 77, 0x00000001)
+writeu32(RC, 81, 0x0000008b)
+writeu32(RC, 86, 0x00000001)
+writeu32(RC, 90, 0x00008000)
+writeu32(RC, 95, 0x00000001)
+writeu32(RC, 99, 0x80008088)
+writeu32(RC, 104, 0x00000001)
+writeu32(RC, 108, 0x80000082)
+writeu32(RC, 113, 0x00000000)
+writeu32(RC, 117, 0x0000000b)
+writeu32(RC, 122, 0x00000000)
+writeu32(RC, 126, 0x0000000a)
+writeu32(RC, 131, 0x00000001)
+writeu32(RC, 135, 0x00008082)
+writeu32(RC, 140, 0x00000000)
+writeu32(RC, 144, 0x00008003)
+writeu32(RC, 149, 0x00000001)
+writeu32(RC, 153, 0x0000808b)
+writeu32(RC, 158, 0x00000001)
+writeu32(RC, 162, 0x8000000b)
+writeu32(RC, 167, 0x00000001)
+writeu32(RC, 171, 0x8000008a)
+writeu32(RC, 176, 0x00000001)
+writeu32(RC, 180, 0x80000081)
+writeu32(RC, 185, 0x00000000)
+writeu32(RC, 189, 0x80000081)
+writeu32(RC, 194, 0x00000000)
+writeu32(RC, 198, 0x80000008)
+writeu32(RC, 203, 0x00000000)
+writeu32(RC, 207, 0x00000083)
+writeu32(RC, 212, 0x00000000)
+writeu32(RC, 216, 0x80008003)
+writeu32(RC, 221, 0x00000001)
+writeu32(RC, 225, 0x80008088)
+writeu32(RC, 230, 0x00000000)
+writeu32(RC, 234, 0x80000088)
+writeu32(RC, 239, 0x00000001)
+writeu32(RC, 243, 0x00008000)
+writeu32(RC, 248, 0x00000000)
+writeu32(RC, 252, 0x80008082)
 
--- Convert to or from the complemented lane representation at permutation boundaries.
+-- Absorbing by XOR preserves the lane mask, so start with a complemented zero state.
+local function initialize(state: buffer)
+	buffer.writef64(state, 0, 0)
+	writeu32(state, 8, 0xffffffff)
+	writeu32(state, 12, 0xffffffff)
+	writeu32(state, 16, 0xffffffff)
+	writeu32(state, 20, 0xffffffff)
+	buffer.writef64(state, 24, 0)
+	buffer.writef64(state, 32, 0)
+	buffer.writef64(state, 40, 0)
+	buffer.writef64(state, 48, 0)
+	buffer.writef64(state, 56, 0)
+	writeu32(state, 64, 0xffffffff)
+	writeu32(state, 68, 0xffffffff)
+	buffer.writef64(state, 72, 0)
+	buffer.writef64(state, 80, 0)
+	buffer.writef64(state, 88, 0)
+	writeu32(state, 96, 0xffffffff)
+	writeu32(state, 100, 0xffffffff)
+	buffer.writef64(state, 104, 0)
+	buffer.writef64(state, 112, 0)
+	buffer.writef64(state, 120, 0)
+	buffer.writef64(state, 128, 0)
+	writeu32(state, 136, 0xffffffff)
+	writeu32(state, 140, 0xffffffff)
+	buffer.writef64(state, 144, 0)
+	buffer.writef64(state, 152, 0)
+	writeu32(state, 160, 0xffffffff)
+	writeu32(state, 164, 0xffffffff)
+	buffer.writef64(state, 168, 0)
+	buffer.writef64(state, 176, 0)
+	buffer.writef64(state, 184, 0)
+	buffer.writef64(state, 192, 0)
+end
+
+-- Convert only when crossing between permutation and output.
 local function complement(state: buffer)
 	writeu32(state, 8, bnot(readu32(state, 8)))
 	writeu32(state, 12, bnot(readu32(state, 12)))
@@ -84,7 +119,6 @@ local function complement(state: buffer)
 end
 
 local function permute(state: buffer)
-	complement(state)
 	local other, rc = OTHER, RC
 	for round = 40, 247, 9 do
 		-- Theta column parities and corrections.
@@ -140,33 +174,32 @@ local function permute(state: buffer)
 		writeu32(rc, 4, bxor(c41, c10))
 		-- A write at a variable offset drops cached buffer loads between rows.
 		-- Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0).
-		buffer.writeu8(rc, round + 8, 0)
+		buffer.writeu8(rc, round, 0)
 		do
 			local b0 = bxor(readu32(state, 0), readu32(rc, 0))
 			local b1 = lrotate(bxor(readu32(state, 48), readu32(rc, 8)), 22)
 			local b2 = lrotate(bxor(readu32(state, 100), readu32(rc, 20)), 22)
 			local b3 = lrotate(bxor(readu32(state, 148), readu32(rc, 28)), 11)
 			local b4 = lrotate(bxor(readu32(state, 192), readu32(rc, 32)), 7)
-			writeu32(other, 0, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round)))
+			writeu32(other, 0, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 1)))
 			writeu32(other, 8, bxor(b1, bor(bnot(b2), b3)))
 			writeu32(other, 16, bxor(b2, band(b3, b4)))
 			writeu32(other, 24, bxor(b3, bor(b4, b0)))
 			writeu32(other, 32, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
 		do
 			local b0 = bxor(readu32(state, 4), readu32(rc, 4))
 			local b1 = lrotate(bxor(readu32(state, 52), readu32(rc, 12)), 22)
 			local b2 = lrotate(bxor(readu32(state, 96), readu32(rc, 16)), 21)
 			local b3 = lrotate(bxor(readu32(state, 144), readu32(rc, 24)), 10)
 			local b4 = lrotate(bxor(readu32(state, 196), readu32(rc, 36)), 7)
-			writeu32(other, 4, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 4)))
+			writeu32(other, 4, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 5)))
 			writeu32(other, 12, bxor(b1, bor(bnot(b2), b3)))
 			writeu32(other, 20, bxor(b2, band(b3, b4)))
 			writeu32(other, 28, bxor(b3, bor(b4, b0)))
 			writeu32(other, 36, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
+		buffer.writeu8(rc, round, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 24), readu32(rc, 24)), 14)
 			local b1 = lrotate(bxor(readu32(state, 72), readu32(rc, 32)), 10)
@@ -179,7 +212,6 @@ local function permute(state: buffer)
 			writeu32(other, 64, bxor(b3, bor(b4, b0)))
 			writeu32(other, 72, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 28), readu32(rc, 28)), 14)
 			local b1 = lrotate(bxor(readu32(state, 76), readu32(rc, 36)), 10)
@@ -192,7 +224,7 @@ local function permute(state: buffer)
 			writeu32(other, 68, bxor(b3, bor(b4, b0)))
 			writeu32(other, 76, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
+		buffer.writeu8(rc, round, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 12), readu32(rc, 12)), 1)
 			local b1 = lrotate(bxor(readu32(state, 56), readu32(rc, 16)), 3)
@@ -202,10 +234,9 @@ local function permute(state: buffer)
 			writeu32(other, 80, bxor(b0, bor(b1, b2)))
 			writeu32(other, 88, bxor(b1, band(b2, b3)))
 			writeu32(other, 96, bxor(b2, band(bnot(b3), b4)))
-			writeu32(other, 104, bxor(b3, band(bnot(b4), bnot(b0))))
+			writeu32(other, 104, bxor(bnot(b3), bor(b4, b0)))
 			writeu32(other, 112, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
 		do
 			local b0 = bxor(readu32(state, 8), readu32(rc, 8))
 			local b1 = lrotate(bxor(readu32(state, 60), readu32(rc, 20)), 3)
@@ -215,10 +246,10 @@ local function permute(state: buffer)
 			writeu32(other, 84, bxor(b0, bor(b1, b2)))
 			writeu32(other, 92, bxor(b1, band(b2, b3)))
 			writeu32(other, 100, bxor(b2, band(bnot(b3), b4)))
-			writeu32(other, 108, bxor(b3, band(bnot(b4), bnot(b0))))
+			writeu32(other, 108, bxor(bnot(b3), bor(b4, b0)))
 			writeu32(other, 116, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
+		buffer.writeu8(rc, round, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 36), readu32(rc, 36)), 14)
 			local b1 = lrotate(bxor(readu32(state, 40), readu32(rc, 0)), 18)
@@ -228,10 +259,9 @@ local function permute(state: buffer)
 			writeu32(other, 120, bxor(b0, band(b1, b2)))
 			writeu32(other, 128, bxor(b1, bor(b2, b3)))
 			writeu32(other, 136, bxor(b2, bor(bnot(b3), b4)))
-			writeu32(other, 144, bxor(b3, bor(bnot(b4), bnot(b0))))
+			writeu32(other, 144, bxor(bnot(b3), band(b4, b0)))
 			writeu32(other, 152, bxor(b4, bor(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 32), readu32(rc, 32)), 13)
 			local b1 = lrotate(bxor(readu32(state, 44), readu32(rc, 4)), 18)
@@ -241,10 +271,10 @@ local function permute(state: buffer)
 			writeu32(other, 124, bxor(b0, band(b1, b2)))
 			writeu32(other, 132, bxor(b1, bor(b2, b3)))
 			writeu32(other, 140, bxor(b2, bor(bnot(b3), b4)))
-			writeu32(other, 148, bxor(b3, bor(bnot(b4), bnot(b0))))
+			writeu32(other, 148, bxor(bnot(b3), band(b4, b0)))
 			writeu32(other, 156, bxor(b4, bor(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
+		buffer.writeu8(rc, round, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 16), readu32(rc, 16)), 31)
 			local b1 = lrotate(bxor(readu32(state, 68), readu32(rc, 28)), 28)
@@ -252,12 +282,11 @@ local function permute(state: buffer)
 			local b3 = lrotate(bxor(readu32(state, 124), readu32(rc, 4)), 21)
 			local b4 = lrotate(bxor(readu32(state, 168), readu32(rc, 8)), 1)
 			writeu32(other, 160, bxor(b0, band(bnot(b1), b2)))
-			writeu32(other, 168, bxor(b1, band(bnot(b2), bnot(b3))))
+			writeu32(other, 168, bxor(bnot(b1), bor(b2, b3)))
 			writeu32(other, 176, bxor(b2, band(b3, b4)))
 			writeu32(other, 184, bxor(b3, bor(b4, b0)))
 			writeu32(other, 192, bxor(b4, band(b0, b1)))
 		end
-		buffer.writeu8(rc, round + 8, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 20), readu32(rc, 20)), 31)
 			local b1 = lrotate(bxor(readu32(state, 64), readu32(rc, 24)), 27)
@@ -265,18 +294,17 @@ local function permute(state: buffer)
 			local b3 = lrotate(bxor(readu32(state, 120), readu32(rc, 0)), 20)
 			local b4 = lrotate(bxor(readu32(state, 172), readu32(rc, 12)), 1)
 			writeu32(other, 164, bxor(b0, band(bnot(b1), b2)))
-			writeu32(other, 172, bxor(b1, band(bnot(b2), bnot(b3))))
+			writeu32(other, 172, bxor(bnot(b1), bor(b2, b3)))
 			writeu32(other, 180, bxor(b2, band(b3, b4)))
 			writeu32(other, 188, bxor(b3, bor(b4, b0)))
 			writeu32(other, 196, bxor(b4, band(b0, b1)))
 		end
 		state, other = other, state
 	end
-	complement(state)
 end
 
-local function absorb(state: buffer, data: buffer, offset: number, rate: number)
-	for i = 0, rate - 8, 8 do
+local function absorb(state: buffer, data: buffer, offset: number, length: number)
+	for i = 0, length - 1, 8 do
 		local lo, hi = readu32(data, offset + i), readu32(data, offset + i + 4)
 		local t
 		t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
@@ -306,8 +334,10 @@ local function squeeze(state: buffer, out: buffer, rate: number)
 	local tail = TAIL
 	for offset = 0, length - 1, rate do
 		if offset > 0 then
+			complement(state)
 			permute(state)
 		end
+		complement(state)
 		local count = math.min(length - offset, rate)
 		for i = 0, count - 1, 8 do
 			local e, o = readu32(state, i), readu32(state, i + 4)
@@ -339,12 +369,15 @@ end
 -- END GENERATED
 
 local function finish(data: buffer, offset: number, count: number, rate: number, suffix: number, out: buffer): buffer
+	-- Absorb through the lane containing the suffix. Later zero lanes have no effect.
+	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
 	buffer.copy(TAIL, 0, data, offset, count)
-	buffer.fill(TAIL, count, 0, rate - count)
 	buffer.writeu8(TAIL, count, suffix)
-	-- The suffix and the final bit may share the last rate byte.
-	buffer.writeu8(TAIL, rate - 1, bor(buffer.readu8(TAIL, rate - 1), 0x80))
-	absorb(WORK, TAIL, 0, rate)
+	-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares
+	-- a byte with the suffix. XOR it directly into the interleaved state.
+	local last = rate - 4
+	writeu32(WORK, last, bxor(readu32(WORK, last), 0x80000000))
+	absorb(WORK, TAIL, 0, count + 1)
 	squeeze(WORK, out, rate)
 	buffer.fill(WORK, 0, 0)
 	buffer.fill(OTHER, 0, 0)
@@ -357,7 +390,7 @@ local function sponge(data: buffer, rate: number, suffix: number, length: number
 	local out = buffer.create(length)
 	local size = buffer.len(data)
 	local count = size % rate
-	buffer.fill(WORK, 0, 0)
+	initialize(WORK)
 	for offset = 0, size - rate, rate do
 		absorb(WORK, data, offset, rate)
 	end
@@ -414,8 +447,10 @@ end
 table.freeze(Hasher :: any)
 
 local function new(rate: number, length: number): Hasher
+	local state = buffer.create(STATE_SIZE)
+	initialize(state)
 	return setmetatable({
-		_state = buffer.create(STATE_SIZE),
+		_state = state,
 		_pending = buffer.create(rate),
 		_pendingLength = 0,
 		_digestSize = length,
