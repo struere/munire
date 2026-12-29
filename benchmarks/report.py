@@ -4,7 +4,8 @@
 
 Rows of the same case from several files are combined by the median of their medians. Two
 libraries tie when their medians are within 3%, or when the difference is smaller than the
-spread of either (the larger half interquartile range, or the range between runs).
+spread of either: the larger half interquartile range within a run, or half the range of the
+medians between runs, both relative to the median.
 """
 
 import csv

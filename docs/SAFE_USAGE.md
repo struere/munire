@@ -116,7 +116,9 @@ to 15 seconds interpreted. One 60 Hz frame is about 16.6 ms.
 
 - Measure on your target before you choose an iteration count. Roblox and standalone Luau
   differ.
-- Spread the work across frames, or move password hashing to a backend outside Roblox.
+- One call cannot be split: it runs to completion on the calling thread. You can stagger separate
+  requests across frames, but a count that is too slow for one call belongs on a backend outside
+  Roblox.
 - Derive one block (32 or 64 bytes) and expand further subkeys with `hkdfSha256`.
 - PBKDF2 slows down guessing with CPU work only. Munire does not include memory-hard
   password hashing such as scrypt or Argon2.

@@ -66,10 +66,20 @@ The examples below assume `Munire` has been required as shown above.
 
 `Munire.Lite` is a second public module with a subset of the API. It loads 11 of Munire's 28 modules and leaves out the curves, AES-GCM, SHA-3, BLAKE2s and BLAKE3, the CSPRNG and the lightweight ciphers.
 
+In Roblox, with Rojo or Argon:
+
 ```luau
-local Lite = require(ServerStorage.Munire.Lite) -- Roblox, Rojo or Argon
-local Lite = require("./src/Lite") -- standalone Luau or Lune
+local ServerStorage = game:GetService("ServerStorage")
+local Lite = require(ServerStorage.Munire.Lite)
 ```
+
+In standalone Luau or Lune:
+
+```luau
+local Lite = require("./src/Lite")
+```
+
+Models from CI runs before Lite was added have no `Lite` child. Use a model from a later run of `main`, or build one.
 
 | Exports | Types |
 | --- | --- |
@@ -201,7 +211,7 @@ The Ascon functions implement Ascon-XOF128 and Ascon-CXOF128 from [NIST SP 800-2
 | `verifyHmacSha256(key: Bytes, message: Bytes, tag: Bytes)` | boolean |
 | `verifyHmacSha512(key: Bytes, message: Bytes, tag: Bytes)` | boolean |
 
-The verifiers accept only full-length tags. Any other tag length returns `false`. Compare tags with the verifiers, not with `==` or an encoded string comparison. For other secret values, `Munire.equal(a: Bytes, b: Bytes)` compares contents the same way. Both read every byte before answering, but Luau gives no timing guarantee.
+The verifiers accept only full-length tags. Any other tag length returns `false`. Compare tags with the verifiers, not with `==` or an encoded string comparison. For other secret values, `Munire.equal(a: Bytes, b: Bytes)` compares contents the same way. Values of different lengths are unequal at once. When the lengths match, both read every byte before answering, but Luau gives no timing guarantee.
 
 HMAC accepts keys of any length, including empty ones, and does not check their strength. Use a random secret key of at least the digest size.
 
@@ -559,10 +569,10 @@ Both are one-shot only. They detect accidental corruption and **give no protecti
 | Situation | Behavior |
 | --- | --- |
 | Data that `decrypt` or `open` cannot authenticate, of any length | returns `nil` |
-| Invalid signature, or a public key or signature of the wrong length | `verify` returns `false` |
+| Invalid signature, or a public key or signature of the wrong length | `verify` returns `false`; `prepare` returns `nil` for an invalid public key |
 | Wrong HMAC or Chaskey-12 tag length or value | verifier returns `false` |
 | All-zero X25519 result | `sharedSecret` returns `nil` |
-| Wrong key, seed or nonce size | error |
+| Wrong secret key, seed or nonce size (Ed25519 public keys excepted, above) | error |
 | Invalid HKDF, PBKDF2, XOF or CXOF length, PBKDF2 iterations, or CXOF customization over 256 bytes | error |
 | Malformed encoded text | decoder raises an error |
 | A byte argument that is not a string or buffer | error, always, even if the result was already decided |

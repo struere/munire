@@ -19,7 +19,7 @@ and 14.
 | Result | Evidence |
 | --- | --- |
 | The Pass 13 and 14 x64 checklists are closed except the engine-only items, which need Roblox Studio | [Checklists](#x64-qualification-of-passes-13-and-14) |
-| The accepted x64 run of `0d7b65d` agrees with an independent run on an idle machine within 0.02× on every lead | [Cross-check](#cross-check-of-the-accepted-run) |
+| The accepted x64 run of `0d7b65d` agrees with an independent run on an idle machine: within 0.02× on the native headline leads and 0.06× on any row timed in both, with no win turning into a loss | [Cross-check](#cross-check-of-the-accepted-run) |
 | PBKDF2 on x64: 0.32 ms and 1.67 ms per 1,000 iterations natively, 17.4 ms and 67.2 ms interpreted | [PBKDF2](#pbkdf2) |
 | `Munire.Lite` loads 3.4 times as fast and retains a third of the heap; the full import is unchanged except 2–3% slower loading | [Smaller import](#the-smaller-import) |
 | AES-GCM's 17 wipes are each shown to be tested | [Cleanup tests](#aes-gcm-cleanup-tests) |
@@ -35,7 +35,8 @@ both passes' lists in one go. The run started with the processor 36% busy and en
 Every lead is the ratio of two libraries timed in the same process with rotated order, and
 the [cross-check](#cross-check-of-the-accepted-run) on an idle machine reproduced them.
 
-All 37 rows that both trees share tie, at a geometric mean of 1.00× in both modes. Module
+Of the 37 rows that both trees share, all 37 tie natively and 36 tie interpreted, at a
+geometric mean of 1.00× in both modes. The one exception is kept as recorded below. Module
 statistics come from `luau-compile --record-stats=function` for `x64_ms`
 (`results/pass14-x64-final-compiler.csv`).
 
@@ -66,10 +67,13 @@ answers two questions.
 **Do the accepted leads hold?** Yes. Native leads at 64 KiB came out within 0.02× of the
 accepted run: SHA-256 1.20× (accepted 1.19×), SHA-512 1.11× (1.11×), BLAKE3 0.95× (0.96×),
 SHA3-256 0.86× (0.86×), HMAC-SHA256 1.20× (1.19×), HKDF to 32 bytes 1.21× (1.20×), Base64
-encoding 0.67× (0.68×) and decoding 0.53× (0.52×). Interpreted leads agree just as closely.
-Absolute speeds were 3–8% higher than in the accepted run, which started on a busier machine.
-That is why the published data keeps both libraries from the same processes, and never
-mixes absolute numbers between sessions.
+encoding 0.67× (0.68×) and decoding 0.53× (0.52×). Across the 43 rows per mode timed in both
+sessions, no lead moved by more than 0.06×, for example interpreted HKDF to 32 bytes from
+1.39× to 1.42× and SHA-512 at 64 bytes from 1.43× to 1.49×. No row turned from a win into a
+loss or back. Four interpreted SHA-3 and SHAKE rows lie on the 3% boundary (1.025–1.044×) and
+moved between win and tie. Absolute speeds were 3–8% higher than in the accepted run, which
+started on a busier machine. That is why the published data keeps both libraries from the same
+processes, and never mixes absolute numbers between sessions.
 
 ### The full import after the refactor
 
@@ -132,7 +136,8 @@ Startup, from `benchmarks/startup.py` with ten launches per configuration and mo
 | First workload, native | 60.9 µs | 59.8 µs | 58.1 µs |
 | First workload, interpreted | 640 µs | 626 µs | 646 µs |
 
-Warm calls agree within 2.5% across all three. The benefit is large and repeatable, nothing
+First use agrees within 5% natively and 3% interpreted, and warm calls within 4.3% for
+`encrypt` and `decrypt` natively and 2.5% for the rest. The benefit is large and repeatable, nothing
 is duplicated, compatibility is tested, and the full import costs 8 ms more to load natively
 and 2 ms interpreted. **Lite is kept.** The prototype that motivated it reported 265.5 and
 74.5 ms natively and 87.9 and 25.4 ms interpreted. These measurements are of the same order.

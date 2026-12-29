@@ -27,8 +27,8 @@ All notable changes to Munire are documented here.
   with streaming hashers, MAC verification and extendable output for all three BLAKE3 modes.
 
 - Added [`pbkdf2Sha256` and `pbkdf2Sha512`](docs/API.md#password-based-key-derivation)
-  (RFC 8018). The password's HMAC states are computed once, so each iteration costs two
-  compressions and allocates nothing. Calls are synchronous; see the guidance on
+  (RFC 8018). The password's HMAC states are computed once, so each iteration after the
+  first, which also hashes the salt, costs two compressions and allocates nothing. Calls are synchronous; see the guidance on
   iteration counts. Memory-hard password hashing is still not included.
 
 - Made `csprng.nextBytes` about 4% faster in native code for large draws. Whole refills

@@ -95,7 +95,9 @@ bytes) and `encoding.base64` (1 KiB).
   third of its heap.
 - The full import now loads 2–3% more slowly (8 ms native, 2 ms interpreted), because it
   loads two more small modules. Its heap is unchanged.
-- First use and warm calls agree within 2.5% across all three, which is within noise.
+- First use agrees within 5% natively and 3% interpreted across all three, and warm calls
+  within 4.3% for `encrypt` and `decrypt` natively and 2.5% for the rest. Neither trend
+  favours one configuration.
   Same-day paired runs of `compare.luau` tie with `0d7b65d` in every hash, MAC, KDF and
   encoding row; see the [final report](FINAL.md#the-full-import-after-the-refactor).
 - Load time includes compiling native code. Roblox compiles and loads modules its own way,
@@ -130,8 +132,8 @@ data. The reference returns the tag separately, so its time includes joining it.
 
 Rows of the same case from several processes are combined by the median of their medians.
 Two libraries **tie** when their medians are within 3%, or when the difference is smaller
-than the spread of either: the larger half interquartile range, or the range between runs
-(`benchmarks/report.py`).
+than the spread of either: the larger half interquartile range within a run, or half the
+range of the medians between runs, both relative to the median (`benchmarks/report.py`).
 
 On Windows, `benchmarks/pinned.ps1` pins each run, and every process it starts, to the
 fastest cores with a job object, and checks that the affinity took effect. On macOS,

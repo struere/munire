@@ -74,9 +74,17 @@ constructors, HMAC and its verifiers, HKDF-SHA256, encoding and checksums, requi
 child instead of the root. It loads 11 of the 28 modules, and it shares the same
 functions, checks and error messages as the full import.
 
+In Roblox, with Rojo or Argon, or with a model built from `main` after Lite was added:
+
 ```luau
-local Lite = require(ServerStorage.Munire.Lite)   -- Roblox, Rojo or Argon
-local Lite = require("./vendor/munire/src/Lite")  -- standalone Luau or Lune
+local ServerStorage = game:GetService("ServerStorage")
+local Lite = require(ServerStorage.Munire.Lite)
+```
+
+In standalone Luau or Lune:
+
+```luau
+local Lite = require("./vendor/munire/src/Lite")
 ```
 
 `Lite` is a child module of `Munire`, not a field of the table that `require(Munire)`

@@ -80,7 +80,8 @@ UNITS = {
 
 NOTES = [
     "Two libraries tie when their medians are within 3%, or when the difference is smaller than "
-    "the spread of either (the larger half interquartile range, or the range between runs).",
+    "the spread of either: the larger half interquartile range within a run, or half the range of "
+    "the medians between runs, both relative to the median.",
     "Every library must give the same bytes before it is timed. Ciphers include key setup, use a "
     "new nonce for each call and have no associated data.",
     "Nothing here measures Roblox or its EncodingService. Do not compare Windows x64 results with "
