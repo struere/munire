@@ -36,4 +36,18 @@ local function method(self: unknown, class: unknown, api: string)
 	end
 end
 
-return table.freeze({ bytes = bytes, text = text, method = method })
+-- Compares two buffers, without an early exit if their lengths match. Luau gives no timing
+-- guarantee.
+local function matches(a: buffer, b: buffer): boolean
+	local length = buffer.len(a)
+	if length ~= buffer.len(b) then
+		return false
+	end
+	local difference = 0
+	for offset = 0, length - 1 do
+		difference = bit32.bor(difference, bit32.bxor(buffer.readu8(a, offset), buffer.readu8(b, offset)))
+	end
+	return difference == 0
+end
+
+return table.freeze({ bytes = bytes, text = text, method = method, matches = matches })
