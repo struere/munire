@@ -4,6 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Added [`csprng`](docs/API.md#random-numbers) for random bytes, integers, numbers and
+  shuffling, with deterministic generators and entropy providers. For secret keys,
+  supply a secret seed or provider. The Roblox default seed is best effort.
+
 - Made AES-GCM 1.16–1.34× faster in native code. At 64 bytes it now beats rbx-cryptography.
   Each AES round writes its state into a small scratch and the next reads it back byte by
   byte. The four 1 KiB T-tables, key schedule and state are little-endian, so no byteswaps

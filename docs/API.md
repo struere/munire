@@ -1,6 +1,6 @@
 # Munire developer API
 
-Munire provides hashing, MACs, key derivation, authenticated encryption, signatures, key agreement, binary encoding and checksums for Roblox and standalone Luau.
+Munire provides hashing, MACs, key derivation, authenticated encryption, signatures, key agreement, random numbers, binary encoding and checksums for Roblox and standalone Luau.
 
 **Experimental and unaudited.** It gives no constant-time or secure-erasure guarantees. Use audited platform cryptography for production secrets where it is available.
 
@@ -14,6 +14,7 @@ Munire provides hashing, MACs, key derivation, authenticated encryption, signatu
 - [Ciphers with your own nonces](#ciphers-with-your-own-nonces)
 - [Stream ciphers (unauthenticated)](#stream-ciphers-unauthenticated)
 - [Xoodyak and SPARKLE](#xoodyak-and-sparkle)
+- [Random numbers](#random-numbers)
 - [Keys and nonces](#keys-and-nonces)
 - [Ed25519](#ed25519)
 - [X25519](#x25519)
@@ -63,11 +64,11 @@ The examples below assume `Munire` has been required as shown above.
 ## Conventions
 
 - `Bytes` means `string | buffer`. Strings are raw bytes, with no text normalization. **Every byte input accepts either**, including keys, nonces and tags. Decoders take only strings.
-- Outputs are buffers, except that encoders return strings, verifiers return booleans and checksums return numbers. Use `buffer.tostring` for raw bytes or `encoding.hex` for text.
+- Byte outputs are buffers. Encoders return strings, verifiers return booleans and checksums return numbers. Use `buffer.tostring` for raw bytes or `encoding.hex` for text.
 - Munire never keeps or modifies a buffer you pass in.
 - Every function checks its arguments. Mistakes in the calling code raise an error that starts with `Munire.`, names the argument and points at your line. Data that is merely not authentic gives `nil` or `false`. See [Errors](#errors).
 - The public module tables are frozen. `Munire.VERSION` is the release version.
-- Exported types are `Bytes`, `Hasher`, `Aead`, `StreamCipher`, `Mac`, `Chaskey`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
+- Exported types are `Bytes`, `Random`, `SystemRandom`, `Hasher`, `Aead`, `StreamCipher`, `Mac`, `Chaskey`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
 
 ```luau
 local data: Munire.Bytes = buffer.fromstring("payload")
@@ -325,14 +326,48 @@ Xoodyak and SPARKLE (Schwaemm256-128 and Esch256) were finalists in the NIST Lig
 - Leaving out `aad` is the same as passing an empty one. Wrong key or nonce sizes raise an error naming the argument, for example `Munire.schwaemm256128.seal: nonce must be 32 bytes, got 12`.
 - `newXoodyakHash()` and `newEsch256()` return `Hasher`. `digest` does not finalize the hasher, so it can be called repeatedly and followed by more `update` calls.
 
+## Random numbers
+
+`Munire.csprng` is a shared `SystemRandom`. It uses ChaCha20 with fast key erasure and BLAKE3 to mix in entropy. **Its output is only as unpredictable as its seed.** Roblox makes no randomness guarantee for `HttpService:GenerateGUID`. The default mix of GUIDs, clocks, job ID and timing jitter is best effort.
+
+For long-term keys, register a provider of secret random bytes before the first draw. For example, fetch bytes from your own backend in advance on the server. Providers must return synchronously and cannot draw from the system generator. Outside Roblox the defaults are weak. Always supply a provider or use `fromSeed` with a real secret seed, such as 32 bytes from an operating system CSPRNG.
+
+```text
+Munire.csprng.addEntropyProvider(fn: () -> Bytes)
+Munire.csprng.reseed(extra: Bytes?)
+Munire.csprng.fromSeed(seed: Bytes): Random
+```
+
+The system generator seeds itself on the first draw and reseeds after every 4,096 pools (about 4 MiB). It gathers fresh defaults, then calls providers in registration order, then mixes in any `extra`. Adding a provider to a seeded generator reseeds it immediately. A provider that errors, yields or returns anything other than a string or buffer is skipped. A successful draw does not tell you whether a provider succeeded.
+
+`fromSeed` returns a separate, frozen generator. The same seed and sequence of calls give the same results. It never gathers entropy on its own. Its `reseed(entropy: Bytes)` requires an argument. An empty seed is accepted. Use it only for tests.
+
+Both generators use dot calls. Here `r` is either generator.
+
+```text
+r.nextBytes(n: number): buffer
+r.nextInteger(min: number, max: number): number
+r.nextNumber(): number
+r.shuffle(array: {T})
+r.wipe()
+```
+
+- `nextBytes` returns a fresh buffer. The integer length must be in `0..2^30`.
+- `nextInteger` is uniform on the inclusive interval. Both bounds must be integers with `-2^53 <= min <= max <= 2^53` and `max - min < 2^53`.
+- `nextNumber` returns a uniform multiple of 2^-53 in `[0, 1)`.
+- `shuffle` permutes an array in place. It rejects frozen tables.
+- `wipe` clears the key and pool. A seeded generator then raises an error on draws and reseeds. The system generator keeps its providers and seeds itself again on the next draw.
+
+Invalid arguments raise errors. A zero-byte request, equal integer bounds and arrays of length zero or one consume no randomness. Each refill overwrites the key and leaves 992 bytes for draws. Munire clears those bytes as it hands them out. See the [construction](DESIGN.md#random-numbers) and [memory limits](#limitations).
+
 ## Keys and nonces
 
-**Munire does not generate, store or rotate keys.** The application is responsible for this, and for the nonces of every cipher other than `encrypt`.
+Your application is responsible for generating, storing and rotating keys, and for the nonces of every cipher other than `encrypt`.
 
 ### Keys
 
-- Generate secret keys and seeds with a cryptographically secure random generator. Do not derive them from `math.random`, `Random`, timestamps, user IDs, `JobId` or passwords.
-- Munire has no random source. Roblox documents none that is suitable for keys: `Random` and `math.random` are predictable, and the documentation of `HttpService:GenerateGUID` promises nothing about randomness. Generate keys outside Roblox, for example with `openssl rand -hex 32`, and have the server fetch them from your own backend. A Roblox [secret](https://create.roblox.com/docs/cloud-services/secrets) can authenticate that request, but cannot be the key itself, because scripts cannot read its value.
+- Generate secret keys and seeds with a cryptographically secure random generator. Do not derive them from `math.random`, Roblox’s `Random`, timestamps, user IDs, `JobId` or passwords.
+- Use [`csprng`](#random-numbers) with a secret seed or entropy provider, or generate keys outside Roblox and have the server fetch them from your own backend. A Roblox [secret](https://create.roblox.com/docs/cloud-services/secrets) can authenticate that request, but cannot be the key itself, because scripts cannot read its value.
 - Keep secret keys on trusted servers. A client can read any key sent to or embedded in it.
 - Use separate keys for HMAC, encryption, signing and key agreement, or derive separate subkeys with distinct HKDF `info` values.
 - Plan a key identifier and rotation in your data format.
@@ -481,7 +516,7 @@ Both are one-shot only. They detect accidental corruption and **give no protecti
 | Wrong key, seed or nonce size | error |
 | Invalid HKDF, XOF or CXOF length, or CXOF customization over 256 bytes | error |
 | Malformed encoded text | decoder raises an error |
-| An argument that is not a string or buffer | error, always, even if the result was already decided |
+| A byte argument that is not a string or buffer | error, always, even if the result was already decided |
 
 Errors look like `Munire.encrypt: key must be 32 bytes, got 16` and point at the line that made the call.
 
@@ -491,11 +526,11 @@ At trust boundaries, such as `RemoteEvent` handlers, check types and sizes with 
 
 - **Unaudited.** Known-answer and interoperability tests do not replace a security review.
 - **Timing.** No operation is guaranteed constant time. AES-GCM has secret-dependent table lookups.
-- **Memory.** Munire overwrites the buffers it fills with keys and key-derived values before it returns, but this is best effort. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. A prepared `chaskey12` `Mac` keeps its key and derived subkeys in memory for its lifetime, and Luau cannot erase them reliably; drop references to it when you are done. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
+- **Memory.** Buffer erasure is best effort. Random generators retain their current key and unread bytes until used or wiped. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. A prepared `chaskey12` `Mac` keeps its key and derived subkeys in memory for its lifetime, and Luau cannot erase them reliably; drop references to it when you are done. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
 - **Key commitment.** As with most ciphers, someone who knows two keys can craft data that decrypts under both. Do not use a successful `decrypt` to work out which of several keys a stranger holds.
 - **Synchronous.** Calls do not yield. Large inputs and public-key operations can stall a frame or hit script time limits. Bound the size and rate of untrusted work.
-- **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. Inputs and outputs are limited by Luau buffer and string limits and available memory.
-- **Not included.** Random and key generation, password hashing (PBKDF2, scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed or extendable-output BLAKE modes, and secure-channel protocols.
+- **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. Inputs and outputs are limited by Luau buffer and string limits and available memory. The complete reseed message, including length prefixes, must fit in one buffer.
+- **Not included.** Password hashing (PBKDF2, scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed or extendable-output BLAKE modes, and secure-channel protocols.
 
 ## Verification
 

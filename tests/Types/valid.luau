@@ -17,6 +17,22 @@ if opened then
 end
 local same: boolean = Munire.equal(sealed, withAad)
 
+local system: Munire.SystemRandom = Munire.csprng
+system.addEntropyProvider(function()
+	return raw
+end)
+system.reseed()
+system.reseed(text)
+local random: Munire.Random = system.fromSeed(raw)
+local bytes: buffer = random.nextBytes(32)
+local roll: number = system.nextInteger(1, 6)
+local fraction: number = random.nextNumber()
+random.shuffle({ "a", "b" })
+system.shuffle({ 1, 2, 3 })
+random.reseed(text)
+random.wipe()
+system.wipe()
+
 local ciphers: { Munire.Aead } = {
 	Munire.chacha8poly1305,
 	Munire.chacha12poly1305,
@@ -103,6 +119,9 @@ end
 
 return {
 	version,
+	bytes,
+	roll,
+	fraction,
 	same,
 	digests,
 	valid,

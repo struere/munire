@@ -1,1 +1,1 @@
-{"globals": ["game", "Enum"]}
+{"globals": ["game", "Enum", "DateTime"]}

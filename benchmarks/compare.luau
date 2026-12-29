@@ -2,7 +2,7 @@
 -- Compares Munire with earlier versions of itself and with rbx-cryptography, as CSV.
 -- Run benchmarks/prepare.py first. See benchmarks/README.md.
 --   luau [--codegen] -O2 benchmarks/compare.luau -a <group> [rounds] [ms] [sizes] [snapshot] [shared]
--- `group` is hash, mac, aead, xor, envelope, curve, encoding, checksum, stream or all. Use prepared or changing for separate curve workloads. `sizes` is
+-- `group` is hash, mac, aead, xor, envelope, curve, encoding, checksum, stream, random or all. Use prepared or changing for separate curve workloads. `sizes` is
 -- primary (64 B, 1 KiB, 64 KiB), small, or large. An optional snapshot under build/, such as pass10/start, replaces previous.
 -- Pass none as the snapshot to time only original, munire and the reference.
 -- `shared` times only the rows the reference also has, without the original.
@@ -91,21 +91,23 @@ local function quantile(sorted: { number }, fraction: number): number
 	return sorted[below] + (sorted[above] - sorted[below]) * (position - below)
 end
 
--- Prints nanoseconds per call. Every library must give the same result before it is timed,
--- and the library that goes first rotates between rounds.
-local function compare(name: string, size: number?, runs: Runs)
+-- Prints nanoseconds per call. Check equality before timing, or validate each random
+-- result separately. The library that goes first rotates between rounds.
+local function compare(name: string, size: number?, runs: Runs, validRandom: ((any) -> boolean)?)
 	if sharedOnly and not runs["rbx-cryptography"] then
 		return
 	end
 	local initial = counter
-	local expected = printable(runs.munire())
+	local expected = if validRandom then nil else printable(runs.munire())
 	local present: { string } = {}
 	local samples: { [string]: { number } } = {}
 	for _, library in LIBRARIES do
 		local run = runs[library]
 		if run then
 			counter = initial
-			if library ~= "rbx-cryptography split" then
+			if validRandom then
+				assert(validRandom(run()), `{name}: {library} gives an invalid result`)
+			elseif library ~= "rbx-cryptography split" then
 				assert(printable(run()) == expected, `{name}: {library} gives a different result`)
 			end
 			local start = os.clock()
@@ -178,6 +180,50 @@ local function versions(call: (library: typeof(Munire)) -> any, sincePrevious: b
 end
 
 print("operation,bytes,library,rounds,min_ns,q1_ns,median_ns,q3_ns,max_ns")
+if wants("random") then
+	local reference = prepared("compat/Utilities/CSPRNG")
+	local function bytes(size: number)
+		local runs: Runs = {
+			munire = function()
+				return Munire.csprng.nextBytes(size)
+			end,
+		}
+		-- The reference requires a positive byte count.
+		if size > 0 then
+			runs["rbx-cryptography"] = function()
+				return reference.RandomBytes(size)
+			end
+		end
+		compare("CSPRNG bytes", size, runs, function(result)
+			return type(result) == "buffer" and buffer.len(result) == size
+		end)
+	end
+	if sizes == SIZES.primary then
+		bytes(32)
+	end
+	for _, size in sizes do
+		bytes(size)
+	end
+	for _, max in { 100, 2 ^ 40 } do
+		compare(if max == 100 then "CSPRNG integer 1..100" else "CSPRNG integer 1..2^40", nil, {
+			munire = function()
+				return Munire.csprng.nextInteger(1, max)
+			end,
+			["rbx-cryptography"] = function()
+				return reference.RandomInt(1, max)
+			end,
+		}, function(result)
+			return type(result) == "number" and result >= 1 and result <= max and result % 1 == 0
+		end)
+	end
+	compare("CSPRNG number", nil, {
+		munire = Munire.csprng.nextNumber,
+		["rbx-cryptography"] = reference.Random,
+	}, function(result)
+		return type(result) == "number" and result >= 0 and result < 1
+	end)
+end
+
 for _, size in sizes do
 	local data = buffer.create(size)
 	for i = 0, size - 1 do
@@ -585,7 +631,8 @@ if wants("curve") or GROUP == "changing" then
 		if not skipPrior then
 			libraries[previousName] = Previous
 		end
-		for name, library in libraries do
+		for name in libraries do
+			local library = libraries[name]
 			runs[name] = rotate(function(input)
 				return entry.call(library, input)
 			end)

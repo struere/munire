@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 
 label=${1:?usage: run_macos.sh <label> [snapshot] [processes] [rounds] [ms]}
 snapshot=${2:-none} processes=${3:-3} rounds=${4:-15} ms=${5:-40}
-groups=${BENCH_GROUPS:-hash mac aead encoding curve}
+groups=${BENCH_GROUPS:-hash mac aead encoding curve random}
 out=benchmarks/results
 
 fail() { echo "run_macos.sh: $*" >&2; exit 1; }

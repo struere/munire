@@ -8,6 +8,9 @@ local hasher = Munire.newSha256()
 local preparedMac = Munire.chaskey12.prepare(key)
 
 local function wrong()
+	Munire.csprng.fromSeed(42) -- error: seed must be Bytes
+	Munire.csprng.fromSeed(key).reseed() -- error: seeded reseed requires entropy
+	Munire.csprng.addEntropyProvider(42) -- error: provider must be a function
 	local badMessage = Munire.sha256(1) -- error: message must be Bytes
 	local badDigest: string = Munire.sha256("abc") -- error: a digest is a buffer
 	local badKey = Munire.encrypt(nil, "text") -- error: key is required

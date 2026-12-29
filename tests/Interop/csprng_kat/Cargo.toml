@@ -1,0 +1,9 @@
+[package]
+name = "csprng_kat"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+blake3 = "=1.8.9"
+chacha20 = "=0.10.2"

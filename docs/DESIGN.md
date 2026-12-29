@@ -1,7 +1,7 @@
 # Munire design
 
-`src/init.luau` is the only public module. It checks arguments and hands buffers of the
-right size to the modules behind it, which do not check again.
+`src/init.luau` is the only public module. It checks arguments before calling the
+implementations. Generators and hashers check their own arguments.
 
 ```text
 init ── Envelope ── ChaCha20Poly1305
@@ -9,15 +9,15 @@ init ── Envelope ── ChaCha20Poly1305
   ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
   │                       └──────── Quartic25519
   ├── X25519 ──────── ┘
+  ├── Csprng ── ChaCha20Poly1305, Blake3, Native, Input
   ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey
   └── Encoding, Checksum, Native, Input
 ```
 
 ## Encrypt
 
-The usual way to misuse a cipher is to repeat a nonce. Asking for one invites that, and
-Roblox documents no secure random source to generate one from. `encrypt` therefore derives
-it:
+The usual way to misuse a cipher is to repeat a nonce. To avoid relying on the caller
+or on the quality of the system seed, `encrypt` derives its own nonce.
 
 ```text
 sealed  = 1 || nonce (24 bytes) || ciphertext || tag (16 bytes)
@@ -33,7 +33,7 @@ Lengths are 64-bit little-endian. The first line of keys is HKDF-Expand with SHA
   probability of about 2^-65.
 - **The salt is not a security requirement.** It holds the time, a counter and, in Roblox, a
   GUID. If all of it repeated, equal messages would give equal output and nothing else would
-  be lost. This is why it does not matter that none of those are random.
+  be lost. The salt need not be unpredictable.
 - **The parts are standard.** Only the nonce derivation is Munire's own, and it follows
   [PASETO v2.local](https://github.com/paseto-standard/paseto-spec/blob/master/docs/01-Protocol-Versions/Version2.md),
   which also hashes the message into an XChaCha20 nonce.
@@ -41,8 +41,44 @@ Lengths are 64-bit little-endian. The first line of keys is HKDF-Expand with SHA
 - **The version byte** selects the format. Another version would use another label, so the
   two could never share keys.
 
-There is no "secure random" function. A generator seeded from clocks and GUIDs would look
-like one without being one.
+## Random numbers
+
+`csprng` is a deterministic random bit generator with fast key erasure. The 32-byte key
+`K` starts at zero. Seeding and reseeding use the same rule for one or more byte strings.
+
+```text
+part(x) = LE32(len(x)) || x
+K = BLAKE3("munire csprng v1" || K || part(x1) || ... || part(xn))
+```
+
+Lengths count bytes. The label is ASCII with no trailing zero. Reseeding overwrites the old
+key and clears the message, digest and unread pool. `fromSeed` takes a single part. Only the
+system generator reseeds automatically, before the first refill and again when it needs
+another pool after 4,096 refills.
+
+The first system part mixes four Roblox GUIDs, clocks, the job ID, 64 timing samples around
+small allocations and the string representations of two fresh tables. Missing Roblox inputs
+contribute empty strings or a zero timestamp. Provider outputs follow in registration order, then any
+explicit extra bytes. BLAKE3 cannot supply missing entropy. Roblox promises no randomness
+for GUIDs. See [Random numbers](API.md#random-numbers) for seeding advice.
+
+Each refill generates 1,024 bytes of RFC 8439 ChaCha20 under `K` with an all-zero nonce and
+counter zero. The first 32 bytes replace `K` and are cleared from the pool before any draw.
+Byte requests consume the remaining 992 bytes in order, across refills as needed. Consumed
+bytes are zeroed. A 4- or 8-byte word first discards any tail too short to hold it. Words
+are little-endian. For `nextNumber`, the two halves of an 8-byte word give
+`((hi >> 11) * 2^32 + lo) * 2^-53`.
+
+For `nextInteger`, let `r = max - min + 1`. Add `min` to the following unbiased offset.
+
+- For `r = 1`, use zero without a draw.
+- Through `2^21`, multiply a 32-bit word by `r` (Lemire's method). The product is exact in
+  a double. Retry if the low 32 bits are below `2^32 mod r`, then use the high bits.
+- For larger ranges, keep the low `bitlength(r - 1)` bits of a 4-byte word through `2^32`
+  or an 8-byte word above it. Retry if the result is at least `r`.
+
+`shuffle` uses Fisher–Yates, swapping each position `i` from the end down to 2 with
+`nextInteger(1, i)`.
 
 ## Exact floating point
 

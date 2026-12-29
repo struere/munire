@@ -133,6 +133,14 @@ local first: { { any } } = {
 		Munire.aesgcm.seal(key, nonce, data)
 	end),
 }
+if library == "munire" then
+	table.insert(
+		first,
+		measure("csprng.nextBytes", function()
+			Munire.csprng.nextBytes(32)
+		end)
+	)
+end
 if Munire.chacha12poly1305 then
 	table.insert(
 		first,

@@ -11,6 +11,8 @@ type Engine = {
 	blake3: ((buffer) -> any)?,
 	base64: ((buffer) -> any)?,
 	guid: (() -> any)?,
+	millis: (() -> any)?,
+	jobId: (() -> any)?,
 }
 
 local engine: Engine = {}
@@ -48,6 +50,12 @@ if game ~= nil then
 		engine.base64 = function(data: buffer): any
 			return buffer.tostring(encoding:Base64Encode(data))
 		end
+	end
+	engine.millis = function(): any
+		return DateTime.now().UnixTimestampMillis
+	end
+	engine.jobId = function(): any
+		return game.JobId
 	end
 	if http then
 		engine.guid = function(): any
@@ -93,22 +101,44 @@ local function isBase64(value: any, data: buffer): boolean
 	return type(value) == "string" and #value == math.ceil(buffer.len(data) / 3) * 4
 end
 
+local function readString(call: (() -> any)?): string?
+	if call then
+		local ok, value = pcall(call)
+		if ok and type(value) == "string" then
+			return value
+		end
+	end
+	return nil
+end
+
+local function guid(): string?
+	return readString(engine.guid)
+end
+
+local function jobId(): string?
+	return readString(engine.jobId)
+end
+
+local function millis(): number?
+	if engine.millis then
+		local ok, value = pcall(engine.millis)
+		if ok and type(value) == "number" then
+			return value
+		end
+	end
+	return nil
+end
+
 -- Returns bytes that are unlikely to repeat. They are not secret or random.
 local count = 0
 local function uniqueSalt(): buffer
 	count += 1
-	local guid = ""
-	if engine.guid then
-		local ok, value = pcall(engine.guid)
-		if ok and type(value) == "string" then
-			guid = value
-		end
-	end
-	local salt = buffer.create(24 + #guid)
+	local id = guid() or ""
+	local salt = buffer.create(24 + #id)
 	buffer.writef64(salt, 0, os.time())
 	buffer.writef64(salt, 8, os.clock())
 	buffer.writef64(salt, 16, count)
-	buffer.writestring(salt, 24, guid)
+	buffer.writestring(salt, 24, id)
 	return salt
 end
 
@@ -122,5 +152,8 @@ return table.freeze({
 	base64 = function(portable: (buffer) -> string): (buffer) -> string
 		return prefer(engine.base64, portable, isBase64)
 	end,
+	guid = guid,
+	millis = millis,
+	jobId = jobId,
 	uniqueSalt = uniqueSalt,
 })

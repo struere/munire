@@ -23,6 +23,9 @@ for _, name in { "sha256", "sha512", "blake2s", "blake3" } do
 		hash(data)
 	end)
 end
+add("csprng", function()
+	Munire.csprng.nextBytes(4096)
+end)
 add("chaskey12", function()
 	chaskeyMac.mac(data)
 end)

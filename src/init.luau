@@ -3,8 +3,7 @@
 -- Munire: hashing, authenticated encryption, signatures and key agreement for Roblox and
 -- standalone Luau. See docs/API.md for the guide and docs/DESIGN.md for the reasoning.
 --
--- This module is the only public one. It checks every argument and gives the others buffers
--- of the right size, so they do not check again.
+-- This module is the only public one. Generator and hasher calls check their own arguments.
 
 local AesGcm = require("@self/AesGcm")
 local Ascon = require("@self/Ascon")
@@ -13,6 +12,7 @@ local Blake3 = require("@self/Blake3")
 local ChaCha20Poly1305 = require("@self/ChaCha20Poly1305")
 local Chaskey = require("@self/Chaskey")
 local Checksum = require("@self/Checksum")
+local Csprng = require("@self/Csprng")
 local Ed25519 = require("@self/Ed25519")
 local Encoding = require("@self/Encoding")
 local Envelope = require("@self/Envelope")
@@ -31,6 +31,8 @@ local VERSION = "0.1.0"
 
 -- Raw bytes. Strings are not normalized or converted.
 export type Bytes = string | buffer
+export type Random = Csprng.Random
+export type SystemRandom = Csprng.SystemRandom
 
 -- An incremental hash. `digest` does not finalize it, so either method may follow.
 export type Hasher = {
@@ -532,6 +534,7 @@ return table.freeze({
 	encrypt = encrypt,
 	decrypt = decrypt,
 	equal = equal,
+	csprng = Csprng.system,
 
 	chacha8poly1305 = table.freeze(chacha8poly1305),
 	chacha12poly1305 = table.freeze(chacha12poly1305),

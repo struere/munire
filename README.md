@@ -66,6 +66,7 @@ Every byte input takes a string or a buffer.
 | --- | --- |
 | **Encryption, the safe default** | `encrypt`, `decrypt` |
 | Message authentication | `hmacSha256`, `hmacSha512` and their `verify…` versions, `chaskey12`, `equal` |
+| [Random numbers](docs/API.md#random-numbers) | `csprng.nextBytes`, `.nextInteger`, `.nextNumber`, `.shuffle`, `.fromSeed` |
 | Key derivation | `hkdfSha256` |
 | Signatures | `ed25519.publicKey`, `.sign`, `.verify` |
 | Key agreement | `x25519.publicKey`, `.sharedSecret` |
@@ -77,8 +78,8 @@ Every byte input takes a string or a buffer.
 | Xoodyak and SPARKLE (NIST LWC finalists) | `xoodyak`, `xoodyakHash`, `newXoodyakHash`, `schwaemm256128`, `esch256`, `newEsch256` |
 | Checksums, for accidents only | `checksum.crc32`, `.adler32` |
 
-Not included: random or key generation, because Roblox documents no source of secure
-randomness, and password hashing.
+For secret keys, [supply a secret seed or entropy provider](docs/API.md#random-numbers).
+Roblox gives no randomness guarantee for GUIDs. Password hashing is not included.
 
 ## Install
 
