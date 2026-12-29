@@ -1,7 +1,8 @@
 # Munire performance
 
-The [Pass 12 report](PASS12.md) compares the current source with the Pass 12 start and the
-reference on every shared row. [Pass 11](PASS11.md), [Pass 10](PASS10.md) and [Pass 9](PASS9.md)
+The [Pass 13 report](PASS13.md) qualifies the code on Apple Silicon, compares its leads with
+x64 and measures the new CSPRNG. The [Pass 12 report](PASS12.md) compares that source with the
+Pass 12 start and the reference on every shared row on x64. [Pass 11](PASS11.md), [Pass 10](PASS10.md) and [Pass 9](PASS9.md)
 cover earlier changes.
 The tables below record the 0.1.0 release.
 
@@ -119,6 +120,18 @@ python benchmarks/prepare.py
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau --codegen -O2 benchmarks/compare.luau
 powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/compare.luau
 ```
+
+On an Apple Silicon Mac, with the pinned tools native (not under Rosetta):
+
+```sh
+python3 benchmarks/prepare.py
+benchmarks/run_macos.sh <label>        # 3 processes x 15 rounds, native and interpreted
+python3 benchmarks/report.py benchmarks/results/<label>-native-*.csv
+```
+
+macOS cannot pin a process to the performance cores, so the runner keeps both libraries in
+the same processes, takes turns between them, and records the spread instead. Do not
+compare its results with the Windows x64 ones; see [Pass 13](PASS13.md).
 
 `prepare.py` puts the previous version, 0.1.0 and the reference in the ignored `build/`. Luau 0.748
 rejects `@noinline`, so it removes that attribute from three error-formatting helpers of the

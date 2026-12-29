@@ -8,6 +8,14 @@ All notable changes to Munire are documented here.
   shuffling, with deterministic generators and entropy providers. For secret keys,
   supply a secret seed or provider. The Roblox default seed is best effort.
 
+- Made interpreted Base64 encoding 3–4% faster by folding constant offsets in the
+  generated loop. Base64 still trails rbx-cryptography in native code because Munire
+  returns strings and keeps smaller decode tables. Both reject the same inputs.
+
+- Qualified Munire on Apple Silicon (arm64). No fused multiply-add is emitted, all
+  interop vectors pass, and SHA-256's lead over rbx-cryptography on x64 does not carry over.
+  See [Pass 13](benchmarks/PASS13.md).
+
 - Made AES-GCM 1.16–1.34× faster in native code. At 64 bytes it now beats rbx-cryptography.
   Each AES round writes its state into a small scratch and the next reads it back byte by
   byte. The four 1 KiB T-tables, key schedule and state are little-endian, so no byteswaps

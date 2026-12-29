@@ -145,7 +145,7 @@ Other results worth keeping:
   to the reference's 64 KiB pair table, against Munire's 4 KiB of tables. Munire keeps
   the smaller tables for heap and first-call cost. Reading the input with one `readu32`
   instead of four `readu8` gained 7% natively and lost 16% interpreted, so it was not
-  taken.
+  taken. See [Pass 13](../benchmarks/PASS13.md).
 
 ## Ascon
 
