@@ -1,7 +1,8 @@
 # Munire performance
 
-The [Pass 11 report](PASS11.md) compares the current source with the Pass 11 start and the
-reference on every shared row. [Pass 10](PASS10.md) and [Pass 9](PASS9.md) cover earlier changes.
+The [Pass 12 report](PASS12.md) compares the current source with the Pass 12 start and the
+reference on every shared row. [Pass 11](PASS11.md), [Pass 10](PASS10.md) and [Pass 9](PASS9.md)
+cover earlier changes.
 The tables below record the 0.1.0 release.
 
 Measured in standalone Luau 0.748.0 at `-O2` on a Core i7-12700F under Windows, pinned to its

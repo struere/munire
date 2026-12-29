@@ -84,6 +84,17 @@ Other results worth keeping:
   compiler's limits, and it then runs interpreted, 20 times slower, without a warning. The
   release gate times each hot function both ways to catch this.
 - Copying module-level tables to locals before a loop made AES 10% faster.
+- Let memory extract bytes. Each AES round writes its four state words into one half of a
+  32-byte scratch, and the next round reads them back with `readu8`. That is one load per
+  byte instead of a shift and a mask, and it frees enough registers that x64 stops
+  spilling (157 spills to 0). AES-GCM became 1.16–1.34× faster natively. Interpreted it is
+  at most 8% slower, so it still wins there. See [Pass 12](../benchmarks/PASS12.md).
+- Keep table offsets in integers. `a + 4` on a `bit32` result goes through floating point
+  in native code. `bit32.bor(a + 4, 0)` stays an integer and is cheaper in the interpreter
+  than the one-argument `bit32.bor(a + 4)`.
+- A specialised unrolled copy of a compression function can lose to the general one. HKDF
+  first used two extra unrolled SHA-256 kernels. They spilled heavily and added 124 KiB of
+  retained heap. Feeding word-order inputs to the existing `Sha256.compress` was faster.
 - Precomputing all 80 SHA-512 schedule words before the rounds was slower than a rolling
   window of sixteen, which `compress` keeps in its scratch buffer.
 
@@ -207,9 +218,11 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
 - Tags are compared without an early exit.
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
   slower. Use ChaCha20-Poly1305 instead. GHASH reads 8 KiB of nibble tables derived from
-  the hash key. From 4 KiB of input, it also builds a 32 KiB byte table for the first eight
+  the hash key. Inputs under 128 bytes instead use four 128-byte product planes indexed by
+  nibbles. From 4 KiB of input, GHASH also builds a 32 KiB byte table for the first eight
   bytes of each block. That table is built on every such call and wiped before return.
-  Its larger working set also widens the cache-timing surface.
+  Its larger working set also widens the cache-timing surface. The AES rounds index four
+  1 KiB tables and a 256-byte S-box with 8-bit values, as before.
 - Buffers holding keys or values derived from them are overwritten before a function
   returns. This is best effort; see the limitations in the [API guide](API.md#limitations).
 

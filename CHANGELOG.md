@@ -4,6 +4,23 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Made AES-GCM 1.16–1.34× faster in native code. At 64 bytes it now beats rbx-cryptography.
+  Each AES round writes its state into a small scratch and the next reads it back byte by
+  byte. The four 1 KiB T-tables, key schedule and state are little-endian, so no byteswaps
+  remain, and x64 spills in the CTR kernels fall from 157 to 0. GHASH has a new short-input
+  kernel with 512 bytes of nibble product planes and a faster large-input kernel. Both come
+  from the new `tools/gen_ghash.py`. Interpreted, AES-GCM is at most 8% slower and still
+  1.36–1.76× faster than rbx-cryptography. See [Pass 12](benchmarks/PASS12.md).
+
+- Made HKDF-SHA256 1.23–1.26× faster in native code, now 1.20× faster than rbx-cryptography.
+  It runs on the shared SHA-256 compression with word-order key and padding inputs and
+  writes full output blocks in place. Every hashed input is exactly its intended length, and
+  all scratch is wiped once before return.
+
+- Made strict Base64 decoding 1.10–1.21× faster and encoding 1.04–1.08× faster in native
+  code. Decoding folds each quartet as soon as it is read, and buffer arguments skip a
+  conversion step. Tables, strictness and error messages are unchanged.
+
 - Made HKDF-SHA256 up to 10% faster in native code and cut its allocation per call from 224
   to 80 bytes: extraction now runs in wiped module scratch, and expansion reuses an exact-length
   input. `sha256`, `sha512`, `blake3` and `hkdfSha256` skip argument conversion for buffer inputs,
