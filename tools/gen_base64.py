@@ -21,11 +21,12 @@ def at(base: str, offset: int) -> str:
     return base if offset == 0 else f"{base} + {offset}"
 
 
-def encode_group(indent: str, data_at: str, out_at: str) -> list[str]:
+# Offsets stay single integers: `outAt + 4 + 2` would cost the interpreter two additions.
+def encode_group(indent: str, data_at: str, out_base: str, out_offset: int) -> list[str]:
     return [
         f"{indent}s = byteswap(readu32(data, {data_at}))",
-        f"{indent}writeu16(out, {out_at}, readu16(pairs, band(rshift(s, 19), 0x1ffe)))",
-        f"{indent}writeu16(out, {at(out_at, 2)}, readu16(pairs, band(rshift(s, 7), 0x1ffe)))",
+        f"{indent}writeu16(out, {at(out_base, out_offset)}, readu16(pairs, band(rshift(s, 19), 0x1ffe)))",
+        f"{indent}writeu16(out, {at(out_base, out_offset + 2)}, readu16(pairs, band(rshift(s, 7), 0x1ffe)))",
     ]
 
 
@@ -41,7 +42,7 @@ def generated_encode() -> str:
         "\t\t\tlocal inAt = outAt * 0.75",
     ]
     for g in range(16):
-        lines += encode_group("\t\t\t", at("inAt", g * 3), at("outAt", g * 4))
+        lines += encode_group("\t\t\t", at("inAt", g * 3), "outAt", g * 4)
     lines += [
         "\t\tend",
         "\t\ti = chunks * 48",
@@ -50,7 +51,7 @@ def generated_encode() -> str:
         "\twhile i <= length - 13 do",
     ]
     for g in range(4):
-        lines += encode_group("\t\t", at("i", g * 3), at("at", g * 4))
+        lines += encode_group("\t\t", at("i", g * 3), "at", g * 4)
     lines += [
         "\t\ti += 12",
         "\t\tat += 16",

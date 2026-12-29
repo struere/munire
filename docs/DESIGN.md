@@ -133,6 +133,19 @@ Other results worth keeping:
   retained heap. Feeding word-order inputs to the existing `Sha256.compress` was faster.
 - Precomputing all 80 SHA-512 schedule words before the rounds was slower than a rolling
   window of sixteen, which `compress` keeps in its scratch buffer.
+- Fold constant offsets in generated code. `outAt + 4 + 2` costs the interpreter two
+  additions where `outAt + 6` costs one. Folding them in `tools/gen_base64.py` made
+  interpreted Base64 encoding 2.5–4.5% faster and left native code almost unchanged.
+- Base64 trails rbx-cryptography in native code by choice, not because it is strict. The
+  two libraries reject exactly the same inputs: a sweep of 3,072 single-byte changes plus
+  padding, trailing-bit and whitespace cases found no disagreement. Munire's encoders
+  return strings and its decoders take them. Interning the encoded string is 90–100% of
+  the native encoding gap; the buffer kernel itself runs at 0.94–1.00× the reference's
+  speed. Decoding loses `buffer.fromstring` at small sizes. At 1 KiB and above it loses
+  to the reference's 64 KiB pair table, against Munire's 4 KiB of tables. Munire keeps
+  the smaller tables for heap and first-call cost. Reading the input with one `readu32`
+  instead of four `readu8` gained 7% natively and lost 16% interpreted, so it was not
+  taken.
 
 ## Ascon
 
