@@ -88,12 +88,15 @@ end
 -- Runs the generators on a copy of src/ and requires the same files back.
 local function checkGenerated(stage: string)
 	fs.copy("src", `{stage}/generated/src`)
-	fs.copy("tools", `{stage}/generated/tools`)
+	fs.writeDir(`{stage}/generated/tools`)
 	for _, file in fs.readDir("tools") do
 		if string.match(file, "^gen_%w+%.py$") then
-			local result = Toolchain.check(PYTHON, { `{stage}/generated/tools/{file}` })
-			print(`ok   {file} {string.gsub(result.stdout, "%s+$", "")}`)
+			fs.copy(`tools/{file}`, `{stage}/generated/tools/{file}`)
 		end
+	end
+	for _, file in fs.readDir(`{stage}/generated/tools`) do
+		local result = Toolchain.check(PYTHON, { `{stage}/generated/tools/{file}` })
+		print(`ok   {file} {string.gsub(result.stdout, "%s+$", "")}`)
 	end
 	Toolchain.check("stylua", { `{stage}/generated/src` })
 	for _, file in Release.files("src") do
@@ -139,6 +142,7 @@ local function main()
 	for _, spec in Release.specs("tools/tests") do
 		table.insert(tooling, { program = "lune", arguments = { "run", spec } })
 	end
+	table.insert(tooling, { program = "lune", arguments = { "run", "tools/site/fixtures/record.luau", "--check" } })
 	runAll(tooling)
 
 	step("generated code and formatting")

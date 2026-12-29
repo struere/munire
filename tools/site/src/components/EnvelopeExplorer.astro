@@ -1,0 +1,696 @@
+---
+import type { EnvelopeFixture } from '../lib/types';
+
+interface Props {
+	fixture: EnvelopeFixture;
+}
+
+const { fixture } = Astro.props;
+const env = fixture.envelope;
+
+function splitHexBytes(hex: string): string[] {
+	const out: string[] = [];
+	for (let i = 0; i < hex.length; i += 2) out.push(hex.slice(i, i + 2));
+	return out;
+}
+
+const versionBytes = splitHexBytes(env.versionHex);
+const nonceBytes = splitHexBytes(env.nonceHex);
+const ctBytes = splitHexBytes(env.ciphertextHex);
+const tagBytes = splitHexBytes(env.tagHex);
+
+const segments = [
+	{ name: 'version', size: versionBytes.length, range: '0', role: 'Envelope format (0x01)', cls: 'seg-ver' },
+	{ name: 'nonce', size: nonceBytes.length, range: `1–${nonceBytes.length}`, role: 'HMAC-derived XChaCha20 nonce', cls: 'seg-nonce' },
+	{ name: 'ciphertext', size: ctBytes.length, range: `${1 + nonceBytes.length}–${nonceBytes.length + ctBytes.length}`, role: `Encrypted "${env.plaintext}"`, cls: 'seg-ct' },
+	{ name: 'tag', size: tagBytes.length, range: `${1 + nonceBytes.length + ctBytes.length}–${env.totalBytes - 1}`, role: 'Poly1305 authenticator', cls: 'seg-tag' },
+];
+
+const total = env.totalBytes;
+const initialCase = env.cases[0];
+
+const payloadJson = JSON.stringify({
+	cases: env.cases,
+	ctOffset: 1 + nonceBytes.length,
+	ctLength: ctBytes.length,
+	tagOffset: 1 + nonceBytes.length + ctBytes.length,
+}).replace(/</g, '\\u003c');
+---
+
+<div class="env-demo not-content" data-envelope-demo>
+	<div class="env-frame">
+		<div class="env-head">
+			<div>
+				<h2 class="env-title">Inside a <code>Munire.encrypt</code> envelope</h2>
+				<p class="env-sub">
+					<code>version (1 byte) || nonce (24) || ciphertext ({ctBytes.length}) || tag (16)</code> — {total} bytes total.
+				</p>
+			</div>
+			<span class="env-badge">{fixture.publicTestKeyLabel}</span>
+		</div>
+
+		<div class="env-body">
+			<div class="env-bar-wrap" aria-label="Envelope byte layout">
+				<div class="env-track-bar" style={`--total:${total}`} aria-hidden="true">
+					{
+						segments.map((seg) => (
+							<span class:list={['seg-track', seg.cls]} style={`--n:${seg.size}`} title={`${seg.name}: ${seg.size} bytes (${seg.range})`}></span>
+						))
+					}
+				</div>
+				<ol class="env-bar-meta">
+					{
+						segments.map((seg) => (
+							<li class={seg.cls}>
+								<span class="seg-label">
+									<i class="seg-swatch" aria-hidden="true"></i>
+									<strong>{seg.name}</strong>
+									<span>{seg.size} B · [{seg.range}]</span>
+								</span>
+								<span class="seg-role">{seg.role}</span>
+							</li>
+						))
+					}
+				</ol>
+			</div>
+
+			<div class="env-controls" role="group" aria-label="Decrypt test scenarios">
+				{
+					env.cases.map((c, idx) => (
+						<button
+							type="button"
+							class:list={['env-tab', c.outcome === 'ok' ? 'is-ok' : 'is-nil']}
+							data-case-id={c.id}
+							aria-pressed={idx === 0 ? 'true' : 'false'}
+						>
+							<span class="tab-dot" aria-hidden="true"></span>
+							<span>{c.label}</span>
+						</button>
+					))
+				}
+			</div>
+
+			<div class="env-result-grid">
+				<div class="env-hex-panel">
+					<p class="panel-label">
+						<span>Envelope bytes (hex, {total} B)</span>
+						<span class="hex-legend">
+							<i class="lg-ver"></i>version
+							<i class="lg-nonce"></i>nonce
+							<i class="lg-ct"></i>ciphertext
+							<i class="lg-tag"></i>tag
+						</span>
+					</p>
+					<div class="hex-dump" data-hex-dump aria-label="Prerecorded envelope bytes">
+						{
+							splitHexBytes(initialCase.sealedHex).map((byte, idx) => {
+								const cls =
+									idx === 0
+										? 'b-ver'
+										: idx < 25
+											? 'b-nonce'
+											: idx < 25 + ctBytes.length
+												? 'b-ct'
+												: 'b-tag';
+								return (
+									<span class:list={['b', cls]} data-byte-idx={idx} title={`offset ${idx}`}>
+										{byte}
+									</span>
+								);
+							})
+						}
+					</div>
+				</div>
+
+				<div class="env-io-panel" data-io-panel>
+					<div class="io-row">
+						<span class="io-key">Key</span>
+						<span class="io-val">
+							<strong data-case-key-name>{initialCase.keyName}</strong>
+							<code class="mono-dim" data-case-key-hex>{initialCase.keyHex}</code>
+						</span>
+					</div>
+					<div class="io-row">
+						<span class="io-key">AAD</span>
+						<span class="io-val">
+							<code data-case-aad>{JSON.stringify(initialCase.aad)}</code>
+							<span class="mono-dim" data-case-aad-note>authenticated, not encrypted</span>
+						</span>
+					</div>
+					<div class="io-row io-outcome" data-outcome-box data-outcome={initialCase.outcome}>
+						<span class="io-key">decrypt(…)</span>
+						<span class="io-val">
+							<code class="outcome-code" data-case-return>
+								{initialCase.outcome === 'ok' ? JSON.stringify(initialCase.plaintext) : 'nil'}
+							</code>
+							<span class="outcome-note" data-case-note>{initialCase.note}</span>
+						</span>
+					</div>
+				</div>
+			</div>
+
+			<p class="env-desc" data-case-desc>{initialCase.description}</p>
+		</div>
+
+		<div class="env-foot">
+			<p class="env-honesty">{fixture.note}</p>
+			<details class="env-aead">
+				<summary>Deterministic <code>chacha20poly1305.seal</code> test vectors ({fixture.deterministicAead.length})</summary>
+				<div class="aead-list">
+					{
+						fixture.deterministicAead.map((vec) => (
+							<div class="aead-item">
+								<p class="aead-label">{vec.label}</p>
+								<dl>
+									<div><dt>key</dt><dd><code>{vec.keyHex}</code></dd></div>
+									<div><dt>nonce</dt><dd><code>{vec.nonceHex}</code></dd></div>
+									<div><dt>aad</dt><dd><code>{JSON.stringify(vec.aad)}</code></dd></div>
+									<div><dt>plaintext</dt><dd><code>{JSON.stringify(vec.plaintext)}</code></dd></div>
+									<div><dt>ciphertext</dt><dd><code>{vec.ciphertextHex}</code></dd></div>
+									<div><dt>tag</dt><dd><code>{vec.tagHex}</code></dd></div>
+								</dl>
+								<p class="aead-check">
+									open(right AAD) → <code>{JSON.stringify(vec.openWithRightAad)}</code> · altered AAD / flipped bit / wrong key → <code>nil</code>
+								</p>
+							</div>
+						))
+					}
+				</div>
+			</details>
+		</div>
+	</div>
+
+	<script is:inline type="application/json" data-env-payload set:html={payloadJson} />
+</div>
+
+<script>
+	for (const root of document.querySelectorAll<HTMLElement>('[data-envelope-demo]')) {
+		const raw = root.querySelector<HTMLScriptElement>('script[data-env-payload]')?.textContent;
+		if (!raw) continue;
+		const payload = JSON.parse(raw) as {
+			cases: Array<{
+				id: string;
+				label: string;
+				description: string;
+				aad: string;
+				keyName: string;
+				keyHex: string;
+				sealedHex: string;
+				alteredOffset: number | null;
+				alteredByteBefore: string | null;
+				alteredByteAfter: string | null;
+				outcome: 'ok' | 'nil';
+				plaintext: string | null;
+				note: string;
+			}>;
+			ctOffset: number;
+			ctLength: number;
+			tagOffset: number;
+		};
+
+		const buttons = [...root.querySelectorAll<HTMLButtonElement>('[data-case-id]')];
+		const byteEls = [...root.querySelectorAll<HTMLElement>('[data-byte-idx]')];
+		const keyNameEl = root.querySelector<HTMLElement>('[data-case-key-name]')!;
+		const keyHexEl = root.querySelector<HTMLElement>('[data-case-key-hex]')!;
+		const aadEl = root.querySelector<HTMLElement>('[data-case-aad]')!;
+		const outcomeBox = root.querySelector<HTMLElement>('[data-outcome-box]')!;
+		const returnEl = root.querySelector<HTMLElement>('[data-case-return]')!;
+		const noteEl = root.querySelector<HTMLElement>('[data-case-note]')!;
+		const descEl = root.querySelector<HTMLElement>('[data-case-desc]')!;
+
+		const apply = (id: string) => {
+			const c = payload.cases.find((x) => x.id === id);
+			if (!c) return;
+			for (const b of buttons) b.setAttribute('aria-pressed', String(b.dataset.caseId === id));
+			for (let i = 0; i < byteEls.length; i++) {
+				const hexByte = c.sealedHex.slice(i * 2, i * 2 + 2);
+				const el = byteEls[i];
+				el.textContent = hexByte;
+				const altered = c.alteredOffset === i;
+				el.classList.toggle('is-altered', altered);
+				el.title = altered
+					? `offset ${i}: flipped from 0x${c.alteredByteBefore} to 0x${c.alteredByteAfter}`
+					: `offset ${i}`;
+			}
+			keyNameEl.textContent = c.keyName;
+			keyHexEl.textContent = c.keyHex;
+			aadEl.textContent = JSON.stringify(c.aad);
+			outcomeBox.dataset.outcome = c.outcome;
+			returnEl.textContent = c.outcome === 'ok' ? JSON.stringify(c.plaintext) : 'nil';
+			noteEl.textContent = c.note;
+			descEl.textContent = c.description;
+		};
+
+		for (const b of buttons) {
+			b.addEventListener('click', () => apply(b.dataset.caseId!));
+		}
+	}
+</script>
+
+<style>
+	.env-demo {
+		color: var(--st-body);
+		font-size: var(--sl-text-sm);
+		line-height: 1.5;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.env-frame {
+		border: 1px solid var(--st-border);
+		border-radius: var(--st-radius-frame);
+		background: var(--st-surface);
+		overflow: hidden;
+		min-width: 0;
+		max-width: 100%;
+	}
+
+	.env-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.75rem 1rem;
+		padding: 1rem 1.25rem;
+		border-bottom: 1px solid var(--st-border);
+		background: var(--st-recessed);
+	}
+
+	.env-title {
+		margin: 0;
+		color: var(--st-ink);
+		font-size: 1rem;
+		font-weight: 600;
+		letter-spacing: -0.015em;
+	}
+
+	.env-title code,
+	.env-sub code {
+		font-size: 0.9em;
+	}
+
+	.env-sub {
+		margin: 0.2rem 0 0;
+		color: var(--st-muted);
+		font-size: var(--sl-text-xs);
+	}
+
+	.env-badge {
+		display: inline-flex;
+		align-items: center;
+		border: 1px solid var(--st-warn-border);
+		background: var(--st-warn-wash);
+		color: var(--st-warn);
+		border-radius: 999px;
+		padding: 0.2rem 0.65rem;
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		font-weight: 500;
+		white-space: nowrap;
+	}
+
+	.env-body {
+		padding: 1.25rem;
+		display: grid;
+		gap: 1.125rem;
+	}
+
+	.env-bar-wrap {
+		display: grid;
+		gap: 0.75rem;
+		min-width: 0;
+	}
+
+	.env-track-bar {
+		display: grid;
+		grid-template-columns: repeat(var(--total), minmax(0, 1fr));
+		gap: 3px;
+		min-width: 0;
+	}
+
+	.seg-track {
+		grid-column: span var(--n);
+		display: block;
+		height: 1.75rem;
+		min-width: 6px;
+		border-radius: 4px;
+		border: 1px solid color-mix(in srgb, var(--c) 45%, transparent);
+		border-inline-start: 3px solid var(--c);
+		background: var(--w);
+	}
+
+	.env-bar-meta {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 0.625rem 0.875rem;
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.env-bar-meta li {
+		display: grid;
+		gap: 0.125rem;
+		min-width: 0;
+	}
+
+	.seg-ver { --c: var(--st-accent); --w: var(--st-accent-wash); }
+	.seg-nonce { --c: var(--st-accent-2); --w: var(--st-accent-2-wash); }
+	.seg-ct { --c: var(--st-ok); --w: var(--st-ok-wash); }
+	.seg-tag { --c: var(--st-warn); --w: var(--st-warn-wash); }
+
+	.seg-swatch {
+		display: inline-block;
+		width: 0.5625rem;
+		height: 0.5625rem;
+		border-radius: 2px;
+		background: var(--c);
+		flex: none;
+	}
+
+	.seg-label {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.25rem 0.375rem;
+		align-items: center;
+		font-size: var(--sl-text-xs);
+		color: var(--st-ink);
+	}
+
+	.seg-label span {
+		color: var(--st-muted);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+	}
+
+	.seg-role {
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+		line-height: 1.35;
+	}
+
+	.env-controls {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem;
+	}
+
+	.env-tab {
+		appearance: none;
+		display: inline-flex;
+		align-items: center;
+		gap: 0.4375rem;
+		border: 1px solid var(--st-border);
+		border-radius: var(--st-radius);
+		background: var(--st-ground);
+		color: var(--st-body);
+		padding: 0.4375rem 0.75rem;
+		font-size: var(--sl-text-xs);
+		font-weight: 500;
+		cursor: pointer;
+		transition: border-color 0.14s var(--st-ease), background-color 0.14s var(--st-ease), color 0.14s var(--st-ease);
+	}
+
+	.env-tab:hover {
+		border-color: var(--st-border-strong);
+		color: var(--st-ink);
+	}
+
+	.env-tab[aria-pressed='true'] {
+		background: var(--st-surface-hover);
+		border-color: var(--st-border-strong);
+		color: var(--st-ink);
+	}
+
+	.tab-dot {
+		width: 0.4375rem;
+		height: 0.4375rem;
+		border-radius: 999px;
+		background: var(--st-muted);
+	}
+
+	.env-tab.is-ok[aria-pressed='true'] .tab-dot { background: var(--st-ok); }
+	.env-tab.is-nil[aria-pressed='true'] .tab-dot { background: var(--st-bad); }
+
+	.env-result-grid {
+		display: grid;
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+		gap: 1rem;
+	}
+
+	.env-hex-panel,
+	.env-io-panel {
+		border: 1px solid var(--st-border);
+		border-radius: var(--st-radius);
+		background: var(--st-ground);
+		padding: 0.875rem;
+		min-width: 0;
+	}
+
+	.panel-label {
+		margin: 0 0 0.625rem;
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.375rem 0.75rem;
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+		font-weight: 500;
+	}
+
+	.hex-legend {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.25rem;
+		flex-wrap: wrap;
+	}
+
+	.hex-legend i {
+		width: 0.5rem;
+		height: 0.5rem;
+		border-radius: 2px;
+		margin-inline-start: 0.375rem;
+	}
+
+	.lg-ver { background: var(--st-accent); }
+	.lg-nonce { background: var(--st-accent-2); }
+	.lg-ct { background: var(--st-ok); }
+	.lg-tag { background: var(--st-warn); }
+
+	.hex-dump {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 3px;
+		font-family: var(--sl-font-mono);
+		font-size: 0.75rem;
+		line-height: 1.4;
+		font-variant-numeric: tabular-nums;
+	}
+
+	.b {
+		padding: 0.1rem 0.25rem;
+		border-radius: 3px;
+		border: 1px solid transparent;
+	}
+
+	.b-ver { background: var(--st-accent-wash); color: var(--st-ink); border-color: var(--st-accent-border); }
+	.b-nonce { background: var(--st-accent-2-wash); color: var(--st-ink); }
+	.b-ct { background: var(--st-ok-wash); color: var(--st-ink); }
+	.b-tag { background: var(--st-warn-wash); color: var(--st-ink); }
+
+	.b.is-altered {
+		background: var(--st-bad-wash);
+		color: var(--st-bad);
+		border-color: var(--st-bad);
+		font-weight: 700;
+	}
+
+	.env-io-panel {
+		display: grid;
+		gap: 0.625rem;
+		align-content: start;
+	}
+
+	.io-row {
+		display: grid;
+		grid-template-columns: 5.25rem minmax(0, 1fr);
+		gap: 0.5rem;
+		align-items: start;
+		font-size: var(--sl-text-xs);
+	}
+
+	.io-key {
+		color: var(--st-muted);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		padding-top: 0.1rem;
+	}
+
+	.io-val {
+		display: grid;
+		gap: 0.125rem;
+		min-width: 0;
+	}
+
+	.io-val code {
+		overflow-wrap: anywhere;
+		font-size: 0.75rem;
+	}
+
+	.mono-dim {
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+		font-family: var(--sl-font-mono);
+	}
+
+	.io-outcome {
+		border-top: 1px solid var(--st-border);
+		padding-top: 0.625rem;
+	}
+
+	.io-outcome[data-outcome='ok'] .outcome-code {
+		color: var(--st-ok);
+		background: var(--st-ok-wash);
+		border: 1px solid var(--st-ok-border);
+		border-radius: var(--st-radius-sm);
+		padding: 0.125rem 0.4375rem;
+		width: fit-content;
+		font-weight: 600;
+	}
+
+	.io-outcome[data-outcome='nil'] .outcome-code {
+		color: var(--st-bad);
+		background: var(--st-bad-wash);
+		border: 1px solid var(--st-bad-border);
+		border-radius: var(--st-radius-sm);
+		padding: 0.125rem 0.4375rem;
+		width: fit-content;
+		font-weight: 600;
+	}
+
+	.outcome-note {
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+		line-height: 1.45;
+		margin-top: 0.15rem;
+	}
+
+	.env-desc {
+		margin: 0;
+		color: var(--st-body);
+		font-size: var(--sl-text-xs);
+	}
+
+	.env-foot {
+		border-top: 1px solid var(--st-border);
+		background: var(--st-recessed);
+		padding: 0.875rem 1.25rem;
+		display: grid;
+		gap: 0.625rem;
+	}
+
+	.env-honesty {
+		margin: 0;
+		color: var(--st-muted);
+		font-size: var(--sl-text-xs);
+	}
+
+	.env-aead summary {
+		cursor: pointer;
+		color: var(--st-ink);
+		font-size: var(--sl-text-xs);
+		font-weight: 500;
+	}
+
+	.aead-list {
+		display: grid;
+		gap: 0.75rem;
+		margin-top: 0.75rem;
+	}
+
+	.aead-item {
+		border: 1px solid var(--st-border);
+		border-radius: var(--st-radius);
+		background: var(--st-surface);
+		padding: 0.75rem 0.875rem;
+		display: grid;
+		gap: 0.5rem;
+	}
+
+	.aead-label {
+		margin: 0;
+		color: var(--st-ink);
+		font-size: var(--sl-text-xs);
+		font-weight: 500;
+	}
+
+	.aead-item dl {
+		margin: 0;
+		display: grid;
+		gap: 0.25rem;
+	}
+
+	.aead-item dl > div {
+		display: grid;
+		grid-template-columns: 4.75rem minmax(0, 1fr);
+		gap: 0.5rem;
+		font-size: var(--sl-text-2xs);
+	}
+
+	.aead-item dt {
+		color: var(--st-muted);
+		font-family: var(--sl-font-mono);
+	}
+
+	.aead-item dd {
+		margin: 0;
+		min-width: 0;
+	}
+
+	.aead-item dd code {
+		overflow-wrap: anywhere;
+		font-size: 0.72rem;
+	}
+
+	.aead-check {
+		margin: 0;
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+	}
+
+	@media (max-width: 52rem) {
+		.env-result-grid {
+			grid-template-columns: minmax(0, 1fr);
+		}
+	}
+
+	@media (max-width: 40rem) {
+		.env-bar-meta {
+			grid-template-columns: repeat(2, minmax(0, 1fr));
+		}
+
+		.io-row {
+			grid-template-columns: minmax(0, 1fr);
+			gap: 0.125rem;
+		}
+
+		.env-body,
+		.env-head,
+		.env-foot {
+			padding-inline: 0.875rem;
+		}
+	}
+
+	@media (pointer: coarse) {
+		.env-tab {
+			min-height: 2.5rem;
+		}
+	}
+
+	@media (scripting: none) {
+		.env-controls {
+			display: none;
+		}
+	}
+</style>
