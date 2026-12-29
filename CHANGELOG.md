@@ -4,6 +4,22 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Added [`Munire.Lite`](docs/API.md#smaller-import), a smaller import with `encrypt` and
+  `decrypt`, `equal`, SHA-256 and SHA-512, HMAC, HKDF-SHA256, encoding and checksums. It
+  loads 11 of Munire's 28 modules. In standalone Luau on Windows x64 it loads in 72 ms
+  instead of 247 ms as native code, and retains 570 KiB of heap instead of 1,694 KiB. The
+  full import re-exports the same functions and tables, so results, errors and engine paths
+  are identical. It now loads 2–3% more slowly and keeps the same heap.
+
+- Added [Safe usage and limitations](docs/SAFE_USAGE.md), which gathers the rules for keys,
+  entropy, nonces, replay, prepared verifiers and synchronous PBKDF2, and a documentation
+  site built from these guides in `tools/site`.
+
+- AES-GCM's cleanup is now under test. After every seal and open, for all key sizes and on
+  both sides of the GHASH thresholds, the key schedule, state and GHASH tables must be zero
+  again. A mutation check shows that the test catches each of the 17 wipes if it is left out.
+  No behaviour changed.
+
 - Added [SHA-3 and SHAKE](docs/API.md#hashes) from FIPS 202. SHA3-256 and SHA3-512
   also support streaming updates and repeatable digests.
 

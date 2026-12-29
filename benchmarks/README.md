@@ -1,21 +1,216 @@
-# Munire performance
+# Munire benchmarks
 
-The [Pass 14 report](PASS14.md) measures SHA-3, keyed BLAKE3, PBKDF2 and the faster CSPRNG
-refills on Apple Silicon, and lists the files to re-qualify on x64. The [Pass 13 report](PASS13.md) qualifies the code on Apple Silicon, compares its leads with
-x64 and measures the new CSPRNG. The [Pass 12 report](PASS12.md) compares that source with the
-Pass 12 start and the reference on every shared row on x64. [Pass 11](PASS11.md), [Pass 10](PASS10.md) and [Pass 9](PASS9.md)
-cover earlier changes.
-The tables below record the 0.1.0 release.
+Munire is timed in standalone Luau 0.748.0 at `-O2`, as native code and in the interpreter,
+against [rbx-cryptography 6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937),
+the *reference*. **Nothing here measures Roblox or its `EncodingService`.** Results from
+Windows x64 and Apple Silicon are kept apart and never compared with each other.
 
-Measured in standalone Luau 0.748.0 at `-O2` on a Core i7-12700F under Windows, pinned to its
-fast cores, with [native code](results/native.csv) and
-[interpreted](results/interpreted.csv). Nothing here measures Roblox or its EncodingService.
+The [final-pass report](FINAL.md) qualifies the current source on x64, measures the
+[smaller import](#startup) and records what was rejected. The tables below come from
+[`results/published.csv`](results/published.csv), which `benchmarks/publish.py` builds
+from the accepted runs listed in [`results/published.meta.json`](results/published.meta.json).
 
-*Previous* is [83d25eb](https://github.com/struere/munire/tree/83d25eb3d1f404fb0e4c21a9cc9cc85c7dee62f4),
-the last commit before 0.1.0. *Reference* is
-[rbx-cryptography v6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937).
+## Current results
 
-## Native code
+*Lead* is the reference's time over Munire's, so above 1 favours Munire. A result in
+brackets is a tie or a loss under the [noise rule](#method). 64 KiB inputs, or one call.
+
+### Windows x64
+
+Core i7-12700F pinned to its performance cores, Windows 11, for the code at
+[`0d7b65d`](https://github.com/struere/munire/tree/0d7b65d68368b385319b93373d315ef194207533).
+Three fresh processes per mode, 15 rotated rounds of at least 100 ms each.
+
+| Operation | Bytes | Munire native | Reference native | Lead | Munire interpreted | Reference interpreted | Lead |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SHA-256 | 65,536 | **422 MiB/s** | 356 MiB/s | 1.19× | **6.7 MiB/s** | 4.8 MiB/s | 1.40× |
+| SHA-512 | 65,536 | **152 MiB/s** | 137 MiB/s | 1.11× | **3.4 MiB/s** | 2.4 MiB/s | 1.45× |
+| SHA3-256 | 65,536 | **181 MiB/s** | 210 MiB/s | 0.86× (loss) | **2.6 MiB/s** | 2.6 MiB/s | 1.03× (tie) |
+| BLAKE3 | 65,536 | **859 MiB/s** | 895 MiB/s | 0.96× (loss) | **9.6 MiB/s** | 6.8 MiB/s | 1.40× |
+| HMAC-SHA256 | 65,536 | **415 MiB/s** | 349 MiB/s | 1.19× | **6.8 MiB/s** | 4.8 MiB/s | 1.42× |
+| HKDF-SHA256 to 32 bytes |  | **1.81 µs** | 2.17 µs | 1.20× | **75.7 µs** | 105.4 µs | 1.39× |
+| ChaCha20-Poly1305 | 65,536 | **443 MiB/s** | 408 MiB/s | 1.09× | **7.2 MiB/s** | 5.9 MiB/s | 1.23× |
+| XChaCha20-Poly1305 | 65,536 | **441 MiB/s** | 415 MiB/s | 1.06× | **7.2 MiB/s** | 5.9 MiB/s | 1.22× |
+| AES-256-GCM | 65,536 | **132 MiB/s** | 161 MiB/s | 0.82× (loss) | **3.9 MiB/s** | 2.8 MiB/s | 1.41× |
+| base64 | 65,536 | **1,270 MiB/s** | 1,872 MiB/s | 0.68× (loss) | **57.8 MiB/s** | 68.3 MiB/s | 0.85× (loss) |
+| unbase64 | 65,536 | **894 MiB/s** | 1,724 MiB/s | 0.52× (loss) | **43.2 MiB/s** | 50.6 MiB/s | 0.85× (loss) |
+| Ed25519 sign |  | **49.2 µs** | 31.9 µs | 0.65× (loss) | **1.08 ms** | 823.2 µs | 0.76× (loss) |
+| Ed25519 verify |  | **101.6 µs** | 88.1 µs | 0.87× (loss) | **1.57 ms** | 1.63 ms | 1.04× |
+| X25519 shared secret |  | **75.9 µs** | 82.3 µs | 1.08× | **1.74 ms** | 1.80 ms | 1.03× |
+| CSPRNG bytes | 65,536 | **523 MiB/s** | 728 MiB/s | 0.72× (loss) | **7.6 MiB/s** | 9.1 MiB/s | 0.84× (loss) |
+| PBKDF2-HMAC-SHA256 1000 iterations |  | **314.5 µs** | – | – | **17.40 ms** | – | – |
+| PBKDF2-HMAC-SHA512 1000 iterations |  | **1.67 ms** | – | – | **67.15 ms** | – | – |
+
+Across the 57 rows both libraries have, Munire wins 25, ties 3 and loses 29 in native code
+(geometric mean 0.93×), and wins 35, ties 6 and loses 16 interpreted (1.12×).
+
+### Apple Silicon
+
+Apple M1 under macOS 26.6.2 on battery, same source. Three fresh processes per mode, 15
+rotated rounds of at least 60 ms each. macOS cannot pin a process to the performance cores.
+
+| Operation | Bytes | Munire native | Reference native | Lead | Munire interpreted | Reference interpreted | Lead |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| SHA-256 | 65,536 | **371 MiB/s** | 427 MiB/s | 0.87× (loss) | **5.1 MiB/s** | 5.0 MiB/s | 1.01× (tie) |
+| SHA-512 | 65,536 | **124 MiB/s** | 104 MiB/s | 1.20× | **3.7 MiB/s** | 2.4 MiB/s | 1.51× |
+| SHA3-256 | 65,536 | **188 MiB/s** | 219 MiB/s | 0.86× (loss) | **2.5 MiB/s** | 2.5 MiB/s | 1.00× (tie) |
+| BLAKE3 | 65,536 | **723 MiB/s** | 821 MiB/s | 0.88× (loss) | **7.6 MiB/s** | 6.6 MiB/s | 1.15× |
+| HMAC-SHA256 | 65,536 | **369 MiB/s** | 424 MiB/s | 0.87× (loss) | **5.0 MiB/s** | 5.0 MiB/s | 1.01× (tie) |
+| HKDF-SHA256 to 32 bytes |  | **1.91 µs** | 1.90 µs | 0.99× (tie) | **99.0 µs** | 101.1 µs | 1.02× (tie) |
+| ChaCha20-Poly1305 | 65,536 | **416 MiB/s** | 438 MiB/s | 0.95× (loss) | **5.6 MiB/s** | 5.4 MiB/s | 1.04× |
+| XChaCha20-Poly1305 | 65,536 | **416 MiB/s** | 438 MiB/s | 0.95× (loss) | **5.6 MiB/s** | 5.4 MiB/s | 1.04× |
+| AES-256-GCM | 65,536 | **94.3 MiB/s** | 130 MiB/s | 0.72× (loss) | **4.1 MiB/s** | 2.8 MiB/s | 1.45× |
+| base64 | 65,536 | **1,153 MiB/s** | 1,872 MiB/s | 0.62× (loss) | **72.4 MiB/s** | 76.7 MiB/s | 0.94× (loss) |
+| unbase64 | 65,536 | **1,019 MiB/s** | 1,672 MiB/s | 0.61× (loss) | **51.0 MiB/s** | 54.9 MiB/s | 0.93× (loss) |
+| Ed25519 sign |  | **53.6 µs** | 35.7 µs | 0.67× (loss) | **939.2 µs** | 698.2 µs | 0.74× (loss) |
+| Ed25519 verify |  | **113.9 µs** | 102.6 µs | 0.90× (loss) | **1.33 ms** | 1.38 ms | 1.04× |
+| X25519 shared secret |  | **82.8 µs** | 97.6 µs | 1.18× | **1.48 ms** | 1.52 ms | 1.03× (tie) |
+| CSPRNG bytes | 65,536 | **491 MiB/s** | 800 MiB/s | 0.61× (loss) | **5.9 MiB/s** | 8.2 MiB/s | 0.71× (loss) |
+| PBKDF2-HMAC-SHA256 1000 iterations |  | **369.6 µs** | – | – | **24.82 ms** | – | – |
+| PBKDF2-HMAC-SHA512 1000 iterations |  | **2.13 ms** | – | – | **67.52 ms** | – | – |
+
+Across the same 57 rows, Munire wins 14, ties 7 and loses 36 in native code (0.88×), and
+wins 22, ties 20 and loses 15 interpreted (1.02×).
+
+## Startup
+
+`benchmarks/startup.py` starts a fresh process for every measurement and rotates the order of
+the configurations. *Original* is the full import at `0d7b65d`, before the final pass.
+*Full* is the current `src/init.luau` and *Lite* is `src/Lite.luau`. Windows x64, pinned,
+ten launches per configuration and mode, medians ([raw data](results/final-x64-startup.csv)).
+Heap is what Luau retains after a full collection. The first workload is one call each of
+`encrypt` and `decrypt` (64 bytes), `sha256` and `hmacSha256` (64 bytes), `hkdfSha256` (32
+bytes) and `encoding.base64` (1 KiB).
+
+| Measurement | Original | Full | Lite |
+| --- | ---: | ---: | ---: |
+| Load, native | 247 ms | 255 ms | **71.8 ms** |
+| Load, interpreted | 84.6 ms | 86.5 ms | **25.7 ms** |
+| Heap after load | 1,694 KiB | 1,694 KiB | **570 KiB** |
+| Heap after the first workload | 1,703 KiB | 1,703 KiB | **580 KiB** |
+| First workload, native | 60.9 µs | 59.8 µs | 58.1 µs |
+| First workload, interpreted | 640 µs | 626 µs | 646 µs |
+
+- Lite loads 3.4 times as fast as the original full import in both modes, and retains a
+  third of its heap.
+- The full import now loads 2–3% more slowly (8 ms native, 2 ms interpreted), because it
+  loads two more small modules. Its heap is unchanged.
+- First use and warm calls agree within 2.5% across all three, which is within noise.
+  Same-day paired runs of `compare.luau` tie with `0d7b65d` in every hash, MAC, KDF and
+  encoding row; see the [final report](FINAL.md#the-full-import-after-the-refactor).
+- Load time includes compiling native code. Roblox compiles and loads modules its own way,
+  so these numbers do not predict Studio or a live server.
+
+## Reading the results
+
+- **Native code on x64.** Munire leads in SHA-256, SHA-512, HMAC, HKDF, ChaCha20-Poly1305,
+  BLAKE3 and keyed BLAKE3 up to 1 KiB, AES-GCM at 64 bytes and X25519 key agreement. The
+  reference leads in SHA-3 and SHAKE, BLAKE3 at 64 KiB, AES-GCM from 1 KiB, Base64, the
+  CSPRNG, Ed25519 and X25519 key generation.
+- **Interpreted**, Munire leads in nearly every hash, MAC, KDF and cipher row. It trails in
+  Base64, the CSPRNG and curve key generation and signing.
+- **Apple Silicon is different.** SHA-256's native lead on x64 becomes a loss on arm64. See
+  [Pass 13](PASS13.md#arm64-against-x64).
+- Ed25519 verification is not like for like. Munire also checks that the public key and `R`
+  have prime order. Curve code never looks up a table by a secret value; see
+  [side channels](../docs/DESIGN.md#side-channels).
+- Base64 trails in native code because Munire returns strings and keeps smaller decode
+  tables. Both libraries reject the same inputs.
+- The reference offers cipher and signer objects that keep a prepared key. These runs create
+  one for each call, to do the same work as Munire.
+- PBKDF2 has no counterpart in the reference. Its rows show what one call costs.
+- Speed says nothing about security.
+
+## Method
+
+Every library must give the same bytes before it is timed. Each is then warmed up and
+sampled in rounds that rotate which one goes first. The median averages the middle two
+rounds. Ciphers include key setup, use a new nonce for each call and have no associated
+data. The reference returns the tag separately, so its time includes joining it.
+
+Rows of the same case from several processes are combined by the median of their medians.
+Two libraries **tie** when their medians are within 3%, or when the difference is smaller
+than the spread of either: the larger half interquartile range, or the range between runs
+(`benchmarks/report.py`).
+
+On Windows, `benchmarks/pinned.ps1` pins each run, and every process it starts, to the
+fastest cores with a job object, and checks that the affinity took effect. On macOS,
+`benchmarks/run_macos.sh` keeps both libraries in the same processes, takes turns between
+them and records the spread instead.
+
+## Reproduce
+
+Use a full Git checkout with Python 3.10+, Git and Rokit. From the Munire root, on an idle
+machine, one run at a time:
+
+```powershell
+python benchmarks/prepare.py
+$pin = '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', 'benchmarks/pinned.ps1'
+powershell @pin luau --codegen -O2 benchmarks/compare.luau -a hash 15 100 primary none shared
+powershell @pin luau -O2 benchmarks/compare.luau -a hash 15 100 primary none shared
+python benchmarks/report.py <the CSV files of independent runs>
+```
+
+The groups are `hash`, `mac`, `aead`, `envelope`, `encoding`, `curve`, `random`, `xor`,
+`checksum` and `stream`. `shared` keeps the rows the reference also has; leave it out for
+PBKDF2 and the envelope. A snapshot of an earlier `src` under `build/`, in place of `none`,
+adds a `checkpoint` column for paired comparisons.
+
+On an Apple Silicon Mac, with the pinned tools native (not under Rosetta):
+
+```sh
+python3 benchmarks/prepare.py
+benchmarks/run_macos.sh <label>        # 3 processes x 15 rounds, native and interpreted
+python3 benchmarks/report.py benchmarks/results/<label>-native-*.csv
+```
+
+Startup, through fresh processes, eight launches per configuration by default:
+
+```powershell
+powershell @pin python benchmarks/startup.py --output <name>.csv
+```
+
+To publish new results, add their files to `benchmarks/publish.py`, then run
+`python benchmarks/publish.py`. `python benchmarks/publish.py --check` fails if the
+published files are out of date.
+
+`prepare.py` puts the previous version, 0.1.0 and the reference in the ignored `build/`.
+Luau 0.748 rejects `@noinline`, so it removes that attribute from three error-formatting
+helpers of the reference. No measured algorithm is changed.
+
+## Data
+
+[`results/published.csv`](results/published.csv) has one row per platform, mode, operation
+and size: the median time per call in nanoseconds and the relative spread for Munire and
+the reference, the lead, the verdict, the number of processes and the raw files behind it.
+[`results/published.meta.json`](results/published.meta.json) describes each platform, its
+method and every raw file. The raw files are the CSV output of `compare.luau`, one per
+process, next to their environment notes.
+
+## Historical reports
+
+Each report describes the code of its time. Later passes changed most of it.
+
+| Report | What it covers |
+| --- | --- |
+| [Final pass](FINAL.md) | x64 qualification of Passes 13 and 14, the smaller import, PBKDF2 on x64 and AES-GCM cleanup tests |
+| [Pass 14](PASS14.md) | Keyed BLAKE3, SHA-3, PBKDF2 and faster CSPRNG refills, on Apple Silicon |
+| [Pass 13](PASS13.md) | Apple Silicon qualification and the CSPRNG |
+| [Pass 12](PASS12.md) | Luau-shaped rewrites of AES-GCM, GHASH, HKDF and Base64, on x64 |
+| [Pass 11](PASS11.md) | Security gate tests and kernel tuning |
+| [Pass 10](PASS10.md) | Base64, HKDF and first measurements of the newer ciphers |
+| [Pass 9](PASS9.md) | Split-challenge Ed25519 verification and prepared keys |
+| [Pass 7](PASS7.md), [Pass 6](PASS6.md), [Pass 5](PASS5.md), [Curves](CURVES.md), [Rewrite](REWRITE.md) | Curve tables, signing and the curve rewrite |
+
+## 0.1.0 release
+
+These tables record the 0.1.0 release (commit `25a5991`) on the same Windows x64 machine,
+with [native code](results/native.csv) and [interpreted](results/interpreted.csv). Units are
+MiB/s or microseconds per call. *Previous* is
+[83d25eb](https://github.com/struere/munire/tree/83d25eb3d1f404fb0e4c21a9cc9cc85c7dee62f4),
+the last commit before 0.1.0.
+
+### 0.1.0, native code
 
 | Throughput in MiB/s, higher is better | Bytes | Previous | Munire | Reference |
 | --- | ---: | ---: | ---: | ---: |
@@ -55,7 +250,7 @@ the last commit before 0.1.0. *Reference* is
 | X25519 public key | 356 | **71.7** | 12.1 |
 | X25519 shared secret | 354 | **127** | 77.4 |
 
-## Interpreted
+### 0.1.0, interpreted
 
 | Throughput in MiB/s, higher is better | Bytes | Previous | Munire | Reference |
 | --- | ---: | ---: | ---: | ---: |
@@ -94,51 +289,3 @@ the last commit before 0.1.0. *Reference* is
 | Ed25519 verify | 6189 | **3374** | 1540 |
 | X25519 public key | 2392 | **874** | 272 |
 | X25519 shared secret | 2399 | **1976** | 1688 |
-
-## Reading the results
-
-- **As native code**, Munire beats its previous version in every row, and the reference beats
-  Munire in every row they share. The gap is 2% to 58% for SHA-256, BLAKE3 and
-  ChaCha20-Poly1305, 1.5 to 2.2 times for SHA-512 and AES-GCM, and 1.6 to 6 times for curves.
-- **Interpreted**, Munire beats the reference by 21% to 68% in hashes and ciphers. The
-  reference is up to 3.2 times faster on curves.
-- SHA-256, SHA-512 and BLAKE3 run 23%, 8% and 43% slower in the interpreter than the
-  previous version at 64 KiB. That is a deliberate trade for native speed; see
-  [the design notes](../docs/DESIGN.md#native-code-and-the-interpreter).
-- Ed25519 verification is not like for like. Munire also checks that the public key has
-  prime order, which takes about a third of its time.
-- The reference offers cipher and signer objects that keep a prepared key. These runs create
-  one for each call, to do the same work as Munire.
-- Speed says nothing about security.
-
-## Reproduce
-
-Use a full Git checkout with Python 3.12+, Git and Rokit. From the Munire root, on an idle
-machine, one at a time:
-
-```powershell
-python benchmarks/prepare.py
-powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau --codegen -O2 benchmarks/compare.luau
-powershell -NoProfile -ExecutionPolicy Bypass -File benchmarks/pinned.ps1 luau -O2 benchmarks/compare.luau
-```
-
-On an Apple Silicon Mac, with the pinned tools native (not under Rosetta):
-
-```sh
-python3 benchmarks/prepare.py
-benchmarks/run_macos.sh <label>        # 3 processes x 15 rounds, native and interpreted
-python3 benchmarks/report.py benchmarks/results/<label>-native-*.csv
-```
-
-macOS cannot pin a process to the performance cores, so the runner keeps both libraries in
-the same processes, takes turns between them, and records the spread instead. Do not
-compare its results with the Windows x64 ones; see [Pass 13](PASS13.md).
-
-`prepare.py` puts the previous version, 0.1.0 and the reference in the ignored `build/`. Luau 0.748
-rejects `@noinline`, so it removes that attribute from three error-formatting helpers of the
-reference. No measured algorithm is changed.
-
-Every library must give the same bytes before it is timed. Each is then warmed up and sampled
-in six rounds of at least 40 ms that rotate which one goes first. The median averages the
-middle two rounds. Ciphers include key setup, use a new nonce for each call and have no
-associated data. The reference returns the tag separately, so its time includes joining it.

@@ -1,17 +1,20 @@
 # Munire design
 
-`src/init.luau` is the only public module. It checks arguments before calling the
-implementations. Generators and hashers check their own arguments.
+`src/init.luau` and `src/Lite.luau` are the public modules. They check arguments before
+calling the implementations. Generators and hashers check their own arguments. `Lite` holds
+the wrappers for its subset, and `init` re-exports those same functions, so the two entries
+cannot drift apart. `Lite` loads only the 11 modules on its branch below.
 
 ```text
-init ── Envelope ── ChaCha20Poly1305
-  │        └─────── Hmac ── Sha256, Sha512
+init ── Lite ── Envelope ── ChaCha20Poly1305
+  │      │         └─────── Hmac ── Sha256, Sha512
+  │      ├── Encoding, Checksum, Native, NativeSha256, Input
   ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
   │                       └──────── Quartic25519
   ├── X25519 ──────── ┘
   ├── Csprng ── ChaCha20Poly1305, Blake3, Native, Input
-  ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey, Sha3
-  └── Encoding, Checksum, Native, Input
+  ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey, Sha3, Sparkle, Xoodyak
+  └── Native, Input
 ```
 
 ## Encrypt
@@ -304,7 +307,9 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
   Its larger working set also widens the cache-timing surface. The AES rounds index four
   1 KiB tables and a 256-byte S-box with 8-bit values, as before.
 - Buffers holding keys or values derived from them are overwritten before a function
-  returns. This is best effort; see the limitations in the [API guide](API.md#limitations).
+  returns. This is best effort; see [Safe usage](SAFE_USAGE.md#side-channels-and-memory).
+  `tests/Spec/aesgcm-cleanup.spec.luau` checks AES-GCM's scratch after every seal and open,
+  and `tools/tests/aesgcm-cleanup.spec.luau` shows that it catches each omitted wipe.
 
 ## Ed25519 verification
 

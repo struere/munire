@@ -1,8 +1,8 @@
-# Munire developer API
+# Munire API
 
 Munire provides hashing, MACs, key derivation, authenticated encryption, signatures, key agreement, random numbers, binary encoding and checksums for Roblox and standalone Luau.
 
-**Experimental and unaudited.** It gives no constant-time or secure-erasure guarantees. Use audited platform cryptography for production secrets where it is available.
+**Experimental and unaudited.** It gives no constant-time or secure-erasure guarantees. Use audited platform cryptography for production secrets where it is available. Read [Safe usage and limitations](SAFE_USAGE.md) before you rely on it.
 
 - [Setup](#setup)
 - [Conventions](#conventions)
@@ -42,7 +42,7 @@ The repository pins Luau 0.748.0 and Lune 0.10.4 in `rokit.toml`. All algorithms
 
 ### Roblox
 
-Import `Munire.rbxm` (minified, with `--!native` hints and types kept) or `Munire-source.rbxm` (readable source) from the [CI artifact](https://github.com/struere/munire/actions/workflows/ci.yml), or build them (see [Verification](#verification)). Keep the child modules under the root `ModuleScript` and require only the root. If the code handles secrets, require it from a server `Script` and place it where clients cannot read it.
+Import `Munire.rbxm` (minified, with `--!native` hints and types kept) or `Munire-source.rbxm` (readable source) from the [CI artifact](https://github.com/struere/munire/actions/workflows/ci.yml?query=branch%3Amain), or build them (see [Verification](#verification)). Keep the child modules under the root `ModuleScript`, and require the root or the [`Lite`](#smaller-import) child. If the code handles secrets, require it from a server `Script` and place it where clients cannot read it, such as `ServerStorage`.
 
 ```luau
 local ServerStorage = game:GetService("ServerStorage")
@@ -62,13 +62,32 @@ Streaming hashers, HMAC, HKDF and Base64 decoding are always portable. At load, 
 
 The examples below assume `Munire` has been required as shown above.
 
+### Smaller import
+
+`Munire.Lite` is a second public module with a subset of the API. It loads 11 of Munire's 28 modules and leaves out the curves, AES-GCM, SHA-3, BLAKE2s and BLAKE3, the CSPRNG and the lightweight ciphers.
+
+```luau
+local Lite = require(ServerStorage.Munire.Lite) -- Roblox, Rojo or Argon
+local Lite = require("./src/Lite") -- standalone Luau or Lune
+```
+
+| Exports | Types |
+| --- | --- |
+| `VERSION`, `encrypt`, `decrypt`, `equal`, `sha256`, `sha512`, `newSha256`, `newSha512`, `hmacSha256`, `hmacSha512`, `verifyHmacSha256`, `verifyHmacSha512`, `hkdfSha256`, `encoding` (all six functions), `checksum` (`crc32`, `adler32`) | `Bytes`, `Hasher`, `Encoding`, `Checksum` |
+
+- The full import re-exports the very same functions and frozen tables, so `Lite.sha256 == Munire.sha256` and `Lite.encoding == Munire.encoding`. Results, argument checks, error messages and the Roblox engine paths are identical, and `decrypt` from either opens `encrypt` output from the other.
+- `Lite` is a child `ModuleScript` of `Munire`, not a field of the table that `require(Munire)` returns. With a package manager's thunk, require the `Lite` child of the installed Munire module.
+- Use the full import for anything else. Loading both costs nothing extra beyond the full import.
+
+See [startup measurements](../benchmarks/README.md#startup) for load time and retained memory.
+
 ## Conventions
 
 - `Bytes` means `string | buffer`. Strings are raw bytes, with no text normalization. **Every byte input accepts either**, including keys, nonces and tags. Decoders take only strings.
 - Byte outputs are buffers. Encoders return strings, verifiers return booleans and checksums return numbers. Use `buffer.tostring` for raw bytes or `encoding.hex` for text.
 - Munire never keeps or modifies a buffer you pass in.
 - Every function checks its arguments. Mistakes in the calling code raise an error that starts with `Munire.`, names the argument and points at your line. Data that is merely not authentic gives `nil` or `false`. See [Errors](#errors).
-- The public module tables are frozen. `Munire.VERSION` is the release version.
+- The public module tables are frozen. `Munire.VERSION` is the last release version. On `main` it stays `0.1.0` until the next release, though the code includes the [unreleased changes](../CHANGELOG.md#unreleased).
 - Exported types are `Bytes`, `Random`, `SystemRandom`, `Hasher`, `Aead`, `StreamCipher`, `Mac`, `Chaskey`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
 
 ```luau
@@ -282,14 +301,7 @@ local salt = Munire.csprng.nextBytes(16)
 local master = Munire.pbkdf2Sha256(passphrase, salt, 10000, 32)
 ```
 
-**Synchronous and CPU-bound.** Both functions run synchronously and never yield. High iteration counts will stall a Roblox frame or hit script execution time limits, so benchmark on your target environment before choosing a count. Measured on standalone Luau 0.748.0 (Apple M1 arm64, 32-byte output):
-
-| Function | 1,000 iterations (native) | 1,000 iterations (interpreted) |
-| --- | ---: | ---: |
-| `pbkdf2Sha256` | ~0.37 ms | ~24.4 ms |
-| `pbkdf2Sha512` | ~2.10 ms | ~67.0 ms |
-
-At native speed, OWASP's password-storage baselines (600,000 iterations for PBKDF2-HMAC-SHA256, 210,000 for PBKDF2-HMAC-SHA512) take roughly 220–440 ms per call natively and ~14 s in the interpreter, which exceeds a single 60 Hz frame (~16.6 ms). Even in native code, keep per-call counts within your frame budget (or perform password hashing on a backend outside Roblox). Munire still does not include memory-hard password hashing (scrypt, Argon2); PBKDF2 slows down brute-force attacks only with CPU work, not memory.
+**Synchronous and CPU-bound.** Both functions run synchronously and never yield. With 1,000 iterations and a 32-byte output, one call took 0.32 ms (`pbkdf2Sha256`) and 1.67 ms (`pbkdf2Sha512`) as native code on a Windows x64 desktop, and 17.4 ms and 67.2 ms interpreted. The cost grows linearly with the iteration count, so OWASP's password-storage baselines (600,000 and 210,000 iterations) take hundreds of milliseconds natively and seconds interpreted, far beyond one 60 Hz frame (about 16.6 ms). Measure on your target before you choose a count, or hash passwords on a backend outside Roblox. See [Safe usage](SAFE_USAGE.md#password-based-key-derivation-is-synchronous) for both test machines. Munire still does not include memory-hard password hashing (scrypt, Argon2); PBKDF2 slows down brute-force attacks only with CPU work, not memory.
 
 ## Ciphers with your own nonces
 
@@ -409,27 +421,13 @@ r.wipe()
 - `shuffle` permutes an array in place. It rejects frozen tables.
 - `wipe` clears the key and pool. A seeded generator then raises an error on draws and reseeds. The system generator keeps its providers and seeds itself again on the next draw.
 
-Invalid arguments raise errors. A zero-byte request, equal integer bounds and arrays of length zero or one consume no randomness. Each refill overwrites the key and leaves 992 bytes for draws. Munire clears those bytes as it hands them out. See the [construction](DESIGN.md#random-numbers) and [memory limits](#limitations).
+Invalid arguments raise errors. A zero-byte request, equal integer bounds and arrays of length zero or one consume no randomness. Each refill overwrites the key and leaves 992 bytes for draws. Munire clears those bytes as it hands them out. See the [construction](DESIGN.md#random-numbers), the [entropy rules](SAFE_USAGE.md#entropy) and the [memory limits](SAFE_USAGE.md#side-channels-and-memory).
 
 ## Keys and nonces
 
-Your application is responsible for generating, storing and rotating keys, and for the nonces of every cipher other than `encrypt`.
+Your application is responsible for generating, storing and rotating keys, and for the nonces of every cipher other than `encrypt`. [Safe usage](SAFE_USAGE.md) gives the rules: keep secret keys on the server, generate them from [real entropy](SAFE_USAGE.md#entropy), and [never reuse a nonce](SAFE_USAGE.md#nonces) with the same key.
 
-### Keys
-
-- Generate secret keys and seeds with a cryptographically secure random generator. Do not derive them from `math.random`, Roblox’s `Random`, timestamps, user IDs, `JobId` or passwords.
-- Use [`csprng`](#random-numbers) with a secret seed or entropy provider, or generate keys outside Roblox and have the server fetch them from your own backend. A Roblox [secret](https://create.roblox.com/docs/cloud-services/secrets) can authenticate that request, but cannot be the key itself, because scripts cannot read its value.
-- Keep secret keys on trusted servers. A client can read any key sent to or embedded in it.
-- Use separate keys for HMAC, encryption, signing and key agreement, or derive separate subkeys with distinct HKDF `info` values.
-- Plan a key identifier and rotation in your data format.
-
-### Nonces
-
-**Never use the same nonce twice with the same key**, for different or identical messages, with any of these ciphers. Reuse can expose plaintext relationships and allow forgeries. The risk includes server restarts, several servers, data rollbacks and two directions of one session sharing a key.
-
-A nonce need not be secret. Give each writer a unique identifier and a counter
-that never repeats. Durably reserve counter values before using them, so a
-crash skips values instead of reusing them.
+A nonce need not be secret. One way to make them unique is to give each writer a unique identifier and a counter that never repeats, reserved durably before use:
 
 ```luau
 -- writerId must be unique among all writers that share the key.
@@ -575,12 +573,14 @@ At trust boundaries, such as `RemoteEvent` handlers, check types and sizes with 
 
 ## Limitations
 
-- **Unaudited.** Known-answer and interoperability tests do not replace a security review.
-- **Timing.** No operation is guaranteed constant time. AES-GCM has secret-dependent table lookups.
-- **Memory.** Buffer erasure is best effort. Random generators retain their current key and unread bytes until used or wiped. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. A prepared `chaskey12` `Mac` keeps its key and derived subkeys in memory for its lifetime, and Luau cannot erase them reliably; drop references to it when you are done. A keyed or key-derivation BLAKE3 hasher likewise keeps its key and chaining values until it is collected. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
-- **Key commitment.** As with most ciphers, someone who knows two keys can craft data that decrypts under both. Do not use a successful `decrypt` to work out which of several keys a stranger holds.
-- **Synchronous.** Calls do not yield. Large inputs and public-key operations can stall a frame or hit script time limits. Bound the size and rate of untrusted work.
-- **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. Inputs and outputs are limited by Luau buffer and string limits and available memory. The complete reseed message, including length prefixes, must fit in one buffer.
+[Safe usage and limitations](SAFE_USAGE.md) covers these in full.
+
+- **Unaudited.** Known-answer, interoperability and regression tests do not replace an independent security review.
+- **Timing.** No operation is guaranteed constant time. AES-GCM has secret-dependent table lookups. See [side channels](SAFE_USAGE.md#side-channels-and-memory).
+- **Memory.** Erasure is best effort. Prepared `chaskey12` objects, keyed and key-derivation BLAKE3 hashers, prepared Ed25519 verifiers and random generators keep their state until they are dropped or wiped.
+- **Key commitment.** Do not use a successful `decrypt` to work out which of several keys a stranger holds. See [key commitment](SAFE_USAGE.md#key-commitment).
+- **Synchronous.** Calls do not yield, including [PBKDF2](SAFE_USAGE.md#password-based-key-derivation-is-synchronous). Bound the size and rate of untrusted work.
+- **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. The complete reseed message, including length prefixes, must fit in one buffer.
 - **Not included.** Memory-hard password hashing (scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed BLAKE2s, and secure-channel protocols.
 
 ## Verification
@@ -600,6 +600,7 @@ This is the check CI runs. It writes both models to `build/` only when everythin
 | Source specs | published vectors, malformed input, tampering, streaming and argument checks in Lune and in standalone Luau, interpreted and as native code |
 | Other implementations | the same inputs through Python's standard library and Node's OpenSSL |
 | Native code | the hot functions really compile, which fails silently when one grows too large |
+| Cleanup | AES-GCM's key schedule, state and GHASH tables are zero after every call, and a mutation check shows the test catches each omitted wipe |
 | Types | [fixtures](../tests/Types) that must pass and must fail |
 | Minified specs | every spec again on the minified source |
 
