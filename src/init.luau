@@ -21,6 +21,7 @@ local Input = require("@self/Input")
 local Native = require("@self/Native")
 local Sha256 = require("@self/Sha256")
 local Sha512 = require("@self/Sha512")
+local Sha3 = require("@self/Sha3")
 local X25519 = require("@self/X25519")
 
 -- Xoodyak and SPARKLE (NIST LWC finalists)
@@ -348,6 +349,40 @@ local function sha512(message: Bytes): buffer
 	return Sha512.hash(bytes(message, "sha512", "message"))
 end
 
+local function sha3_224(message: Bytes): buffer
+	return Sha3.sponge(bytes(message, "sha3_224", "message"), 144, 0x06, 28)
+end
+
+local function sha3_256(message: Bytes): buffer
+	return Sha3.sponge(bytes(message, "sha3_256", "message"), 136, 0x06, 32)
+end
+
+local function sha3_384(message: Bytes): buffer
+	return Sha3.sponge(bytes(message, "sha3_384", "message"), 104, 0x06, 48)
+end
+
+local function sha3_512(message: Bytes): buffer
+	return Sha3.sponge(bytes(message, "sha3_512", "message"), 72, 0x06, 64)
+end
+
+local function shake128(message: Bytes, length: number): buffer
+	local api = "shake128"
+	local messageBytes = bytes(message, api, "message")
+	if type(length) ~= "number" or not (length >= 0 and length <= Sha3.XOF_LENGTH_LIMIT and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
+	end
+	return Sha3.sponge(messageBytes, 168, 0x1f, length)
+end
+
+local function shake256(message: Bytes, length: number): buffer
+	local api = "shake256"
+	local messageBytes = bytes(message, api, "message")
+	if type(length) ~= "number" or not (length >= 0 and length <= Sha3.XOF_LENGTH_LIMIT and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
+	end
+	return Sha3.sponge(messageBytes, 136, 0x1f, length)
+end
+
 local function blake2s(message: Bytes): buffer
 	return Blake2s.hash(bytes(message, "blake2s", "message"))
 end
@@ -641,6 +676,12 @@ return table.freeze({
 
 	sha256 = sha256,
 	sha512 = sha512,
+	sha3_224 = sha3_224,
+	sha3_256 = sha3_256,
+	sha3_384 = sha3_384,
+	sha3_512 = sha3_512,
+	shake128 = shake128,
+	shake256 = shake256,
 	blake2s = blake2s,
 	blake3 = blake3,
 	blake3Xof = blake3Xof,
@@ -655,6 +696,8 @@ return table.freeze({
 	-- The implementations carry private fields, which the public type leaves out.
 	newSha256 = (Sha256.new :: any) :: () -> Hasher,
 	newSha512 = (Sha512.new :: any) :: () -> Hasher,
+	newSha3_256 = (Sha3.new256 :: any) :: () -> Hasher,
+	newSha3_512 = (Sha3.new512 :: any) :: () -> Hasher,
 	newBlake2s = (Blake2s.new :: any) :: () -> Hasher,
 	newBlake3 = (Blake3.new :: any) :: () -> Hasher,
 	newAsconHash256 = (Ascon.newHash256 :: any) :: () -> Hasher,

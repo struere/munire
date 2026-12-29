@@ -15,6 +15,7 @@ if reference then
 	-- Load the modules Munire is compared with. The package root is lazy and would hide them.
 	local sha256 = load("../build/compat/Hashing/SHA2/SHA256")
 	local sha512 = load("../build/compat/Hashing/SHA2/SHA512")
+	local sha3 = load("../build/compat/Hashing/SHA3")
 	local blake3 = load("../build/compat/Hashing/Blake3")
 	-- Resolve lazy HMAC and HKDF during load, as Munire loads Hmac with the package.
 	local _hmac256, _hkdf, _hmac512 = sha256.NewHMAC, sha256.HKDF, sha512.NewHMAC
@@ -60,6 +61,12 @@ if reference then
 		},
 		sha256 = sha256.Digest,
 		sha512 = sha512.Digest,
+		sha3_224 = sha3.SHA3_224.Digest,
+		sha3_256 = sha3.SHA3_256.Digest,
+		sha3_384 = sha3.SHA3_384.Digest,
+		sha3_512 = sha3.SHA3_512.Digest,
+		shake128 = sha3.SHAKE128.Digest,
+		shake256 = sha3.SHAKE256.Digest,
 		blake3 = blake3.Digest,
 		hmacSha256 = function(key: buffer, message: buffer)
 			return sha256.NewHMAC(key).Compute(message)
@@ -140,6 +147,24 @@ if library == "munire" then
 			Munire.csprng.nextBytes(32)
 		end)
 	)
+end
+if Munire.sha3_256 then
+	for _, name in { "sha3_224", "sha3_256", "sha3_384", "sha3_512" } do
+		table.insert(
+			first,
+			measure(name, function()
+				Munire[name](data)
+			end)
+		)
+	end
+	for _, name in { "shake128", "shake256" } do
+		table.insert(
+			first,
+			measure(name, function()
+				Munire[name](data, 256)
+			end)
+		)
+	end
 end
 if Munire.chacha12poly1305 then
 	table.insert(

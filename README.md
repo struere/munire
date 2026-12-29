@@ -70,9 +70,9 @@ Every byte input takes a string or a buffer.
 | Key derivation | `hkdfSha256`; `pbkdf2Sha256` and `pbkdf2Sha512` for passwords |
 | Signatures | `ed25519.publicKey`, `.sign`, `.verify` |
 | Key agreement | `x25519.publicKey`, `.sharedSecret` |
-| Hashing | `sha256`, `sha512`, `blake2s`, `blake3`, `asconHash256`, and `newSha256` and so on for streaming |
+| Hashing | `sha256`, `sha512`, `sha3_224`, `sha3_256`, `sha3_384`, `sha3_512`, `blake2s`, `blake3`, `asconHash256`, and [streaming constructors](docs/API.md#hashes) |
 | BLAKE3 modes | `blake3Keyed` (MAC) and `verifyBlake3Keyed`, `blake3DeriveKey`, `blake3Xof`, with streaming keyed and key-derivation hashers |
-| Extendable-output hashing | `asconXof128`, `asconCxof128` |
+| Extendable-output hashing | `shake128`, `shake256`, `asconXof128`, `asconCxof128` |
 | Encoding | `encoding.hex`, `.base64`, `.base64url` and their strict decoders |
 | Ciphers that need your own nonce | `chacha20poly1305`, `chacha12poly1305`, `chacha8poly1305`, `xchacha20poly1305`, `aesgcm`, `asconAead128` |
 | Stream ciphers, unauthenticated | `chacha20`, `chacha12`, `chacha8` |

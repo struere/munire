@@ -57,6 +57,12 @@ end
 local digests: { buffer } = {
 	Munire.sha256(text),
 	Munire.sha512(raw),
+	Munire.sha3_224(text),
+	Munire.sha3_256(raw),
+	Munire.sha3_384(text),
+	Munire.sha3_512(raw),
+	Munire.shake128(text, 0),
+	Munire.shake256(raw, 256),
 	Munire.blake2s(text),
 	Munire.blake3(raw),
 	Munire.blake3Xof(text, 64),
@@ -71,8 +77,15 @@ local digests: { buffer } = {
 }
 
 -- All hashers share one type.
-local hashers: { Munire.Hasher } =
-	{ Munire.newSha256(), Munire.newSha512(), Munire.newBlake2s(), Munire.newBlake3(), Munire.newAsconHash256() }
+local hashers: { Munire.Hasher } = {
+	Munire.newSha256(),
+	Munire.newSha512(),
+	Munire.newSha3_256(),
+	Munire.newSha3_512(),
+	Munire.newBlake2s(),
+	Munire.newBlake3(),
+	Munire.newAsconHash256(),
+}
 local blake3Valid: boolean = Munire.verifyBlake3Keyed(raw, text, raw)
 table.insert(hashers, Munire.newBlake3Keyed(raw))
 table.insert(hashers, Munire.newBlake3DeriveKey(text))

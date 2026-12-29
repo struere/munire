@@ -10,7 +10,7 @@ init ── Envelope ── ChaCha20Poly1305
   │                       └──────── Quartic25519
   ├── X25519 ──────── ┘
   ├── Csprng ── ChaCha20Poly1305, Blake3, Native, Input
-  ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey
+  ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey, Sha3
   └── Encoding, Checksum, Native, Input
 ```
 
@@ -156,6 +156,25 @@ Other results worth keeping:
   the smaller tables for heap and first-call cost. Reading the input with one `readu32`
   instead of four `readu8` gained 7% natively and lost 16% interpreted, so it was not
   taken. See [Pass 13](../benchmarks/PASS13.md).
+
+## SHA-3
+
+SHA-3 and SHAKE share one Keccak-f[1600] permutation. Each lane holds its even bits
+in one 32-bit word and its odd bits in another. A rotation takes at most two
+`bit32.lrotate` calls. Only absorption and squeezing convert between this layout and
+little-endian bytes. The generator keeps six lanes inverted between rounds to save
+`bit32.bnot` calls in chi.
+
+The 24 rounds alternate between two 200-byte buffers. Writing theta's ten corrections
+to scratch and discarding cached loads between rows lets the permutation compile with
+zero stack slot spills on both a64 and x64_ms. Keeping the corrections in locals cost
+79 slot spills on x64_ms.
+
+For SHA3-256 on 64 KiB, interleaved lanes took 369 µs against 486 µs for low and
+high halves natively, and 24.94 ms against 34.00 ms interpreted. These are medians
+of 11 alternating rounds per mode on an Apple M1 with Luau 0.748.0 at `-O2`.
+The middle halves of the samples were 361–371 and 475–493 µs natively, and
+24.82–25.01 and 33.60–34.11 ms interpreted.
 
 ## Ascon
 

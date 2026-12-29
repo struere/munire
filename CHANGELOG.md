@@ -4,6 +4,9 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+- Added [SHA-3 and SHAKE](docs/API.md#hashes) from FIPS 202. SHA3-256 and SHA3-512
+  also support streaming updates and repeatable digests.
+
 - Added [keyed BLAKE3 and key derivation](docs/API.md#keyed-blake3-and-key-derivation),
   with streaming hashers, MAC verification and extendable output for all three BLAKE3 modes.
 

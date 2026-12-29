@@ -111,6 +111,10 @@ The nonce is derived from the key, the message, the `aad` and a salt that Munire
 | --- | --- | --- | --- |
 | `sha256(message)` | `newSha256()` | 32 | SHA-256 |
 | `sha512(message)` | `newSha512()` | 64 | SHA-512 |
+| `sha3_224(message)` | — | 28 | SHA3-224 |
+| `sha3_256(message)` | `newSha3_256()` | 32 | SHA3-256 |
+| `sha3_384(message)` | — | 48 | SHA3-384 |
+| `sha3_512(message)` | `newSha3_512()` | 64 | SHA3-512 |
 | `blake2s(message)` | `newBlake2s()` | 32 | unkeyed BLAKE2s-256 |
 | `blake3(message)` | `newBlake3()` | 32 | unkeyed BLAKE3, default hash mode |
 | `blake3Keyed(key, message, length?)` | `newBlake3Keyed(key)` | 32 by default | BLAKE3 keyed hash (MAC) |
@@ -119,7 +123,9 @@ The nonce is derived from the key, the message, the `aad` and a salt that Munire
 
 Prefer SHA-256 or BLAKE3 for general Luau workloads. Ascon-Hash256 is the hash from NIST's lightweight-cryptography standard ([SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final)) and is suited to interoperating with constrained devices.
 
-All these constructors return the same type, `Hasher`, with two methods:
+Use SHA-3 when a protocol specifies a FIPS 202 digest. Check the algorithm name as well as the digest size. SHA3-256, SHA-256 and legacy Keccak-256 all produce 32 bytes and give different results.
+
+Each streaming constructor returns a `Hasher` with two methods.
 
 - `hasher:update(data: Bytes)` adds bytes.
 - `hasher:digest(): buffer` returns a fresh digest of everything added so far. It does not finalize the hasher, so you can keep updating it.
@@ -152,13 +158,17 @@ For `blake3DeriveKey`, use a hard-coded, globally unique context string for each
 Munire.blake3Xof(message: Bytes, length: number): buffer
 Munire.blake3Keyed(key: Bytes, message: Bytes, length: number?): buffer
 Munire.blake3DeriveKey(context: Bytes, material: Bytes, length: number?): buffer
+Munire.shake128(message: Bytes, length: number): buffer
+Munire.shake256(message: Bytes, length: number): buffer
 Munire.asconXof128(message: Bytes, length: number): buffer
 Munire.asconCxof128(message: Bytes, length: number, customization: Bytes?): buffer
 ```
 
 `blake3Xof(message, 32)` gives the same bytes as `blake3(message)`. The keyed and key derivation calls default to 32 bytes when `length` is omitted.
 
-The two Ascon functions implement Ascon-XOF128 and Ascon-CXOF128 from [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) (final, August 2025).
+Use `shake128` or `shake256` for variable-length output from SHAKE128 or SHAKE256 ([FIPS 202](https://csrc.nist.gov/pubs/fips/202/final)). Both take the output length in bytes. For example, `Munire.shake256(message, 32)` returns the first 32 bytes of the SHAKE256 output.
+
+The Ascon functions implement Ascon-XOF128 and Ascon-CXOF128 from [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) (final, August 2025).
 
 - `length`: an integer from `0` to `1073741824` (2^30, Luau's buffer limit). Anything else raises an error. A shorter output is always a prefix of a longer output for the same inputs.
 - `customization` (`asconCxof128` only): optional domain-separation bytes, up to `256` bytes (2048 bits). Leaving it out is the same as passing `""`. Longer values raise an error. Ascon-CXOF128 with empty customization is distinct from Ascon-XOF128.
@@ -600,6 +610,7 @@ These run outside Roblox, so they test the `EncodingService` paths only against 
 | Topic | Standard |
 | --- | --- |
 | SHA-256, SHA-512 | [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) |
+| SHA-3, SHAKE | [FIPS 202](https://csrc.nist.gov/pubs/fips/202/final) |
 | BLAKE2s | [RFC 7693](https://www.rfc-editor.org/rfc/rfc7693) |
 | BLAKE3 | [BLAKE3 specification](https://github.com/BLAKE3-team/BLAKE3-specs) |
 | HMAC and test vectors | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) |

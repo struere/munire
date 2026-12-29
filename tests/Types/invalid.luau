@@ -13,6 +13,15 @@ local function wrong()
 	Munire.csprng.addEntropyProvider(42) -- error: provider must be a function
 	local badMessage = Munire.sha256(1) -- error: message must be Bytes
 	local badDigest: string = Munire.sha256("abc") -- error: a digest is a buffer
+	Munire.sha3_224(false) -- error: message must be Bytes
+	Munire.sha3_256() -- error: message is required
+	Munire.sha3_384(1) -- error: message must be Bytes
+	local badSha3: string = Munire.sha3_512("abc") -- error: a digest is a buffer
+	Munire.shake128(key) -- error: length is required
+	Munire.shake256("abc", "32") -- error: length must be a number
+	Munire.newSha3_256():update(5) -- error: update takes Bytes
+	Munire.newSha3_512():finish() -- error: unknown method
+	print(badSha3)
 	local badKey = Munire.encrypt(nil, "text") -- error: key is required
 	local badOpen: buffer = Munire.decrypt(key, "sealed") -- error: decrypt can return nil
 	local badAad = Munire.chacha20poly1305.seal(key, key, "text", 5) -- error: aad must be Bytes?

@@ -266,6 +266,31 @@ for _, size in sizes do
 				end,
 			})
 		end
+		local sha3 = prepared("compat/Hashing/SHA3")
+		compare("SHA3-256", size, {
+			munire = function()
+				return Munire.sha3_256(data)
+			end,
+			["rbx-cryptography"] = function()
+				return sha3.SHA3_256.Digest(data)
+			end,
+		})
+		compare("SHA3-512", size, {
+			munire = function()
+				return Munire.sha3_512(data)
+			end,
+			["rbx-cryptography"] = function()
+				return sha3.SHA3_512.Digest(data)
+			end,
+		})
+		compare("SHAKE128 to 256 bytes", size, {
+			munire = function()
+				return Munire.shake128(data, 256)
+			end,
+			["rbx-cryptography"] = function()
+				return sha3.SHAKE128.Digest(data, 256)
+			end,
+		})
 		-- Lightweight hashes exist only on the current tree.
 		compare("asconHash256", size, {
 			munire = function()
