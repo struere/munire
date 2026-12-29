@@ -80,6 +80,16 @@ For `nextInteger`, let `r = max - min + 1`. Add `min` to the following unbiased 
 `shuffle` uses Fisher–Yates, swapping each position `i` from the end down to 2 with
 `nextInteger(1, i)`.
 
+## BLAKE3 modes
+
+All modes share the chunk tree and compression kernel. Each chunk and parent starts
+with the mode's key (the IV for plain hashing), and every block retains the mode
+bits. Key derivation hashes the context under the IV, then uses that digest as the
+key for the material, with a separate flag for each phase. For outputs longer than
+32 bytes a small loop compresses the root again for each output block, starting at
+counter zero and emitting both halves of the state. Only plain one-shot `blake3`
+can use Roblox's EncodingService.
+
 ## Exact floating point
 
 Luau numbers are doubles, exact for integers up to 2^53. Curve25519 and Poly1305 keep large

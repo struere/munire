@@ -22,6 +22,12 @@ local function wrong()
 	local badStreamOut: string = Munire.chacha20.xor(key, key, "text") -- error: xor returns a buffer
 	local badCipher: buffer = Munire.aesgcm.open(key, key, "sealed") -- error: open can return nil
 	local badLength = Munire.hkdfSha256(key, "", "", "32") -- error: length must be a number
+	Munire.blake3Xof("abc") -- error: length is required
+	Munire.blake3Keyed(key, "abc", false) -- error: length must be number?
+	Munire.verifyBlake3Keyed(key, "abc", 0) -- error: tag must be Bytes
+	Munire.blake3DeriveKey("context", 42) -- error: material must be Bytes
+	Munire.newBlake3Keyed() -- error: key is required
+	Munire.newBlake3DeriveKey(nil) -- error: context must be Bytes
 	local badAsconMessage = Munire.asconHash256(1) -- error: message must be Bytes
 	local badAsconXofLength = Munire.asconXof128("abc") -- error: length is required
 	local badAsconCxofCustom = Munire.asconCxof128("abc", 32, 5) -- error: customization must be Bytes?

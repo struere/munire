@@ -355,6 +355,54 @@ local function blake3(message: Bytes): buffer
 	return engineBlake3(bytes(message, "blake3", "message"))
 end
 
+-- Raises at level 2 in each caller: -O2 inlines local functions, so a deeper level is unreliable.
+local function badBlake3Length(length: any): boolean
+	return type(length) ~= "number" or not (length >= 0 and length <= 1073741824 and length % 1 == 0)
+end
+
+local function blake3Xof(message: Bytes, length: number): buffer
+	local api = "blake3Xof"
+	local messageBytes = bytes(message, api, "message")
+	if badBlake3Length(length) then
+		error(`Munire.{api}: length must be an integer from 0 to 1073741824, got {length}`, 2)
+	end
+	return Blake3.xof(messageBytes, length)
+end
+
+local function blake3Keyed(key: Bytes, message: Bytes, length: number?): buffer
+	local api = "blake3Keyed"
+	local keyBytes, messageBytes = bytes(key, api, "key", 32), bytes(message, api, "message")
+	if length ~= nil and badBlake3Length(length) then
+		error(`Munire.{api}: length must be an integer from 0 to 1073741824, got {length}`, 2)
+	end
+	return Blake3.keyed(keyBytes, messageBytes, length or 32)
+end
+
+local function verifyBlake3Keyed(key: Bytes, message: Bytes, tag: Bytes): boolean
+	local api = "verifyBlake3Keyed"
+	local keyBytes, messageBytes = bytes(key, api, "key", 32), bytes(message, api, "message")
+	local tagBytes = bytes(tag, api, "tag")
+	local length = buffer.len(tagBytes)
+	return length >= 16 and length <= 64 and matches(Blake3.keyed(keyBytes, messageBytes, length), tagBytes)
+end
+
+local function blake3DeriveKey(context: Bytes, material: Bytes, length: number?): buffer
+	local api = "blake3DeriveKey"
+	local contextBytes, materialBytes = bytes(context, api, "context"), bytes(material, api, "material")
+	if length ~= nil and badBlake3Length(length) then
+		error(`Munire.{api}: length must be an integer from 0 to 1073741824, got {length}`, 2)
+	end
+	return Blake3.deriveKey(contextBytes, materialBytes, length or 32)
+end
+
+local function newBlake3Keyed(key: Bytes): Hasher
+	return Blake3.newKeyed(bytes(key, "newBlake3Keyed", "key", 32)) :: any
+end
+
+local function newBlake3DeriveKey(context: Bytes): Hasher
+	return Blake3.newDeriveKey(bytes(context, "newBlake3DeriveKey", "context")) :: any
+end
+
 local function asconHash256(message: Bytes): buffer
 	return Ascon.hash256(bytes(message, "asconHash256", "message"))
 end
@@ -551,6 +599,12 @@ return table.freeze({
 	sha512 = sha512,
 	blake2s = blake2s,
 	blake3 = blake3,
+	blake3Xof = blake3Xof,
+	blake3Keyed = blake3Keyed,
+	verifyBlake3Keyed = verifyBlake3Keyed,
+	blake3DeriveKey = blake3DeriveKey,
+	newBlake3Keyed = newBlake3Keyed,
+	newBlake3DeriveKey = newBlake3DeriveKey,
 	asconHash256 = asconHash256,
 	asconXof128 = asconXof128,
 	asconCxof128 = asconCxof128,

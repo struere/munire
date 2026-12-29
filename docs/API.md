@@ -112,11 +112,13 @@ The nonce is derived from the key, the message, the `aad` and a salt that Munire
 | `sha512(message)` | `newSha512()` | 64 | SHA-512 |
 | `blake2s(message)` | `newBlake2s()` | 32 | unkeyed BLAKE2s-256 |
 | `blake3(message)` | `newBlake3()` | 32 | unkeyed BLAKE3, default hash mode |
+| `blake3Keyed(key, message, length?)` | `newBlake3Keyed(key)` | 32 by default | BLAKE3 keyed hash (MAC) |
+| `blake3DeriveKey(context, material, length?)` | `newBlake3DeriveKey(context)` | 32 by default | BLAKE3 key derivation |
 | `asconHash256(message)` | `newAsconHash256()` | 32 | Ascon-Hash256 (NIST SP 800-232) |
 
 Prefer SHA-256 or BLAKE3 for general Luau workloads. Ascon-Hash256 is the hash from NIST's lightweight-cryptography standard ([SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final)) and is suited to interoperating with constrained devices.
 
-All five constructors return the same type, `Hasher`, with two methods:
+All these constructors return the same type, `Hasher`, with two methods:
 
 - `hasher:update(data: Bytes)` adds bytes.
 - `hasher:digest(): buffer` returns a fresh digest of everything added so far. It does not finalize the hasher, so you can keep updating it.
@@ -137,14 +139,25 @@ assert(hex(hasher:digest()) == hex(Munire.sha256("abc")))
 
 A plain hash does not authenticate anything, because anyone can compute it. Do not build a MAC as `sha256(key .. message)`; use HMAC. Do not use these hashes to store passwords.
 
+### Keyed BLAKE3 and key derivation
+
+`blake3Keyed` is a MAC. Use a secret 32-byte key. `verifyBlake3Keyed(key: Bytes, message: Bytes, tag: Bytes): boolean` checks the tag at its supplied length, comparing every byte. It returns `false` for tags shorter than 16 or longer than 64 bytes. If your protocol fixes a tag length, check that length too. `newBlake3Keyed` copies the key.
+
+For `blake3DeriveKey`, use a hard-coded, globally unique context string for each purpose, such as `"example.com 2026-12-28 file encryption key v1"`. The material should be a high-entropy secret. `newBlake3DeriveKey(context)` takes the material through `update`. Both BLAKE3 streaming modes always return 32 bytes from `digest()`.
+
 ### Extendable-output functions
 
 ```text
+Munire.blake3Xof(message: Bytes, length: number): buffer
+Munire.blake3Keyed(key: Bytes, message: Bytes, length: number?): buffer
+Munire.blake3DeriveKey(context: Bytes, material: Bytes, length: number?): buffer
 Munire.asconXof128(message: Bytes, length: number): buffer
 Munire.asconCxof128(message: Bytes, length: number, customization: Bytes?): buffer
 ```
 
-These implement Ascon-XOF128 and Ascon-CXOF128 from [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) (final, August 2025).
+`blake3Xof(message, 32)` gives the same bytes as `blake3(message)`. The keyed and key derivation calls default to 32 bytes when `length` is omitted.
+
+The two Ascon functions implement Ascon-XOF128 and Ascon-CXOF128 from [NIST SP 800-232](https://csrc.nist.gov/pubs/sp/800/232/final) (final, August 2025).
 
 - `length`: an integer from `0` to `1073741824` (2^30, Luau's buffer limit). Anything else raises an error. A shorter output is always a prefix of a longer output for the same inputs.
 - `customization` (`asconCxof128` only): optional domain-separation bytes, up to `256` bytes (2048 bits). Leaving it out is the same as passing `""`. Longer values raise an error. Ascon-CXOF128 with empty customization is distinct from Ascon-XOF128.
@@ -526,11 +539,11 @@ At trust boundaries, such as `RemoteEvent` handlers, check types and sizes with 
 
 - **Unaudited.** Known-answer and interoperability tests do not replace a security review.
 - **Timing.** No operation is guaranteed constant time. AES-GCM has secret-dependent table lookups.
-- **Memory.** Buffer erasure is best effort. Random generators retain their current key and unread bytes until used or wiped. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. A prepared `chaskey12` `Mac` keeps its key and derived subkeys in memory for its lifetime, and Luau cannot erase them reliably; drop references to it when you are done. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
+- **Memory.** Buffer erasure is best effort. Random generators retain their current key and unread bytes until used or wiped. Luau numbers, strings, registers and memory freed by the garbage collector cannot be erased. A prepared `chaskey12` `Mac` keeps its key and derived subkeys in memory for its lifetime, and Luau cannot erase them reliably; drop references to it when you are done. A keyed or key-derivation BLAKE3 hasher likewise keeps its key and chaining values until it is collected. Overwrite your own key buffers with `buffer.fill(key, 0, 0)` when you are done.
 - **Key commitment.** As with most ciphers, someone who knows two keys can craft data that decrypts under both. Do not use a successful `decrypt` to work out which of several keys a stranger holds.
 - **Synchronous.** Calls do not yield. Large inputs and public-key operations can stall a frame or hit script time limits. Bound the size and rate of untrusted work.
 - **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. Inputs and outputs are limited by Luau buffer and string limits and available memory. The complete reseed message, including length prefixes, must fit in one buffer.
-- **Not included.** Password hashing (PBKDF2, scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed or extendable-output BLAKE modes, and secure-channel protocols.
+- **Not included.** Password hashing (PBKDF2, scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed BLAKE2s, and secure-channel protocols.
 
 ## Verification
 

@@ -252,6 +252,20 @@ for _, size in sizes do
 				return library.sha256(text)
 			end)
 		)
+		if size == 64 or size == 1024 or size == 65536 then
+			local reference = prepared("compat/Hashing/Blake3")
+			compare("BLAKE3 keyed", size, {
+				munire = function()
+					return Munire.blake3Keyed(key, data)
+				end,
+				["rbx-cryptography"] = function()
+					local keyed = reference.NewKeyed(key)
+					local tag = keyed.Digest(data)
+					keyed.Clear()
+					return tag
+				end,
+			})
+		end
 		-- Lightweight hashes exist only on the current tree.
 		compare("asconHash256", size, {
 			munire = function()
@@ -472,6 +486,22 @@ for _, size in sizes do
 			end)
 		)
 	end
+end
+
+if wants("hash") then
+	local reference = prepared("compat/Hashing/Blake3")
+	local context = buffer.fromstring("Munire benchmark BLAKE3 derive key")
+	compare("BLAKE3 derive key", 32, {
+		munire = function()
+			return Munire.blake3DeriveKey(context, key)
+		end,
+		["rbx-cryptography"] = function()
+			local deriver = reference.NewDeriver(context)
+			local result = deriver.Derive(key)
+			deriver.Clear()
+			return result
+		end,
+	})
 end
 
 if wants("mac") then
