@@ -1,0 +1,45 @@
+library,measure,value
+rbx-cryptography,load ms,98.221
+rbx-cryptography,retained KiB after load,940
+rbx-cryptography,first ed25519.publicKey us,1215.7
+rbx-cryptography,first ed25519.sign us,66.9
+rbx-cryptography,first ed25519.verify us,282.7
+rbx-cryptography,first x25519.sharedSecret us,103.3
+rbx-cryptography,first sha256 us,11.1
+rbx-cryptography,first sha512 us,13.9
+rbx-cryptography,first blake3 us,23156.8
+rbx-cryptography,first hmacSha256 us,10.5
+rbx-cryptography,first hkdfSha256 us,5.8
+rbx-cryptography,first chacha20poly1305.seal us,21.3
+rbx-cryptography,first aesgcm.seal us,106.8
+rbx-cryptography,first sha3_224 us,14.7
+rbx-cryptography,first sha3_256 us,6.0
+rbx-cryptography,first sha3_384 us,6.2
+rbx-cryptography,first sha3_512 us,9.3
+rbx-cryptography,first shake128 us,7.4
+rbx-cryptography,first shake256 us,6.5
+rbx-cryptography,first unbase64 us,81.7
+rbx-cryptography,retained KiB after first calls,1781
+rbx-cryptography,first prepare us,15.5
+rbx-cryptography,first prepared verify us,112.3
+rbx-cryptography,sampled heap growth KiB during setup,4
+rbx-cryptography,retained KiB with verifier and base table,2
+rbx-cryptography,allocated bytes per ed25519.publicKey,80
+rbx-cryptography,allocated bytes per ed25519.sign,880
+rbx-cryptography,allocated bytes per ed25519.verify,2608
+rbx-cryptography,allocated bytes per x25519.sharedSecret,720
+rbx-cryptography,allocated bytes per sha256,64
+rbx-cryptography,allocated bytes per sha512,80
+rbx-cryptography,allocated bytes per blake3,64
+rbx-cryptography,allocated bytes per hmacSha256,496
+rbx-cryptography,allocated bytes per hkdfSha256,112
+rbx-cryptography,allocated bytes per chacha20poly1305.seal,2752
+rbx-cryptography,allocated bytes per aesgcm.seal,11872
+rbx-cryptography,allocated bytes per sha3_224,48
+rbx-cryptography,allocated bytes per sha3_256,48
+rbx-cryptography,allocated bytes per sha3_384,64
+rbx-cryptography,allocated bytes per sha3_512,80
+rbx-cryptography,allocated bytes per shake128,272
+rbx-cryptography,allocated bytes per shake256,272
+rbx-cryptography,allocated bytes per unbase64,32
+rbx-cryptography,allocated bytes per prepared verify,1616

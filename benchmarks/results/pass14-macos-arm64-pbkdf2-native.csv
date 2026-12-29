@@ -1,0 +1,3 @@
+operation,bytes,library,rounds,min_ns,q1_ns,median_ns,q3_ns,max_ns
+PBKDF2-HMAC-SHA256, 1000 iterations,,munire,15,367070.4,367624.1,369572.1,371052.9,372590.3
+PBKDF2-HMAC-SHA512, 1000 iterations,,munire,15,2120607.8,2126293.1,2131705.5,2137877.2,2147797.6

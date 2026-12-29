@@ -17,7 +17,8 @@ All notable changes to Munire are documented here.
 
 - Made `csprng.nextBytes` about 4% faster in native code for large draws. Whole refills
   go straight from the ChaCha20 block into the output instead of through the pool. The
-  output and the erasure guarantees are unchanged.
+  output and the erasure guarantees are unchanged. See [Pass 14](benchmarks/PASS14.md)
+  for this release's new rows on Apple Silicon.
 
 - Added [`csprng`](docs/API.md#random-numbers) for random bytes, integers, numbers and
   shuffling, with deterministic generators and entropy providers. For secret keys,

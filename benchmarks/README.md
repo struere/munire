@@ -1,6 +1,7 @@
 # Munire performance
 
-The [Pass 13 report](PASS13.md) qualifies the code on Apple Silicon, compares its leads with
+The [Pass 14 report](PASS14.md) measures SHA-3, keyed BLAKE3, PBKDF2 and the faster CSPRNG
+refills on Apple Silicon, and lists the files to re-qualify on x64. The [Pass 13 report](PASS13.md) qualifies the code on Apple Silicon, compares its leads with
 x64 and measures the new CSPRNG. The [Pass 12 report](PASS12.md) compares that source with the
 Pass 12 start and the reference on every shared row on x64. [Pass 11](PASS11.md), [Pass 10](PASS10.md) and [Pass 9](PASS9.md)
 cover earlier changes.

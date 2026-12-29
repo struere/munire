@@ -188,6 +188,11 @@ if wants("random") then
 				return Munire.csprng.nextBytes(size)
 			end,
 		}
+		if checkpoint and (Previous :: any).csprng then
+			runs[previousName] = function()
+				return Previous.csprng.nextBytes(size)
+			end
+		end
 		-- The reference requires a positive byte count.
 		if size > 0 then
 			runs["rbx-cryptography"] = function()
