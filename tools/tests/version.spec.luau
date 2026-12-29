@@ -8,7 +8,7 @@ local function find(path: string, pattern: string): string
 	return version
 end
 
-local version = find("src/init.luau", '\nlocal VERSION = "([^"]+)"')
+local version = find("src/Lite.luau", '\nlocal VERSION = "([^"]+)"')
 assert(string.match(version, "^%d+%.%d+%.%d+$"), `{version} is not a release version`)
 for path, pattern in
 	{
@@ -18,7 +18,7 @@ for path, pattern in
 	}
 do
 	local found = find(path, pattern)
-	assert(found == version, `{path} says {found}, src/init.luau says {version}`)
+	assert(found == version, `{path} says {found}, src/Lite.luau says {version}`)
 end
 
 print("version spec passed")

@@ -2,12 +2,16 @@
 -- Each marked line must be reported by the type checker.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Munire = require(ReplicatedStorage.Munire)
+local Lite = require(ReplicatedStorage.Munire.Lite)
 
 local key = buffer.create(32)
 local hasher = Munire.newSha256()
 local preparedMac = Munire.chaskey12.prepare(key)
 
 local function wrong()
+	Lite.sha256(false) -- error: message must be Bytes
+	Lite.newSha512():update(5) -- error: update takes Bytes
+	Lite.csprng.nextBytes(32) -- error: no csprng on the Lite entry
 	Munire.csprng.fromSeed(42) -- error: seed must be Bytes
 	Munire.csprng.fromSeed(key).reseed() -- error: seeded reseed requires entropy
 	Munire.csprng.addEntropyProvider(42) -- error: provider must be a function

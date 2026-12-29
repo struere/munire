@@ -78,6 +78,7 @@ local ALLOWED_TOP = {
 }
 
 local function check(manifest: string, chosen: { [string]: boolean })
+	assert(chosen["src/Lite.luau"], `{manifest} must publish the Lite entry`)
 	for path in chosen do
 		local top = string.match(path, "^[^/]+")
 		assert(top == "src" or ALLOWED_TOP[path], `{manifest} would publish {path}`)

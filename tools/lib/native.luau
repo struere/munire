@@ -11,7 +11,7 @@ local Toolchain = require("./toolchain")
 local MINIMUM_SPEEDUP = 4
 
 -- Modules with no loops worth compiling. Every other one must ask for native code.
-local INTERPRETED = { init = true, Envelope = true, Input = true, Native = true }
+local INTERPRETED = { init = true, Envelope = true, Input = true, Lite = true, Native = true, NativeSha256 = true }
 
 local Native = {}
 

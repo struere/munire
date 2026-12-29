@@ -23,19 +23,21 @@ local function correctBase64(data: buffer): buffer
 	return buffer.fromstring(Munire.encoding.base64(data))
 end
 
--- Returns Munire as loaded in a fake Roblox, and how often each engine call was made.
-local function load(options: Options): (any, { hash: number, base64: number, guid: number })
-	local calls = { hash = 0, base64 = 0, guid = 0 }
+-- Creates an isolated fake Roblox, with a log of engine calls.
+local function fakeRoblox(options: Options)
+	local calls = { hash = 0, base64 = 0, guid = 0, encoding = {} :: { string } }
 	local services: { [string]: any } = {
 		EncodingService = {
 			ComputeBufferHash = function(_, data: buffer, algorithm: any): any
 				calls.hash += 1
+				table.insert(calls.encoding, algorithm.name)
 				local hash: (data: buffer, algorithm: any) -> any = options.hash or correctHash
 				return hash(data, algorithm)
 			end,
 			Base64Encode = if options.base64
 				then function(_, data: buffer): any
 					calls.base64 += 1
+					table.insert(calls.encoding, "Base64")
 					return (options.base64 :: any)(data)
 				end
 				else nil,
@@ -61,7 +63,12 @@ local function load(options: Options): (any, { hash: number, base64: number, gui
 			error(`{key} is not a valid member of "Enum.HashAlgorithm"`)
 		end,
 	})
-	return Loader.load({ game = game, Enum = { HashAlgorithm = algorithms } }), calls
+	return Loader.new({ game = game, Enum = { HashAlgorithm = algorithms } }), calls
+end
+
+local function load(options: Options)
+	local import, calls = fakeRoblox(options)
+	return import("init"), calls
 end
 
 -- Whatever the engine does, results must equal the portable ones.
@@ -89,6 +96,20 @@ do
 	library.hmacSha256("key", "message")
 	library.newSha256():digest()
 	assert(calls.hash == before, "only one-shot hashes use the engine")
+end
+
+for _, entry in { "Lite", "init" } do
+	local import, calls = fakeRoblox({ base64 = correctBase64 })
+	import(entry)
+	local first = if entry == "Lite" then "Sha256,Base64" else "Sha256,Blake3,Base64"
+	assert(table.concat(calls.encoding, ",") == first, `{entry} first: engine probes at load`)
+	local lite, full = import("Lite"), import("init")
+	local both = if entry == "Lite" then first .. ",Blake3" else first
+	assert(table.concat(calls.encoding, ",") == both, `{entry} first: engine probes run once`)
+	assert(lite.sha256 == full.sha256 and lite.encoding.base64 == full.encoding.base64)
+	assert(hex(lite.sha256("abc")) == hex(Munire.sha256("abc")))
+	assert(lite.encoding.base64("abc") == Munire.encoding.base64("abc"))
+	assert(table.concat(calls.encoding, ",") == both .. ",Sha256,Base64", "Lite uses the engine")
 end
 
 local faults: { [string]: Options } = {
@@ -151,6 +172,12 @@ local faults: { [string]: Options } = {
 }
 for label, options in faults do
 	expectCorrect((load(options)), label)
+	local import = fakeRoblox(options)
+	local lite = import("Lite")
+	for _, input in { "", "abc", string.rep("\0\255", 700) } do
+		assert(hex(lite.sha256(input)) == hex(Munire.sha256(input)), `{label}: Lite sha256`)
+		assert(lite.encoding.base64(input) == Munire.encoding.base64(input), `{label}: Lite base64`)
+	end
 end
 
 do

@@ -2,6 +2,7 @@
 -- Must type-check with no errors.
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Munire = require(ReplicatedStorage.Munire)
+local Lite = require(ReplicatedStorage.Munire.Lite)
 
 local version: string = Munire.VERSION
 
@@ -16,6 +17,16 @@ if opened then
 	print(buffer.len(opened))
 end
 local same: boolean = Munire.equal(sealed, withAad)
+
+local liteText: Lite.Bytes = text
+local liteHasher: Lite.Hasher = Lite.newSha512()
+local fullHasher: Munire.Hasher = liteHasher
+fullHasher:update(liteText)
+local liteEncoding: Lite.Encoding = Munire.encoding
+local liteChecksum: Lite.Checksum = Munire.checksum
+local liteSealed: buffer = Lite.encrypt(raw, liteText)
+local liteOpened: buffer? = Munire.decrypt(raw, liteSealed)
+print(Lite.VERSION, liteEncoding.hex(liteHasher:digest()), liteChecksum.adler32(liteText), liteOpened)
 
 local system: Munire.SystemRandom = Munire.csprng
 system.addEntropyProvider(function()

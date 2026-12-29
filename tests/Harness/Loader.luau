@@ -1,6 +1,6 @@
 --!strict
 -- Loads src/ under Lune with extra globals, such as a fake `game`, so that code which only
--- runs in Roblox can be tested. Modules are cached per call, like require().
+-- runs in Roblox can be tested. Each loader has its own require() cache.
 -- Custom environments turn off fast calls and native code, so never time anything here.
 
 local fs = require("@lune/fs")
@@ -8,10 +8,13 @@ local luau = require("@lune/luau")
 
 local Loader = {}
 
-function Loader.load(globals: { [string]: any }): any
+function Loader.new(globals: { [string]: any }, onLoad: ((string) -> ())?): (string) -> any
 	local cache: { [string]: any } = {}
 	local function load(name: string): any
 		if cache[name] == nil then
+			if onLoad then
+				onLoad(name)
+			end
 			local path = `src/{name}.luau`
 			local environment: { [string]: any } = table.clone(globals)
 			environment.require = function(target: string): any
@@ -23,7 +26,7 @@ function Loader.load(globals: { [string]: any }): any
 		end
 		return cache[name]
 	end
-	return load("init")
+	return load
 end
 
 return Loader
