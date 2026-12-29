@@ -17,15 +17,32 @@ MINIMUM_DIFFERENCE = 0.03
 REFERENCE = "rbx-cryptography"
 
 
+def rows(path):
+    """The rows of one compare.luau CSV as dictionaries.
+
+    Before the final pass, compare.luau named two rows "PBKDF2-HMAC-SHA256, 1000 iterations"
+    without quoting, which gives them one field too many. Their two halves are joined again,
+    without the comma, as the current name is.
+    """
+    with open(path, newline="", encoding="utf-8") as file:
+        reader = csv.reader(file)
+        header = next(reader)
+        for fields in reader:
+            if len(fields) == len(header) + 1:
+                fields = [fields[0] + fields[1]] + fields[2:]
+            if len(fields) != len(header):
+                raise ValueError(f"{path}: {len(fields)} fields where {len(header)} were expected: {fields}")
+            yield dict(zip(header, fields))
+
+
 def load(paths):
     cases = defaultdict(lambda: defaultdict(list))
     for path in paths:
-        with open(path, newline="", encoding="utf-8") as file:
-            for row in csv.DictReader(file):
-                size = int(row["bytes"]) if row["bytes"] else None
-                median = float(row["median_ns"])
-                spread = (float(row["q3_ns"]) - float(row["q1_ns"])) / 2 / median
-                cases[row["operation"], size][row["library"]].append((median, spread))
+        for row in rows(path):
+            size = int(row["bytes"]) if row["bytes"] else None
+            median = float(row["median_ns"])
+            spread = (float(row["q3_ns"]) - float(row["q1_ns"])) / 2 / median
+            cases[row["operation"], size][row["library"]].append((median, spread))
     return cases
 
 

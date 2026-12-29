@@ -547,12 +547,12 @@ if wants("mac") then
 		compare(`HKDF-SHA256 to {length} bytes`, nil, runs)
 	end
 	-- PBKDF2 exists only on the current tree.
-	compare("PBKDF2-HMAC-SHA256, 1000 iterations", nil, {
+	compare("PBKDF2-HMAC-SHA256 1000 iterations", nil, {
 		munire = function()
 			return Munire.pbkdf2Sha256(key, hkdfSalt, 1000, 32)
 		end,
 	})
-	compare("PBKDF2-HMAC-SHA512, 1000 iterations", nil, {
+	compare("PBKDF2-HMAC-SHA512 1000 iterations", nil, {
 		munire = function()
 			return Munire.pbkdf2Sha512(key, hkdfSalt, 1000, 32)
 		end,
