@@ -1,10 +1,11 @@
 --!strict
 -- Compares Munire with earlier versions of itself and with rbx-cryptography, as CSV.
 -- Run benchmarks/prepare.py first. See benchmarks/README.md.
---   luau [--codegen] -O2 benchmarks/compare.luau -a <group> [rounds] [ms] [sizes] [snapshot]
+--   luau [--codegen] -O2 benchmarks/compare.luau -a <group> [rounds] [ms] [sizes] [snapshot] [shared]
 -- `group` is hash, mac, aead, xor, envelope, curve, encoding, checksum, stream or all. Use prepared or changing for separate curve workloads. `sizes` is
 -- primary (64 B, 1 KiB, 64 KiB), small, or large. An optional snapshot under build/, such as pass10/start, replaces previous.
 -- Pass none as the snapshot to time only original, munire and the reference.
+-- `shared` times only the rows the reference also has, without the original.
 local Munire = require("../src")
 
 local arguments: { string? } = { ... }
@@ -28,6 +29,7 @@ local Original: typeof(Munire) = prepared("original")
 -- "checkpoint" names build/curve-start. "none" skips both previous and a checkpoint.
 local snapshotArg = arguments[5]
 local skipPrior = snapshotArg == "none"
+local sharedOnly = arguments[6] == "shared"
 local snapshot = if skipPrior then nil else snapshotArg
 local checkpoint = snapshot ~= nil
 local previousName = if checkpoint then "checkpoint" else "previous"
@@ -50,7 +52,9 @@ local HASHES: { [string]: { string } } = {
 }
 
 -- "split" is rbx-cryptography without joining the ciphertext and tag that it returns apart.
-local LIBRARIES = { previousName, "original", "munire", "rbx-cryptography", "rbx-cryptography split" }
+local LIBRARIES: { string } = if sharedOnly
+	then { previousName, "munire", "rbx-cryptography" }
+	else { previousName, "original", "munire", "rbx-cryptography", "rbx-cryptography split" }
 
 local key, nonce, longNonce = buffer.create(32), buffer.create(12), buffer.create(24)
 local chaskeyKey = buffer.create(16)
@@ -90,6 +94,9 @@ end
 -- Prints nanoseconds per call. Every library must give the same result before it is timed,
 -- and the library that goes first rotates between rounds.
 local function compare(name: string, size: number?, runs: Runs)
+	if sharedOnly and not runs["rbx-cryptography"] then
+		return
+	end
 	local initial = counter
 	local expected = printable(runs.munire())
 	local present: { string } = {}

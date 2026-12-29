@@ -1,0 +1,8 @@
+date: 2026-12-29T01:36:09Z
+chip: Apple M1, 4P+4E
+macOS: 26.6.2 (25G83)
+power: Battery Power, low power mode 0
+load before: { 2.08 4.31 4.14 }
+commit: 93c2df08b0175a01007dd15fdc831966e903eefb
+settings: 3 processes, 15 rounds of at least 60 ms, snapshot none
+load after: { 2.58 2.88 3.45 }
