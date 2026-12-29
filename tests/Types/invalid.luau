@@ -12,6 +12,7 @@ local function wrong()
 	Lite.sha256(false) -- error: message must be Bytes
 	Lite.newSha512():update(5) -- error: update takes Bytes
 	Lite.csprng.nextBytes(32) -- error: no csprng on the Lite entry
+	print(Munire.Lite) -- error: Lite is a child module, not a field of the export table
 	Munire.csprng.fromSeed(42) -- error: seed must be Bytes
 	Munire.csprng.fromSeed(key).reseed() -- error: seeded reseed requires entropy
 	Munire.csprng.addEntropyProvider(42) -- error: provider must be a function

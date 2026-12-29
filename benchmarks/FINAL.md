@@ -142,16 +142,21 @@ and 2 ms interpreted. **Lite is kept.** The prototype that motivated it reported
 Pass 12 left the wiping of AES-GCM's scratch without a test. `tests/Harness/AesScratch.luau`
 now loads `src/AesGcm.luau` under Lune with a `buffer.create` that records the 18 buffers the
 module makes while it loads. Nothing in `src` changed, and the shipped API exposes nothing new.
-`tests/Spec/aesgcm-cleanup.spec.luau` then runs 574 interleaved seals, opens and rejected opens,
+`tests/Spec/aesgcm-cleanup.spec.luau` then runs 580 interleaved seals, opens and rejected opens,
 for all three key sizes. Combined AAD and payload lengths of 0, 1, 15, 16, 17 and 31 bytes and
 either side of the 128- and 4,096-byte GHASH thresholds are split four ways. After every call,
-each buffer must match its state after load. It runs on the source and on the minified source.
+each buffer must match its state after load, and the call may have made only its output
+buffer. Outputs must match `Munire.aesgcm` and three known answers from Node's OpenSSL. It
+runs on the source and on the minified source.
 
 `tools/tests/aesgcm-cleanup.spec.luau` pins both thresholds to the source and requires every
 `buffer.fill` in the module to be one of 17 listed wipes. It then removes each wipe in turn
 from a copy held in memory, and the check must fail. All 17 are caught by the buffer they leave
 dirty: the round state in each of the three key-size kernels, the block, tag and key-schedule
-scratch, the four short GHASH planes, the wide table and the 32 KiB byte table.
+scratch, the four short GHASH planes, the wide table and the 32 KiB byte table. Gemini Helium's
+review tried 20 more mutations. The two it found missed, a wipe moved before the state is read
+and a new scratch buffer made during a call, are now caught by the known answers and the
+allocation count.
 
 ## Documentation site
 

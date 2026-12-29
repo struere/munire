@@ -2,7 +2,7 @@
 -- Shows that tests/Spec/aesgcm-cleanup.spec.luau would catch a missing wipe. Each cleanup
 -- statement in src/AesGcm.luau is removed in turn from a disposable copy held in memory, and
 -- the cleanup check must then fail. It also pins the GHASH thresholds the check tests around,
--- and requires that every `buffer.fill` in the module is a listed cleanup.
+-- and requires that every `buffer.fill` call in the module, outside comments, is a listed cleanup.
 
 local fs = require("@lune/fs")
 
@@ -80,7 +80,8 @@ for _, site in SITES do
 	listed[locate(site[1], site[2], site[3])] = true
 end
 for index, line in lines do
-	if string.find(line, "buffer.fill(", 1, true) then
+	local code = string.gsub(line, "%-%-.*$", "")
+	if string.find(code, "buffer.fill(", 1, true) then
 		assert(listed[index], `{PATH}:{index} "{string.match(line, "^%s*(.-)%s*$")}" is not a listed cleanup site`)
 	end
 end

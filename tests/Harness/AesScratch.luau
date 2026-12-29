@@ -51,17 +51,23 @@ export type Instrumented = {
 	open: Open,
 	buffers: { buffer },
 	snapshot: { string },
+	-- How many buffers the module has made since load, so that a scratch buffer made lazily
+	-- during a call cannot escape the check.
+	allocations: () -> number,
 }
 
 -- Loads AES-GCM from `source` and records the buffers it makes while loading.
 function AesScratch.load(source: string, debugName: string): Instrumented
 	local loading = true
 	local created: { buffer } = {}
+	local later = 0
 	local proxy = table.clone(buffer)
 	proxy.create = function(size: number): buffer
 		local made = buffer.create(size)
 		if loading then
 			table.insert(created, made)
+		else
+			later += 1
 		end
 		return made
 	end
@@ -78,7 +84,15 @@ function AesScratch.load(source: string, debugName: string): Instrumented
 		assert(buffer.len(made) == size, `{debugName}: buffer {index} ({name}) is {buffer.len(made)} bytes, not {size}`)
 		snapshot[index] = buffer.tostring(made)
 	end
-	return { seal = module.seal, open = module.open, buffers = created, snapshot = snapshot }
+	return {
+		seal = module.seal,
+		open = module.open,
+		buffers = created,
+		snapshot = snapshot,
+		allocations = function(): number
+			return later
+		end,
+	}
 end
 
 -- Loads the module from a file.
@@ -156,7 +170,39 @@ function AesScratch.cases(): { Case }
 	return cases
 end
 
-type Step = { label: string, run: () -> string? }
+-- Each step makes exactly `allocates` buffers: the sealed output or the plaintext, or none.
+type Step = { label: string, run: () -> string?, allocates: number }
+
+local function fromHex(text: string): buffer
+	local out = buffer.create(#text // 2)
+	for index = 0, buffer.len(out) - 1 do
+		buffer.writeu8(out, index, tonumber(string.sub(text, index * 2 + 1, index * 2 + 2), 16) :: number)
+	end
+	return out
+end
+
+-- Known answers from Node's OpenSSL, so that the check does not rest on Munire alone. Nonce
+-- cafebabefacedbaddecaf888 and keys counting up from 00, all public test values.
+local KNOWN = {
+	{
+		key = "000102030405060708090a0b0c0d0e0f",
+		plaintext = "4d756e697265206b6e6f776e2d616e737765722074657374",
+		aad = "",
+		sealed = "c40ca9dff792a16ac47fbee6709bce94f16e4a042f8ec3d17d629f7ce3f5c5cb9329c97d56f450bf",
+	},
+	{
+		key = "000102030405060708090a0b0c0d0e0f1011121314151617",
+		plaintext = "",
+		aad = "",
+		sealed = "eddf5e41fa9ee2454001a59c774a3de8",
+	},
+	{
+		key = "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+		plaintext = "00112233445566778899aabbccddeeff",
+		aad = "6164646974696f6e616c2064617461",
+		sealed = "8ab28215ee2f296cce92f766b7c067c06ea929f2385e5dc7f7e6f46bcb4cb3d7",
+	},
+}
 
 -- Seals every case, opens it, and rejects an altered tag, an altered ciphertext and altered
 -- AAD. The steps of all cases are interleaved, so successive calls mix key sizes and GHASH
@@ -166,12 +212,38 @@ type Step = { label: string, run: () -> string? }
 function AesScratch.run(instrumented: Instrumented, reference: any, firstOnly: boolean?): { string }
 	local failures: { string } = {}
 	local steps: { Step } = {}
+	local knownNonce = fromHex("cafebabefacedbaddecaf888")
+	for _, known in KNOWN do
+		local key, plaintext, aad = fromHex(known.key), fromHex(known.plaintext), fromHex(known.aad)
+		local label = `AES-{buffer.len(key) * 8} known answer`
+		table.insert(steps, {
+			label = `{label}: seal`,
+			allocates = 1,
+			run = function(): string?
+				local sealed = instrumented.seal(key, knownNonce, plaintext, aad)
+				return if buffer.tostring(sealed) == buffer.tostring(fromHex(known.sealed))
+					then nil
+					else "sealed output differs from OpenSSL"
+			end,
+		})
+		table.insert(steps, {
+			label = `{label}: open`,
+			allocates = 1,
+			run = function(): string?
+				local opened = instrumented.open(key, knownNonce, fromHex(known.sealed), aad)
+				return if opened and buffer.tostring(opened) == buffer.tostring(plaintext)
+					then nil
+					else "OpenSSL output did not open to its plaintext"
+			end,
+		})
+	end
 	for _, case in AesScratch.cases() do
 		local key, nonce, plaintext, aad = case.key, case.nonce, case.plaintext, case.aad
 		local inputs = { key = copy(key), nonce = copy(nonce), plaintext = copy(plaintext), aad = copy(aad) }
 		local expected = reference.seal(key, nonce, plaintext, aad)
 		table.insert(steps, {
 			label = `{case.label}: seal`,
+			allocates = 1,
 			run = function(): string?
 				local sealed = instrumented.seal(key, nonce, plaintext, aad)
 				if buffer.tostring(sealed) ~= buffer.tostring(expected) then
@@ -185,12 +257,22 @@ function AesScratch.run(instrumented: Instrumented, reference: any, firstOnly: b
 				return nil
 			end,
 		})
+		local sealedCopy = copy(expected)
 		table.insert(steps, {
 			label = `{case.label}: open`,
+			allocates = 1,
 			run = function(): string?
 				local opened = instrumented.open(key, nonce, expected, aad)
 				if opened == nil or buffer.tostring(opened) ~= buffer.tostring(plaintext) then
 					return "authentic message did not open to its plaintext"
+				end
+				if buffer.tostring(expected) ~= buffer.tostring(sealedCopy) then
+					return "open modified its sealed input"
+				end
+				for name, original in inputs do
+					if name ~= "plaintext" and buffer.tostring((case :: any)[name]) ~= buffer.tostring(original) then
+						return `open modified {name}`
+					end
 				end
 				return nil
 			end,
@@ -207,6 +289,7 @@ function AesScratch.run(instrumented: Instrumented, reference: any, firstOnly: b
 			local name, sealedInput, aadInput = reject[1], reject[2], reject[3]
 			table.insert(steps, {
 				label = `{case.label}: open with {name}`,
+				allocates = 0,
 				run = function(): string?
 					if instrumented.open(key, nonce, sealedInput, aadInput) ~= nil then
 						return `{name} was accepted`
@@ -219,6 +302,7 @@ function AesScratch.run(instrumented: Instrumented, reference: any, firstOnly: b
 	-- Too short to hold a tag: rejected before any key schedule is built.
 	table.insert(steps, {
 		label = "open of 15 bytes",
+		allocates = 0,
 		run = function(): string?
 			return if instrumented.open(pattern(32, 1), pattern(12, 2), pattern(15, 3), buffer.create(0)) == nil
 				then nil
@@ -240,11 +324,15 @@ function AesScratch.run(instrumented: Instrumented, reference: any, firstOnly: b
 
 	for _, index in order do
 		local step = steps[index]
+		local before = instrumented.allocations()
 		local ok, problem = pcall(step.run)
+		local made = instrumented.allocations() - before
 		if not ok then
 			table.insert(failures, `{step.label}: raised {problem}`)
 		elseif problem then
 			table.insert(failures, `{step.label}: {problem}`)
+		elseif made ~= step.allocates then
+			table.insert(failures, `{step.label}: made {made} buffers, expected {step.allocates}`)
 		end
 		for _, message in dirty(instrumented, step.label) do
 			table.insert(failures, message)
@@ -258,7 +346,7 @@ end
 
 -- How many seal and open steps `run` performs, for reports.
 function AesScratch.count(): number
-	local count = 1
+	local count = 1 + 2 * #KNOWN
 	for _, case in AesScratch.cases() do
 		local total = buffer.len(case.plaintext) + 16
 		count += 3 + (if total > 16 then 1 else 0) + (if buffer.len(case.aad) > 0 then 1 else 0)
