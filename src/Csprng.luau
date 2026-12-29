@@ -31,6 +31,7 @@ local POOL = BLOCK - KEY
 local RESEED_INTERVAL = 4096
 local ZERO_NONCE = buffer.create(12)
 local ZEROS = buffer.create(BLOCK)
+local xor20 = ChaCha20Poly1305.xor20
 
 -- Only for the internal specs. A reader captures the live buffers and cursor,
 -- without retaining the public generator used as its weak key.
@@ -147,18 +148,37 @@ local function create(seed: buffer?): Random | SystemRandom
 		end
 	end
 
-	local function refill()
+	-- Generates the next 1,024-byte block and moves its first 32 bytes into `key`. The caller
+	-- takes the other 992 and wipes the block.
+	local function advance(): buffer
 		if providers then
 			if not seeded or refills == RESEED_INTERVAL then
 				reseedSystem(nil)
 			end
 			refills += 1
 		end
-		local stream = ChaCha20Poly1305.xor20(key, ZERO_NONCE, ZEROS, 0)
+		local stream = xor20(key, ZERO_NONCE, ZEROS, 0)
 		buffer.copy(key, 0, stream, 0, KEY)
+		return stream
+	end
+
+	local function refill()
+		local stream = advance()
 		buffer.copy(pool, 0, stream, KEY, POOL)
 		buffer.fill(stream, 0, 0)
 		position = 0
+	end
+
+	-- Refills an empty pool (all zero, `position == POOL`), writing the first `take` bytes
+	-- (1..POOL) straight to `out` and keeping only the unread rest in the pool.
+	local function refillInto(out: buffer, offset: number, take: number)
+		local stream = advance()
+		buffer.copy(out, offset, stream, KEY, take)
+		if take < POOL then
+			buffer.copy(pool, take, stream, KEY + take, POOL - take)
+			position = take
+		end
+		buffer.fill(stream, 0, 0)
 	end
 
 	local function nextBytes(n: number): buffer
@@ -169,20 +189,30 @@ local function create(seed: buffer?): Random | SystemRandom
 			error(`Munire.csprng.nextBytes: n must be an integer from 0 to 2^30, got {n}`, 2)
 		end
 		local out = buffer.create(n)
-		local offset = 0
-		while n > POOL - position do
-			local tail = POOL - position
-			if tail > 0 then
-				buffer.copy(out, offset, pool, position, tail)
-				discard()
-				offset += tail
-				n -= tail
+		local rem = POOL - position
+		if n <= rem then
+			if n > 0 then
+				buffer.copy(out, 0, pool, position, n)
+				buffer.fill(pool, position, 0, n)
+				position += n
 			end
-			refill()
+			return out
 		end
-		buffer.copy(out, offset, pool, position, n)
-		buffer.fill(pool, position, 0, n)
-		position += n
+		local offset = 0
+		if rem > 0 then
+			buffer.copy(out, 0, pool, position, rem)
+			discard()
+			offset = rem
+			n -= rem
+		end
+		while n >= POOL do
+			refillInto(out, offset, POOL)
+			offset += POOL
+			n -= POOL
+		end
+		if n > 0 then
+			refillInto(out, offset, n)
+		end
 		return out
 	end
 

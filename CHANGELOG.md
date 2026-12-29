@@ -12,6 +12,10 @@ All notable changes to Munire are documented here.
   compressions and allocates nothing. Calls are synchronous; see the guidance on
   iteration counts. Memory-hard password hashing is still not included.
 
+- Made `csprng.nextBytes` about 4% faster in native code for large draws. Whole refills
+  go straight from the ChaCha20 block into the output instead of through the pool. The
+  output and the erasure guarantees are unchanged.
+
 - Added [`csprng`](docs/API.md#random-numbers) for random bytes, integers, numbers and
   shuffling, with deterministic generators and entropy providers. For secret keys,
   supply a secret seed or provider. The Roblox default seed is best effort.
