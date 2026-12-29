@@ -1,0 +1,39 @@
+{
+  "generated_by": "benchmarks/publish.py",
+  "reference": {
+    "name": "rbx-cryptography",
+    "version": "6.1.0",
+    "url": "https://github.com/daily3014/rbx-cryptography"
+  },
+  "platforms": {
+    "windows-x64": {
+      "label": "Windows x64",
+      "cpu": "Core i7-12700F",
+      "os": "Windows 11",
+      "runtime": "Luau 0.748.0",
+      "commit": "0d7b65d",
+      "date": "2026-12-27",
+      "method": "Pinned to performance cores, 3 processes x 6 alternating rounds.",
+      "files": ["benchmarks/results/sample-win.csv"]
+    },
+    "macos-arm64": {
+      "label": "Apple Silicon (macOS arm64)",
+      "cpu": "Apple M-series",
+      "os": "macOS",
+      "runtime": "Luau 0.748.0",
+      "commit": "0d7b65d",
+      "date": "2026-12-27",
+      "method": "Unpinned, 3 processes x 15 alternating rounds with spread recorded.",
+      "files": ["benchmarks/results/sample-mac.csv"]
+    }
+  },
+  "units": {
+    "throughput": "MiB/s (higher is better)",
+    "latency": "µs or ms per call (lower is better)",
+    "startup": "ms to require"
+  },
+  "notes": [
+    "Test-only fixture for unit tests.",
+    "Nothing measures Roblox itself."
+  ]
+}

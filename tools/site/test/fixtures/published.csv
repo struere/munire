@@ -1,0 +1,8 @@
+platform,mode,group,operation,bytes,metric,munire_ns,munire_spread,reference_ns,reference_spread,lead,verdict,runs,source
+windows-x64,native,hash,SHA-256,65536,throughput,182000,0.015,165000,0.012,0.907,loss,3,benchmarks/results/sample-win.csv
+windows-x64,native,envelope,encrypt,1024,throughput,32000,0.020,,,,,3,benchmarks/results/sample-win.csv
+windows-x64,interpreted,aead,ChaCha20-Poly1305,65536,throughput,8000000,0.018,10200000,0.021,1.275,win,3,benchmarks/results/sample-win.csv
+windows-x64,native,curve,Ed25519 verify,,latency,262000,0.012,81400,0.010,0.311,loss,3,benchmarks/results/sample-win.csv
+macos-arm64,native,hash,SHA-256,65536,throughput,195000,0.022,150000,0.019,0.769,loss,3,benchmarks/results/sample-mac.csv
+macos-arm64,native,random,csprng.nextBytes,65536,throughput,110000,0.016,,,,,3,benchmarks/results/sample-mac.csv
+macos-arm64,native,startup,Load (full import),,latency,1400000,0.025,,,,,3,benchmarks/results/sample-mac.csv
