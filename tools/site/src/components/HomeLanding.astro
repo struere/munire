@@ -64,6 +64,7 @@ const ecosystem = [
 					quickstart.tabs.map((tab) => (
 						<TabItem label={tab.label}>
 							<Code lang="luau" title={tab.title} code={tab.code} />
+							{tab.note && <p class="lead">{tab.note}</p>}
 						</TabItem>
 					))
 				}

@@ -358,16 +358,16 @@ export function parseReadme(readme) {
 			luauBlocks.length >= 1,
 			`README.md ## Quick start / ### ${h.text}: expected at least one \`\`\`luau code block`
 		);
+		// The prose after the tab's first example belongs to that tab, not to the whole section.
+		const note = plainText(trimBlank(sub.split('\n').slice(luauBlocks[0].end + 1)).join('\n'));
 		return {
 			id: slugify(h.text),
 			label: h.text,
 			title: `${slugify(h.text)}.luau`,
 			code: luauBlocks[0].code,
+			note,
 		};
 	});
-	const qsAllBlocks = fencedBlocks(qsBody).blocks;
-	const qsLines = qsBody.split('\n');
-	const qsAfterLast = trimBlank(qsLines.slice(qsAllBlocks.at(-1).end + 1)).join('\n');
 
 	// Track which README heading slugs land on /getting-started/ so links to README#anchor route right.
 	const gettingStartedSlugs = new Set();
@@ -387,7 +387,7 @@ export function parseReadme(readme) {
 		gettingStartedSlugs,
 		quickstart: {
 			tabs,
-			lead: plainText(qsAfterLast),
+			lead: '',
 		},
 	};
 }

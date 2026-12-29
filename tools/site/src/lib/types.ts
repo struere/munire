@@ -86,6 +86,7 @@ export interface QuickStartTab {
 	label: string;
 	title: string;
 	code: string;
+	note: string;
 }
 
 export interface QuickStartData {
