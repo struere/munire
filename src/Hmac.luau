@@ -2,12 +2,14 @@
 --!native
 --!optimize 2
 
--- HMAC (RFC 2104) with SHA-256 and SHA-512, and HKDF-SHA256 (RFC 5869).
+-- HMAC (RFC 2104) with SHA-256 and SHA-512, HKDF-SHA256 (RFC 5869), and PBKDF2 (RFC 8018).
 
 local Sha256 = require("./Sha256")
 local Sha512 = require("./Sha512")
 
 local HKDF_LIMIT = 255 * 32
+local PBKDF2_MAX_ITERATIONS = 0x7fffffff
+local PBKDF2_MAX_LENGTH = 0x40000000
 
 type Hash = {
 	compress: (state: buffer, data: buffer, offset: number, blocks: number) -> (),
@@ -19,11 +21,13 @@ type Hash = {
 local bxor, byteswap = bit32.bxor, bit32.byteswap
 local readu32, writeu32, writef64 = buffer.readu32, buffer.writeu32, buffer.writef64
 
--- Direct SHA-256 upvalues for HKDF so extract/expand skip the Hash table.
+-- Direct SHA-256 and SHA-512 upvalues so HKDF and PBKDF2 skip the Hash table.
 local sha256Compress = Sha256.compress
 local sha256Reset = Sha256.reset
 local sha256FinishRaw = Sha256.finishRaw
 local sha256WipeTail = Sha256.wipeTail
+local sha512Compress = Sha512.compress
+local sha512Finish = Sha512.finish
 
 -- The padded key. The HMAC and HKDF calls that use it never yield and leave it zero.
 local PAD = buffer.create(128)
@@ -40,6 +44,25 @@ local HKDF_PADDED = buffer.create(64)
 buffer.writeu8(HKDF_PADDED, 32, 0x80)
 writeu32(HKDF_PADDED, 60, byteswap(768))
 local HKDF_INPUT = buffer.create(0)
+
+-- PBKDF2 scratch buffers. Calls never yield and wipe all secret bytes before returning.
+local PBKDF2_ACC256 = buffer.create(32)
+local PBKDF2_SALT256 = buffer.create(32)
+local PBKDF2_TAIL256 = buffer.create(68)
+
+local PBKDF2_INNER512 = buffer.create(64)
+local PBKDF2_OUTER512 = buffer.create(64)
+local PBKDF2_SALT512 = buffer.create(64)
+local PBKDF2_STATE512 = buffer.create(64)
+local PBKDF2_WORK512 = buffer.create(64)
+local PBKDF2_ACC512 = buffer.create(64)
+-- Constant SHA-512 padding suffix for a 64-byte digest after a 128-byte key block
+-- (bitlen 1536). Only bytes 0..63 hold secret data and are wiped before return.
+local PBKDF2_PADDED512 = buffer.create(128)
+buffer.writeu8(PBKDF2_PADDED512, 64, 0x80)
+writeu32(PBKDF2_PADDED512, 124, byteswap(1536))
+local PBKDF2_TAIL512 = buffer.create(132)
+local EMPTY = buffer.create(0)
 
 local function xorPad(size: number, mask: number)
 	for offset = 0, size - 4, 4 do
@@ -102,6 +125,17 @@ local function wipe32(b: buffer)
 	writef64(b, 8, 0)
 	writef64(b, 16, 0)
 	writef64(b, 24, 0)
+end
+
+local function wipe64(b: buffer)
+	writef64(b, 0, 0)
+	writef64(b, 8, 0)
+	writef64(b, 16, 0)
+	writef64(b, 24, 0)
+	writef64(b, 32, 0)
+	writef64(b, 40, 0)
+	writef64(b, 48, 0)
+	writef64(b, 56, 0)
 end
 
 -- Starts inner/outer from a 32-byte native-word key without byteswapping twice.
@@ -359,10 +393,209 @@ local function hkdfSha256(ikm: buffer, salt: buffer, info: buffer, length: numbe
 	return output
 end
 
+-- RFC 8018 section 5.2 PBKDF2-HMAC-SHA256. `iterations` is 1..2^31-1, `length` is 1..2^30.
+local function pbkdf2Sha256(password: buffer, salt: buffer, iterations: number, length: number): buffer
+	local output = buffer.create(length)
+	local inner = HKDF_INNER
+	local outer = HKDF_OUTER
+	local state = HKDF_STATE
+	local work = HKDF_WORK
+	local p = HKDF_PADDED
+	local acc = PBKDF2_ACC256
+	local saltState = PBKDF2_SALT256
+	local tail = PBKDF2_TAIL256
+
+	startExtract(password)
+
+	local saltLen = buffer.len(salt)
+	local saltRem = saltLen % 64
+	local saltWhole = saltLen - saltRem
+	copy32(saltState, inner)
+	if saltWhole > 0 then
+		sha256Compress(saltState, salt, 0, saltWhole // 64)
+	end
+	local tailStart = 64 - saltRem
+	if saltRem > 0 then
+		buffer.copy(tail, tailStart, salt, saltWhole, saltRem)
+	end
+	local saltBefore = 64 + saltWhole
+
+	local blockIndex = 1
+	for offset = 0, length - 1, 32 do
+		writeu32(tail, 64, byteswap(blockIndex))
+		blockIndex += 1
+		copy32(state, saltState)
+		sha256FinishRaw(state, tail, tailStart, saltBefore)
+		copy32(work, outer)
+		compressPadded32(work, state)
+
+		local w = byteswap(readu32(work, 0))
+		writeu32(p, 0, w)
+		writeu32(acc, 0, w)
+		w = byteswap(readu32(work, 4))
+		writeu32(p, 4, w)
+		writeu32(acc, 4, w)
+		w = byteswap(readu32(work, 8))
+		writeu32(p, 8, w)
+		writeu32(acc, 8, w)
+		w = byteswap(readu32(work, 12))
+		writeu32(p, 12, w)
+		writeu32(acc, 12, w)
+		w = byteswap(readu32(work, 16))
+		writeu32(p, 16, w)
+		writeu32(acc, 16, w)
+		w = byteswap(readu32(work, 20))
+		writeu32(p, 20, w)
+		writeu32(acc, 20, w)
+		w = byteswap(readu32(work, 24))
+		writeu32(p, 24, w)
+		writeu32(acc, 24, w)
+		w = byteswap(readu32(work, 28))
+		writeu32(p, 28, w)
+		writeu32(acc, 28, w)
+
+		for _ = 2, iterations do
+			copy32(state, inner)
+			sha256Compress(state, p, 0, 1)
+			writeu32(p, 0, byteswap(readu32(state, 0)))
+			writeu32(p, 4, byteswap(readu32(state, 4)))
+			writeu32(p, 8, byteswap(readu32(state, 8)))
+			writeu32(p, 12, byteswap(readu32(state, 12)))
+			writeu32(p, 16, byteswap(readu32(state, 16)))
+			writeu32(p, 20, byteswap(readu32(state, 20)))
+			writeu32(p, 24, byteswap(readu32(state, 24)))
+			writeu32(p, 28, byteswap(readu32(state, 28)))
+			copy32(work, outer)
+			sha256Compress(work, p, 0, 1)
+
+			w = byteswap(readu32(work, 0))
+			writeu32(p, 0, w)
+			writeu32(acc, 0, bxor(readu32(acc, 0), w))
+			w = byteswap(readu32(work, 4))
+			writeu32(p, 4, w)
+			writeu32(acc, 4, bxor(readu32(acc, 4), w))
+			w = byteswap(readu32(work, 8))
+			writeu32(p, 8, w)
+			writeu32(acc, 8, bxor(readu32(acc, 8), w))
+			w = byteswap(readu32(work, 12))
+			writeu32(p, 12, w)
+			writeu32(acc, 12, bxor(readu32(acc, 12), w))
+			w = byteswap(readu32(work, 16))
+			writeu32(p, 16, w)
+			writeu32(acc, 16, bxor(readu32(acc, 16), w))
+			w = byteswap(readu32(work, 20))
+			writeu32(p, 20, w)
+			writeu32(acc, 20, bxor(readu32(acc, 20), w))
+			w = byteswap(readu32(work, 24))
+			writeu32(p, 24, w)
+			writeu32(acc, 24, bxor(readu32(acc, 24), w))
+			w = byteswap(readu32(work, 28))
+			writeu32(p, 28, w)
+			writeu32(acc, 28, bxor(readu32(acc, 28), w))
+		end
+
+		buffer.copy(output, offset, acc, 0, math.min(32, length - offset))
+	end
+
+	wipe32(PAD)
+	writef64(PAD, 32, 0)
+	writef64(PAD, 40, 0)
+	writef64(PAD, 48, 0)
+	writef64(PAD, 56, 0)
+	wipe32(p)
+	sha256WipeTail()
+	wipe32(work)
+	wipe32(inner)
+	wipe32(outer)
+	wipe32(state)
+	wipe32(acc)
+	wipe32(saltState)
+	buffer.fill(tail, 0, 0)
+	return output
+end
+
+-- RFC 8018 section 5.2 PBKDF2-HMAC-SHA512. `iterations` is 1..2^31-1, `length` is 1..2^30.
+local function pbkdf2Sha512(password: buffer, salt: buffer, iterations: number, length: number): buffer
+	local output = buffer.create(length)
+	local inner = PBKDF2_INNER512
+	local outer = PBKDF2_OUTER512
+	local state = PBKDF2_STATE512
+	local work = PBKDF2_WORK512
+	local p = PBKDF2_PADDED512
+	local acc = PBKDF2_ACC512
+	local saltState = PBKDF2_SALT512
+	local tail = PBKDF2_TAIL512
+
+	start(Sha512, 128, password, inner, outer)
+
+	local saltLen = buffer.len(salt)
+	local saltRem = saltLen % 128
+	local saltWhole = saltLen - saltRem
+	buffer.copy(saltState, 0, inner, 0, 64)
+	if saltWhole > 0 then
+		sha512Compress(saltState, salt, 0, saltWhole // 128)
+	end
+	local tailStart = 128 - saltRem
+	if saltRem > 0 then
+		buffer.copy(tail, tailStart, salt, saltWhole, saltRem)
+	end
+	local saltBefore = 128 + saltWhole
+
+	local blockIndex = 1
+	for offset = 0, length - 1, 64 do
+		writeu32(tail, 128, byteswap(blockIndex))
+		blockIndex += 1
+		buffer.copy(state, 0, saltState, 0, 64)
+		sha512Finish(state, tail, tailStart, saltBefore)
+		buffer.copy(p, 0, state, 0, 64)
+		buffer.copy(work, 0, outer, 0, 64)
+		sha512Compress(work, p, 0, 1)
+
+		for k = 0, 60, 4 do
+			local w = byteswap(readu32(work, k))
+			writeu32(p, k, w)
+			writeu32(acc, k, w)
+		end
+
+		for _ = 2, iterations do
+			buffer.copy(state, 0, inner, 0, 64)
+			sha512Compress(state, p, 0, 1)
+			for k = 0, 60, 4 do
+				writeu32(p, k, byteswap(readu32(state, k)))
+			end
+			buffer.copy(work, 0, outer, 0, 64)
+			sha512Compress(work, p, 0, 1)
+			for k = 0, 60, 4 do
+				local w = byteswap(readu32(work, k))
+				writeu32(p, k, w)
+				writeu32(acc, k, bxor(readu32(acc, k), w))
+			end
+		end
+
+		buffer.copy(output, offset, acc, 0, math.min(64, length - offset))
+	end
+
+	-- Wipe Sha512's internal scratch buffer after direct compress calls.
+	sha512Finish(work, EMPTY, 0, 0)
+	wipe64(p)
+	wipe64(work)
+	wipe64(inner)
+	wipe64(outer)
+	wipe64(state)
+	wipe64(acc)
+	wipe64(saltState)
+	buffer.fill(tail, 0, 0)
+	return output
+end
+
 return table.freeze({
 	HKDF_LIMIT = HKDF_LIMIT,
+	PBKDF2_MAX_ITERATIONS = PBKDF2_MAX_ITERATIONS,
+	PBKDF2_MAX_LENGTH = PBKDF2_MAX_LENGTH,
 	sha256 = sha256,
 	sha512 = sha512,
 	sha256Parts = sha256Parts,
 	hkdfSha256 = hkdfSha256,
+	pbkdf2Sha256 = pbkdf2Sha256,
+	pbkdf2Sha512 = pbkdf2Sha512,
 })

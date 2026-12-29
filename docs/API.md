@@ -11,6 +11,7 @@ Munire provides hashing, MACs, key derivation, authenticated encryption, signatu
 - [HMAC](#hmac)
 - [Chaskey-12](#chaskey-12)
 - [HKDF](#hkdf)
+- [Password-based key derivation](#password-based-key-derivation)
 - [Ciphers with your own nonces](#ciphers-with-your-own-nonces)
 - [Stream ciphers (unauthenticated)](#stream-ciphers-unauthenticated)
 - [Xoodyak and SPARKLE](#xoodyak-and-sparkle)
@@ -252,6 +253,33 @@ end
 ```
 
 The same inputs always give the same output, and a shorter output is a prefix of a longer one. HKDF does not strengthen passwords or other guessable input.
+
+## Password-based key derivation
+
+```text
+Munire.pbkdf2Sha256(password: Bytes, salt: Bytes, iterations: number, length: number): buffer
+Munire.pbkdf2Sha512(password: Bytes, salt: Bytes, iterations: number, length: number): buffer
+```
+
+These implement PBKDF2 ([RFC 8018](https://www.rfc-editor.org/rfc/rfc8018) section 5.2) with HMAC-SHA-256 and HMAC-SHA-512. Use PBKDF2 to derive a key from a password or passphrase with a unique random salt (at least 16 bytes), or to interoperate with protocols that require it. For high-entropy keys, use [`hkdfSha256`](#hkdf) instead.
+
+- `password` and `salt`: byte strings of any length, including empty.
+- `iterations`: an integer from `1` to `2^31 - 1` (`2147483647`). Anything else raises an error.
+- `length`: an integer from `1` to `2^30` (`1073741824`). Zero raises an error. Each block beyond the hash digest size (`32` bytes for SHA-256, `64` bytes for SHA-512) multiplies the work by the number of blocks, so derive a single block and expand further subkeys with `hkdfSha256`.
+
+```luau
+local salt = Munire.csprng.nextBytes(16)
+local master = Munire.pbkdf2Sha256(passphrase, salt, 10000, 32)
+```
+
+**Synchronous and CPU-bound.** Both functions run synchronously and never yield. High iteration counts will stall a Roblox frame or hit script execution time limits, so benchmark on your target environment before choosing a count. Measured on standalone Luau 0.748.0 (Apple M1 arm64, 32-byte output):
+
+| Function | 1,000 iterations (native) | 1,000 iterations (interpreted) |
+| --- | ---: | ---: |
+| `pbkdf2Sha256` | ~0.37 ms | ~24.4 ms |
+| `pbkdf2Sha512` | ~2.10 ms | ~67.0 ms |
+
+At native speed, OWASP's password-storage baselines (600,000 iterations for PBKDF2-HMAC-SHA256, 210,000 for PBKDF2-HMAC-SHA512) take roughly 220–440 ms per call natively and ~14 s in the interpreter, which exceeds a single 60 Hz frame (~16.6 ms). Even in native code, keep per-call counts within your frame budget (or perform password hashing on a backend outside Roblox). Munire still does not include memory-hard password hashing (scrypt, Argon2); PBKDF2 slows down brute-force attacks only with CPU work, not memory.
 
 ## Ciphers with your own nonces
 
@@ -527,7 +555,7 @@ Both are one-shot only. They detect accidental corruption and **give no protecti
 | Wrong HMAC or Chaskey-12 tag length or value | verifier returns `false` |
 | All-zero X25519 result | `sharedSecret` returns `nil` |
 | Wrong key, seed or nonce size | error |
-| Invalid HKDF, XOF or CXOF length, or CXOF customization over 256 bytes | error |
+| Invalid HKDF, PBKDF2, XOF or CXOF length, PBKDF2 iterations, or CXOF customization over 256 bytes | error |
 | Malformed encoded text | decoder raises an error |
 | A byte argument that is not a string or buffer | error, always, even if the result was already decided |
 
@@ -543,7 +571,7 @@ At trust boundaries, such as `RemoteEvent` handlers, check types and sizes with 
 - **Key commitment.** As with most ciphers, someone who knows two keys can craft data that decrypts under both. Do not use a successful `decrypt` to work out which of several keys a stranger holds.
 - **Synchronous.** Calls do not yield. Large inputs and public-key operations can stall a frame or hit script time limits. Bound the size and rate of untrusted work.
 - **Size.** AEAD, checksums, HMAC, HKDF and codecs have no streaming interface. Inputs and outputs are limited by Luau buffer and string limits and available memory. The complete reseed message, including length prefixes, must fit in one buffer.
-- **Not included.** Password hashing (PBKDF2, scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed BLAKE2s, and secure-channel protocols.
+- **Not included.** Memory-hard password hashing (scrypt, Argon2), key storage or serialization (PEM, DER, JWK), certificates, keyed BLAKE2s, and secure-channel protocols.
 
 ## Verification
 
@@ -577,6 +605,7 @@ These run outside Roblox, so they test the `EncodingService` paths only against 
 | HMAC and test vectors | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) |
 | Chaskey-12 | [ISO/IEC 29192-6:2019](https://www.iso.org/standard/71116.html), Mouha et al. [SAC 2014](https://eprint.iacr.org/2014/386) and [2015 update](https://eprint.iacr.org/2015/1182) |
 | HKDF | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) |
+| PBKDF2 | [RFC 8018](https://www.rfc-editor.org/rfc/rfc8018) |
 | ChaCha20-Poly1305 | [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) |
 | ChaCha8/12/20 test vectors | [draft-strombergson-chacha-test-vectors-01](https://datatracker.ietf.org/doc/draft-strombergson-chacha-test-vectors/) |
 | ChaCha reduced-round analysis | [Aumasson et al., ePrint 2007/472](https://eprint.iacr.org/2007/472), [Aumasson, *Too Much Crypto*, ePrint 2019/1492](https://eprint.iacr.org/2019/1492) |

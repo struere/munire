@@ -28,6 +28,10 @@ local function wrong()
 	Munire.blake3DeriveKey("context", 42) -- error: material must be Bytes
 	Munire.newBlake3Keyed() -- error: key is required
 	Munire.newBlake3DeriveKey(nil) -- error: context must be Bytes
+	local badPbkdf2Password = Munire.pbkdf2Sha256(123, "salt", 1, 32) -- error: password must be Bytes
+	local badPbkdf2Salt = Munire.pbkdf2Sha256("pw", nil, 1, 32) -- error: salt must be Bytes
+	local badPbkdf2Iters = Munire.pbkdf2Sha512("pw", "salt", "1000", 32) -- error: iterations must be a number
+	local badPbkdf2Out: string = Munire.pbkdf2Sha512("pw", "salt", 1, 32) -- error: pbkdf2 returns a buffer
 	local badAsconMessage = Munire.asconHash256(1) -- error: message must be Bytes
 	local badAsconXofLength = Munire.asconXof128("abc") -- error: length is required
 	local badAsconCxofCustom = Munire.asconCxof128("abc", 32, 5) -- error: customization must be Bytes?
@@ -58,6 +62,7 @@ local function wrong()
 	print(badXoodyak, badSchwaemm, badXoodyakHash, badEschHash)
 	print(badMessage, badDigest, badKey, badOpen, badAad, badReduced, badReducedOpen, badCounter, badStreamOut)
 	print(badCipher, badLength, badTag, badShared)
+	print(badPbkdf2Password, badPbkdf2Salt, badPbkdf2Iters, badPbkdf2Out)
 	print(badChaskeyKey, badChaskeyTag, badPrepared, badPreparedVerify)
 	print(badAsconMessage, badAsconXofLength, badAsconCxofCustom, badAsconOpen)
 	print(badVerify, badText, badHex, badSum)

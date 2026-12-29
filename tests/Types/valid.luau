@@ -93,6 +93,8 @@ local preparedMac: Munire.Mac = chaskey.prepare(text)
 local preparedTag: buffer = preparedMac.mac(raw)
 local preparedValid: boolean = preparedMac.verify(raw, preparedTag)
 local derived: buffer = Munire.hkdfSha256(raw, nil, "purpose", 32)
+local derived256: buffer = Munire.pbkdf2Sha256(text, raw, 1000, 32)
+local derived512: buffer = Munire.pbkdf2Sha512(raw, text, 1000, 64)
 
 local ed: Munire.Ed25519 = Munire.ed25519
 local publicKey: buffer = ed.publicKey(raw)
@@ -137,6 +139,8 @@ return {
 	chaskeyValid,
 	preparedValid,
 	derived,
+	derived256,
+	derived512,
 	verified,
 	shared,
 	encoded,

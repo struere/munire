@@ -7,6 +7,11 @@ All notable changes to Munire are documented here.
 - Added [keyed BLAKE3 and key derivation](docs/API.md#keyed-blake3-and-key-derivation),
   with streaming hashers, MAC verification and extendable output for all three BLAKE3 modes.
 
+- Added [`pbkdf2Sha256` and `pbkdf2Sha512`](docs/API.md#password-based-key-derivation)
+  (RFC 8018). The password's HMAC states are computed once, so each iteration costs two
+  compressions and allocates nothing. Calls are synchronous; see the guidance on
+  iteration counts. Memory-hard password hashing is still not included.
+
 - Added [`csprng`](docs/API.md#random-numbers) for random bytes, integers, numbers and
   shuffling, with deterministic generators and entropy providers. For secret keys,
   supply a secret seed or provider. The Roblox default seed is best effort.

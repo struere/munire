@@ -67,7 +67,7 @@ Every byte input takes a string or a buffer.
 | **Encryption, the safe default** | `encrypt`, `decrypt` |
 | Message authentication | `hmacSha256`, `hmacSha512` and their `verify…` versions, `chaskey12`, `equal` |
 | [Random numbers](docs/API.md#random-numbers) | `csprng.nextBytes`, `.nextInteger`, `.nextNumber`, `.shuffle`, `.fromSeed` |
-| Key derivation | `hkdfSha256` |
+| Key derivation | `hkdfSha256`; `pbkdf2Sha256` and `pbkdf2Sha512` for passwords |
 | Signatures | `ed25519.publicKey`, `.sign`, `.verify` |
 | Key agreement | `x25519.publicKey`, `.sharedSecret` |
 | Hashing | `sha256`, `sha512`, `blake2s`, `blake3`, `asconHash256`, and `newSha256` and so on for streaming |

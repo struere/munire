@@ -161,14 +161,17 @@ local function main()
 		{ program = PYTHON, arguments = { "tests/Interop/sparkle.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/csprng.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/blake3_modes.py" } },
+		{ program = PYTHON, arguments = { "tests/Interop/pbkdf2.py" } },
 		{ program = PYTHON, arguments = { "tests/Interop/xoodyak.py", "luau", "--codegen", "-O2" } },
 		{ program = PYTHON, arguments = { "tests/Interop/sparkle.py", "luau", "--codegen", "-O2" } },
 		{ program = PYTHON, arguments = { "tests/Interop/csprng.py", "luau", "--codegen", "-O2" } },
 		{ program = PYTHON, arguments = { "tests/Interop/blake3_modes.py", "luau", "--codegen", "-O2" } },
+		{ program = PYTHON, arguments = { "tests/Interop/pbkdf2.py", "luau", "--codegen", "-O2" } },
 		{ program = PYTHON, arguments = { "tests/Interop/ascon_interop.py" } },
 		{ program = "node", arguments = { "tests/Interop/aead.mjs" } },
 		{ program = "node", arguments = { "tests/Interop/edge_aead.mjs" } },
 		{ program = "node", arguments = { "tests/Interop/curves.mjs" } },
+		{ program = "node", arguments = { "tests/Interop/pbkdf2.mjs" } },
 	})
 
 	step("native code")

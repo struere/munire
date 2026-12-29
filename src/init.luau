@@ -99,6 +99,10 @@ local engineBlake3 = Native.blake3(Blake3.hash)
 local engineBase64 = Native.base64(Encoding.base64)
 local HKDF_LIMIT = Hmac.HKDF_LIMIT
 local hkdfSha256Impl = Hmac.hkdfSha256
+local PBKDF2_MAX_ITERATIONS = Hmac.PBKDF2_MAX_ITERATIONS
+local PBKDF2_MAX_LENGTH = Hmac.PBKDF2_MAX_LENGTH
+local pbkdf2Sha256Impl = Hmac.pbkdf2Sha256
+local pbkdf2Sha512Impl = Hmac.pbkdf2Sha512
 
 -- Compares two buffers, without an early exit if their lengths match. Luau gives no timing
 -- guarantee.
@@ -488,6 +492,46 @@ local function hkdfSha256(ikm: Bytes, salt: Bytes?, info: Bytes?, length: number
 	return hkdfSha256Impl(ikmBytes, saltBytes, infoBytes, length)
 end
 
+local function pbkdf2Sha256(password: Bytes, salt: Bytes, iterations: number, length: number): buffer
+	local api = "pbkdf2Sha256"
+	local passwordBytes = if type(password) == "buffer" then password else bytes(password, api, "password")
+	local saltBytes = if type(salt) == "buffer" then salt else bytes(salt, api, "salt")
+	if
+		type(iterations) ~= "number"
+		or not (iterations >= 1 and iterations <= PBKDF2_MAX_ITERATIONS and iterations % 1 == 0)
+	then
+		error(`Munire.{api}: iterations must be an integer from 1 to {PBKDF2_MAX_ITERATIONS}, got {iterations}`, 2)
+	end
+	if type(length) ~= "number" or not (length >= 1 and length <= PBKDF2_MAX_LENGTH and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 1 to {PBKDF2_MAX_LENGTH}, got {length}`, 2)
+	end
+	local out = pbkdf2Sha256Impl(passwordBytes, saltBytes, iterations, length)
+	if type(password) == "string" then
+		buffer.fill(passwordBytes, 0, 0)
+	end
+	return out
+end
+
+local function pbkdf2Sha512(password: Bytes, salt: Bytes, iterations: number, length: number): buffer
+	local api = "pbkdf2Sha512"
+	local passwordBytes = if type(password) == "buffer" then password else bytes(password, api, "password")
+	local saltBytes = if type(salt) == "buffer" then salt else bytes(salt, api, "salt")
+	if
+		type(iterations) ~= "number"
+		or not (iterations >= 1 and iterations <= PBKDF2_MAX_ITERATIONS and iterations % 1 == 0)
+	then
+		error(`Munire.{api}: iterations must be an integer from 1 to {PBKDF2_MAX_ITERATIONS}, got {iterations}`, 2)
+	end
+	if type(length) ~= "number" or not (length >= 1 and length <= PBKDF2_MAX_LENGTH and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 1 to {PBKDF2_MAX_LENGTH}, got {length}`, 2)
+	end
+	local out = pbkdf2Sha512Impl(passwordBytes, saltBytes, iterations, length)
+	if type(password) == "string" then
+		buffer.fill(passwordBytes, 0, 0)
+	end
+	return out
+end
+
 -- Signatures and key agreement -------------------------------------------------------------
 
 local ed25519: Ed25519 = {
@@ -621,6 +665,8 @@ return table.freeze({
 	verifyHmacSha512 = verifyHmacSha512,
 	chaskey12 = table.freeze(chaskey12),
 	hkdfSha256 = hkdfSha256,
+	pbkdf2Sha256 = pbkdf2Sha256,
+	pbkdf2Sha512 = pbkdf2Sha512,
 
 	ed25519 = table.freeze(ed25519),
 	x25519 = table.freeze(x25519),
