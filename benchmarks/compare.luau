@@ -272,30 +272,69 @@ for _, size in sizes do
 			})
 		end
 		local sha3 = prepared("compat/Hashing/SHA3")
-		compare("SHA3-256", size, {
-			munire = function()
-				return Munire.sha3_256(data)
-			end,
-			["rbx-cryptography"] = function()
-				return sha3.SHA3_256.Digest(data)
-			end,
-		})
-		compare("SHA3-512", size, {
-			munire = function()
-				return Munire.sha3_512(data)
-			end,
-			["rbx-cryptography"] = function()
-				return sha3.SHA3_512.Digest(data)
-			end,
-		})
-		compare("SHAKE128 to 256 bytes", size, {
-			munire = function()
-				return Munire.shake128(data, 256)
-			end,
-			["rbx-cryptography"] = function()
-				return sha3.SHAKE128.Digest(data, 256)
-			end,
-		})
+		-- A snapshot from before SHA-3 existed has no row of its own.
+		local function withSnapshot(runs: Runs, field: string, call: (any) -> any): Runs
+			if checkpoint and (Previous :: any)[field] then
+				runs[previousName] = function()
+					return call(Previous)
+				end
+			end
+			return runs
+		end
+		compare(
+			"SHA3-256",
+			size,
+			withSnapshot(
+				{
+					munire = function()
+						return Munire.sha3_256(data)
+					end,
+					["rbx-cryptography"] = function()
+						return sha3.SHA3_256.Digest(data)
+					end,
+				},
+				"sha3_256",
+				function(library)
+					return library.sha3_256(data)
+				end
+			)
+		)
+		compare(
+			"SHA3-512",
+			size,
+			withSnapshot(
+				{
+					munire = function()
+						return Munire.sha3_512(data)
+					end,
+					["rbx-cryptography"] = function()
+						return sha3.SHA3_512.Digest(data)
+					end,
+				},
+				"sha3_512",
+				function(library)
+					return library.sha3_512(data)
+				end
+			)
+		)
+		compare(
+			"SHAKE128 to 256 bytes",
+			size,
+			withSnapshot(
+				{
+					munire = function()
+						return Munire.shake128(data, 256)
+					end,
+					["rbx-cryptography"] = function()
+						return sha3.SHAKE128.Digest(data, 256)
+					end,
+				},
+				"shake128",
+				function(library)
+					return library.shake128(data, 256)
+				end
+			)
+		)
 		-- Lightweight hashes exist only on the current tree.
 		compare("asconHash256", size, {
 			munire = function()
