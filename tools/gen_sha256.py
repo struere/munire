@@ -57,30 +57,22 @@ def rotations_and_shift(x, r1, r2, shift):
     return f"bxor(rrotate(bxor(rrotate({x}, {r2 - r1}), {x}), {r1}), rshift({x}, {shift}))"
 
 
-def rounds(mode="be", indent="\t\t"):
+def rounds(mode="be", indent="\t\t", load_first_16=True):
     lines = []
     names = list("abcdefgh")
     for i in range(64):
         a, b, c, d, e, f, g, h = names
         w = f"w{i % 16}"
         if i < 16:
-            if mode == "be":
-                at = "at" if i == 0 else f"at + {i * 4}"
-                lines.append(f"{w} = byteswap(readu32(data, {at}))")
-            elif mode == "key32":
-                word = f"bxor(readu32(key, {i * 4}), mask)" if i < 8 else "mask"
-                lines.append(f"{w} = {word}")
-            elif mode == "padded32":
-                if i < 8:
-                    lines.append(f"{w} = readu32(innerState, {i * 4})")
-                elif i == 8:
-                    lines.append(f"{w} = 0x80000000")
-                elif i < 15:
-                    lines.append(f"{w} = 0")
+            if load_first_16:
+                if mode == "be":
+                    at = "at" if i == 0 else f"at + {i * 4}"
+                    lines.append(f"{w} = byteswap(readu32(data, {at}))")
+                elif mode == "raw":
+                    at = "at" if i == 0 else f"at + {i * 4}"
+                    lines.append(f"{w} = readu32(words, {at})")
                 else:
-                    lines.append(f"{w} = 768")
-            else:
-                raise ValueError(mode)
+                    raise ValueError(mode)
         else:
             x, y, z = f"w{(i + 1) % 16}", f"w{(i + 9) % 16}", f"w{(i + 14) % 16}"
             lines.append(f"{w} = {add(w, y, rotations_and_shift(z, 17, 19, 10), rotations_and_shift(x, 7, 18, 3))}")
@@ -100,20 +92,8 @@ def rounds(mode="be", indent="\t\t"):
     return "\n".join(indent + line for line in lines)
 
 
-def padded_writes(big_endian):
-    writes = []
-    for i, v in enumerate("abcdefgh"):
-        at = "offset" if i == 0 else f"offset + {i * 4}"
-        word = add(f"readu32(state, {i * 4})", v)
-        if big_endian:
-            word = f"byteswap({word})"
-        writes.append(f"\t\twriteu32(output, {at}, {word})")
-    return "\n".join(writes)
-
-
 def initial_writes():
     return "\n".join(f"\twriteu32(state, {i * 4}, 0x{v:08x})" for i, v in enumerate(INITIAL_STATE))
-
 
 TEMPLATE = """--!strict
 --!native
@@ -145,38 +125,6 @@ local function compress(state: buffer, data: buffer, offset: number, blocks: num
 @ROUNDS@
 
 @STATE_WRITES@
-	end
-end
-
--- Starts one HMAC hash from the IV and compresses the native-word 32-byte key XORed
--- with the selected ipad/opad mask, followed by 32 bytes of that mask.
-local function compressKey32(state: buffer, key: buffer, mask: number)
-@KEY_IV@
-	local w0, w1, w2, w3, w4, w5, w6, w7
-	local w8, w9, w10, w11, w12, w13, w14, w15
-	local x, y = 0, bxor(b, c)
-
-@ROUNDS_KEY32@
-
-@KEY_WRITES@
-end
-
--- Outer HMAC-SHA256 of a 32-byte native-endian inner digest. The padded block is
--- inner || 0x80 || 0^23 || bitlen 768. Extract keeps native words and expand writes
--- big-endian bytes directly at the caller's output offset.
-local function compressPadded32(state: buffer, innerState: buffer, output: buffer, offset: number, bigEndian: boolean)
-	local a, b, c, d = readu32(state, 0), readu32(state, 4), readu32(state, 8), readu32(state, 12)
-	local e, f, g, h = readu32(state, 16), readu32(state, 20), readu32(state, 24), readu32(state, 28)
-	local w0, w1, w2, w3, w4, w5, w6, w7
-	local w8, w9, w10, w11, w12, w13, w14, w15
-	local x, y = 0, bxor(b, c)
-
-@ROUNDS_PADDED32@
-
-	if bigEndian then
-@PADDED_WRITES_BE@
-	else
-@PADDED_WRITES_RAW@
 	end
 end
 
@@ -347,8 +295,6 @@ end
 
 return table.freeze({
 	compress = compress,
-	compressPadded32 = compressPadded32,
-	compressKey32 = compressKey32,
 	reset = reset,
 	finish = finish,
 	finishRaw = finishRaw,
@@ -365,20 +311,9 @@ def main():
     source = TEMPLATE
     for marker, text in {
         "@ROUNDS@": rounds(),
-        "@ROUNDS_KEY32@": rounds("key32", "\t"),
-        "@ROUNDS_PADDED32@": rounds("padded32", "\t"),
         "@STATE_WRITES@": "\n".join(
             f"\t\twriteu32(state, {i * 4}, bor(readu32(state, {i * 4}) + {v}, 0))" for i, v in enumerate("abcdefgh")
         ),
-        "@KEY_IV@": "\n".join(
-            f"\tlocal {v} = 0x{iv:08x}" for v, iv in zip("abcdefgh", INITIAL_STATE)
-        ),
-        "@KEY_WRITES@": "\n".join(
-            f"\twriteu32(state, {i * 4}, {add(f'0x{iv:08x}', v)})"
-            for i, (v, iv) in enumerate(zip("abcdefgh", INITIAL_STATE))
-        ),
-        "@PADDED_WRITES_BE@": padded_writes(True),
-        "@PADDED_WRITES_RAW@": padded_writes(False),
         "@INITIAL_WRITES@": initial_writes(),
         "@WIPE_TAIL@": "\n".join(f"\twritef64(tail, {i}, 0)" for i in range(0, 64, 8)),
         "@WIPE_SECOND@": "\n".join(f"\t\twritef64(tail, {i}, 0)" for i in range(64, 128, 8)),
