@@ -26,12 +26,9 @@ if check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip() != RE
 if check_output(["git", "status", "--porcelain"], cwd=repo):
     raise SystemExit("Reference checkout must be clean")
 
-# Luau 0.748 rejects @noinline on three error-message helpers.
-for source in (repo / "src").rglob("*.luau"):
-    dest = build / "compat" / source.relative_to(repo / "src")
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    text = source.read_text(encoding="utf8")
-    dest.write_text(text.replace("@noinline\nlocal function Format", "local function Format"), encoding="utf8")
+# compare.luau loads this copy, so that the checkout stays clean.
+shutil.rmtree(build / "compat", ignore_errors=True)
+shutil.copytree(repo / "src", build / "compat")
 
 for name, commit in BASELINES.items():
     target = build / name

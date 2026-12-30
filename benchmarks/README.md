@@ -177,8 +177,8 @@ To publish new results, add their files to `benchmarks/publish.py`, then run
 published files are out of date.
 
 `prepare.py` puts the previous version, 0.1.0 and the reference in the ignored `build/`.
-Luau 0.748 rejects `@noinline`, so it removes that attribute from three error-formatting
-helpers of the reference. No measured algorithm is changed.
+The reference is timed unmodified. Luau 0.748 rejects `@noinline`, so for the Apple Silicon
+runs `prepare.py` still removed that attribute from its error-formatting helpers.
 
 ## Data
 
