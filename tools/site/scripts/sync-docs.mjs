@@ -54,7 +54,7 @@ export const CANONICAL_ROUTES = {
 };
 
 const README_GETTING_STARTED_SECTIONS = ['Install', 'Quick start', 'What is included'];
-const README_REQUIRED_SECTIONS = ['Install', 'Quick start', 'What is included', 'Performance', 'Contributing'];
+const README_REQUIRED_SECTIONS = ['Install', 'Quick start', 'What is included', 'Performance', 'Development'];
 const README_REQUIRED_INSTALL_SUBSECTIONS = ['Roblox Studio', 'Rojo or Argon', 'Standalone Luau and Lune'];
 
 const FRIENDLY_LABELS = {
@@ -1041,9 +1041,9 @@ export function syncDocs({ root = DEFAULT_ROOT, siteDir = DEFAULT_SITE_DIR, verb
 		}) + rewriter.transform(changelogBody, { srcFile: 'CHANGELOG.md', currentRoute: '/changelog/' })
 	);
 
-	// Validate links in the Performance and Contributing sections of README too (even though they are not emitted standalone).
+	// Validate links in the Performance and Development sections of README too (even though they are not emitted standalone).
 	rewriter.transform(readme.sections.Performance.body, { srcFile: 'README.md', currentRoute: '/' });
-	rewriter.transform(readme.sections.Contributing.body, { srcFile: 'README.md', currentRoute: '/' });
+	rewriter.transform(readme.sections.Development.body, { srcFile: 'README.md', currentRoute: '/' });
 
 	if (verbose && rewrittenLinks.length) {
 		for (const entry of rewrittenLinks) console.log(`  link: ${entry}`);

@@ -219,7 +219,15 @@ For repeated signatures from one public key, [`ed25519.prepare`](docs/API.md#ed2
 validates the key once and returns a verifier. [All results](benchmarks/README.md) cover
 every size, both platforms and the raw data.
 
-## Contributing
+## Documentation
+
+- [docs/API.md](docs/API.md) — every function, its arguments, errors and limits.
+- [docs/SAFE_USAGE.md](docs/SAFE_USAGE.md) — keys, entropy, nonces, replay and side channels.
+- [docs/DESIGN.md](docs/DESIGN.md) — constructions, arithmetic bounds and what was tried.
+- [benchmarks/README.md](benchmarks/README.md) — every result, both platforms and how to reproduce them.
+- [CHANGELOG.md](CHANGELOG.md) — release history.
+
+## Development
 
 With [Rokit](https://github.com/rojo-rbx/rokit), Python 3.10+ and Node.js 22+, from the
 repository root:
@@ -237,6 +245,8 @@ The unrolled code in `src` between `BEGIN GENERATED` and `END GENERATED`, and al
 `Sha256.luau`, comes from `tools/gen_*.py`. Edit the generator, run it, then run
 `stylua src`.
 
+### Benchmarks
+
 Benchmarks run one at a time on an idle machine. On Windows, pin every run to the
 performance cores:
 
@@ -250,7 +260,9 @@ python benchmarks/publish.py    # rebuilds the data the site shows from the acce
 See [Reproduce](benchmarks/README.md#reproduce) for the full method and the Apple Silicon
 runner.
 
-The documentation site lives in `tools/site` (Astro Starlight). It reads this README, the
+### Documentation site
+
+The site lives in `tools/site` (Astro Starlight). It reads this README, the
 guides in `docs/`, the changelog and `benchmarks/results/published.csv`. Its dependencies
 stay there and never enter the library:
 
@@ -263,4 +275,6 @@ npm run build      # writes the site to public/ and checks every link
 npm run dev        # local preview
 ```
 
-[MIT license](LICENSE)
+## Licence
+
+MIT. See [LICENSE](LICENSE).

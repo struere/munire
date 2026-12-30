@@ -63,7 +63,7 @@ See [API](docs/API.md#encrypting-data), [safe usage](docs/SAFE_USAGE.md), and [l
 
 See [benchmarks](benchmarks/README.md#methodology).
 
-## Contributing
+## Development
 
 Run \`lune run tools/verify.luau\`.
 `;
