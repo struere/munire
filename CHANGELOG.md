@@ -36,6 +36,13 @@ All notable changes to Munire are documented here.
   first, which also hashes the salt, costs two compressions and allocates nothing. Calls are synchronous; see the guidance on
   iteration counts. Memory-hard password hashing is still not included.
 
+- Made BLAKE3 output beyond 32 bytes up to 1.39× faster in native code and 1.08× faster in the
+  interpreter, for all three modes: the place of each mix in the state is read from a small public
+  table instead of being computed. Made CRC-32 1.15× and 1.44× faster on 64 KiB. Results are identical
+  (Apple M1, Luau 0.751, median of 3 processes).
+
+- `csprng.shuffle` names itself in the error for a table whose `__len` is not a whole number.
+
 - Made `csprng.nextBytes` about 4% faster in native code for large draws. Whole refills
   go straight from the ChaCha20 block into the output instead of through the pool. The
   output and the erasure guarantees are unchanged. See [Pass 14](benchmarks/PASS14.md)

@@ -390,6 +390,18 @@ do
 	assertErrPrefix("shuffle frozen 0", function()
 		gS.shuffle(frozen0)
 	end)
+	for _, length in { 2.5, math.huge, 0 / 0 } do
+		local odd = setmetatable({ 1, 2 }, {
+			__len = function()
+				return length
+			end,
+		})
+		local ok, err = pcall(gS.shuffle :: any, odd)
+		assert(
+			not ok and string.find(tostring(err), "csprng.shuffle: array must have a whole number", 1, true),
+			tostring(err)
+		)
+	end
 end
 
 -- 6. Key erasure, state separation, and wipe via inspect ------------------------------------

@@ -628,11 +628,22 @@ do
 	end
 end
 
+-- Four fixed state offsets per mix, in column order followed by diagonal order.
+local STATE_OFFSETS = buffer.create(8 * 4)
+for mix = 0, 7 do
+	local column, step = mix % 4, mix // 4
+	for row = 0, 3 do
+		writeu8(STATE_OFFSETS, mix * 4 + row, row * 16 + (column + step * row) % 4 * 4)
+	end
+end
+
 -- Only extended output needs the second half of the state. Run the same root block
 -- for every output counter. Even the longest Luau buffer needs only the low word.
 local function extend(cv: buffer, block: buffer, blockLength: number, flags: number, out: buffer)
 	local v = buffer.create(BLOCK_SIZE)
-	for at = 0, buffer.len(out) - 1, BLOCK_SIZE do
+	local offsets, schedule = STATE_OFFSETS, SCHEDULE
+	local length = buffer.len(out)
+	for at = 0, length - 1, BLOCK_SIZE do
 		buffer.copy(v, 0, cv)
 		buffer.copy(v, 32, IV_BUFFER, 0, 16)
 		writeu32(v, 48, at // BLOCK_SIZE)
@@ -640,16 +651,15 @@ local function extend(cv: buffer, block: buffer, blockLength: number, flags: num
 		writeu32(v, 56, blockLength)
 		writeu32(v, 60, flags)
 		for pair = 0, 110, 2 do
-			-- Four columns, then four diagonals, per round.
-			local column, step = (pair // 2) % 4, (pair // 8) % 2
-			local i, j = column * 4, 16 + (column + step) % 4 * 4
-			local k, l = 32 + (column + 2 * step) % 4 * 4, 48 + (column + 3 * step) % 4 * 4
+			local positions = readu32(offsets, bit32.band(pair * 2, 31))
+			local i, j = bit32.band(positions, 255), bit32.extract(positions, 8, 8)
+			local k, l = bit32.extract(positions, 16, 8), bit32.rshift(positions, 24)
 			local a, b, c, d = readu32(v, i), readu32(v, j), readu32(v, k), readu32(v, l)
-			a = bor(a + b + readu32(block, buffer.readu8(SCHEDULE, pair)), 0)
+			a = bor(a + b + readu32(block, buffer.readu8(schedule, pair)), 0)
 			d = rrotate(bxor(d, a), 16)
 			c = bor(c + d, 0)
 			b = rrotate(bxor(b, c), 12)
-			a = bor(a + b + readu32(block, buffer.readu8(SCHEDULE, pair + 1)), 0)
+			a = bor(a + b + readu32(block, buffer.readu8(schedule, pair + 1)), 0)
 			d = rrotate(bxor(d, a), 8)
 			c = bor(c + d, 0)
 			b = rrotate(bxor(b, c), 7)
@@ -663,7 +673,7 @@ local function extend(cv: buffer, block: buffer, blockLength: number, flags: num
 			writeu32(v, i, bxor(readu32(v, i), high))
 			writeu32(v, i + 32, bxor(high, readu32(cv, i)))
 		end
-		buffer.copy(out, at, v, 0, math.min(BLOCK_SIZE, buffer.len(out) - at))
+		buffer.copy(out, at, v, 0, math.min(BLOCK_SIZE, length - at))
 	end
 	buffer.fill(v, 0, 0)
 end

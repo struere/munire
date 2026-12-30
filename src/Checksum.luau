@@ -3,7 +3,8 @@
 --!optimize 2
 -- Non-cryptographic checksums, compatible with zlib.
 
-local band, bor, bxor, bnot, lshift, rshift = bit32.band, bit32.bor, bit32.bxor, bit32.bnot, bit32.lshift, bit32.rshift
+local band, bxor, bnot, lshift, rshift = bit32.band, bit32.bxor, bit32.bnot, bit32.lshift, bit32.rshift
+local extract = bit32.extract
 local readu8, readu32, writeu32 = buffer.readu8, buffer.readu32, buffer.writeu32
 
 -- Largest block that keeps Adler-32 accumulators inside 32 bits before modulo.
@@ -49,15 +50,19 @@ local function crc32(data: buffer): number
 	while i <= size - 8 do
 		local lo = bxor(crc, readu32(data, i))
 		local hi = readu32(data, i + 4)
+		-- Native Luau inlines bit32.bxor with up to five arguments.
+		local low = bxor(
+			readu32(tableBuf, extract(lo, 0, 8) * 4 + 7168),
+			readu32(tableBuf, extract(lo, 8, 8) * 4 + 6144),
+			readu32(tableBuf, extract(lo, 16, 8) * 4 + 5120),
+			readu32(tableBuf, extract(lo, 24, 8) * 4 + 4096)
+		)
 		crc = bxor(
-			readu32(tableBuf, bor(lshift(band(lo, 0xff), 2), 7168)),
-			readu32(tableBuf, bor(band(rshift(lo, 6), 0x3fc), 6144)),
-			readu32(tableBuf, bor(band(rshift(lo, 14), 0x3fc), 5120)),
-			readu32(tableBuf, bor(band(rshift(lo, 22), 0x3fc), 4096)),
-			readu32(tableBuf, bor(lshift(band(hi, 0xff), 2), 3072)),
-			readu32(tableBuf, bor(band(rshift(hi, 6), 0x3fc), 2048)),
-			readu32(tableBuf, bor(band(rshift(hi, 14), 0x3fc), 1024)),
-			readu32(tableBuf, band(rshift(hi, 22), 0x3fc))
+			low,
+			readu32(tableBuf, extract(hi, 0, 8) * 4 + 3072),
+			readu32(tableBuf, extract(hi, 8, 8) * 4 + 2048),
+			readu32(tableBuf, extract(hi, 16, 8) * 4 + 1024),
+			readu32(tableBuf, extract(hi, 24, 8) * 4)
 		)
 		i += 8
 	end

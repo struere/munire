@@ -297,7 +297,11 @@ local function create(seed: buffer?): Random | SystemRandom
 		if type(array) ~= "table" or table.isfrozen(array) then
 			error("Munire.csprng.shuffle: array must be a mutable table", 2)
 		end
-		for i = #array, 2, -1 do
+		local count = #array
+		if type(count) ~= "number" or count % 1 ~= 0 then
+			error("Munire.csprng.shuffle: array must have a whole number of elements", 2)
+		end
+		for i = count, 2, -1 do
 			local j = nextInteger(1, i)
 			array[i], array[j] = array[j], array[i]
 		end
