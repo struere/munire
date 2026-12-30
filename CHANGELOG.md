@@ -4,6 +4,12 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.0 - 29 December 2026
+
+Existing functions give the same results as in 0.1.0. Munire is still experimental and unaudited.
+
 - Added [`Munire.Lite`](docs/API.md#smaller-import), a smaller import with `encrypt` and
   `decrypt`, `equal`, SHA-256 and SHA-512, HMAC, HKDF-SHA256, encoding and checksums. It
   loads 11 of Munire's 28 modules. In standalone Luau on Windows x64 it loads in 74 ms

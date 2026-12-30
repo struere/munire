@@ -14,20 +14,17 @@ Part of [Struere](https://github.com/struere).
 [Documentation](https://struere.github.io/munire/) · [API guide](docs/API.md) ·
 [Safe usage](docs/SAFE_USAGE.md) · [Design](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) ·
 [Changelog](CHANGELOG.md) ·
-[Latest build](https://github.com/struere/munire/actions/workflows/ci.yml?query=branch%3Amain)
+[Release v0.2.0](https://github.com/struere/munire/releases/tag/v0.2.0)
 
 ## Install
 
-Munire 0.1.0 is the last versioned release, from commit
-[`25a5991`](https://github.com/struere/munire/tree/25a5991). It has no Git tag, GitHub
-release or registry package. The `main` branch adds the [unreleased changes](CHANGELOG.md#unreleased),
-and `Munire.VERSION` still reports `0.1.0` there.
+The latest release is [v0.2.0](https://github.com/struere/munire/releases/tag/v0.2.0). Munire is not
+in a package registry yet.
 
 ### Roblox Studio
 
-Each [CI run on `main`](https://github.com/struere/munire/actions/workflows/ci.yml?query=branch%3Amain)
-that passes the release gate uploads a `Munire-models` artifact. GitHub keeps artifacts for
-14 days and needs you to sign in to download one. It holds two models of the same code:
+Download one of the two models attached to the
+[release](https://github.com/struere/munire/releases/tag/v0.2.0). They hold the same code:
 
 - `Munire.rbxm`: minified, with `--!native` hints and types kept.
 - `Munire-source.rbxm`: readable source.

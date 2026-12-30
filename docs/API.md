@@ -42,7 +42,7 @@ The repository pins Luau 0.751.0 and Lune 0.11.2 in `rokit.toml`. All algorithms
 
 ### Roblox
 
-Import `Munire.rbxm` (minified, with `--!native` hints and types kept) or `Munire-source.rbxm` (readable source) from the [CI artifact](https://github.com/struere/munire/actions/workflows/ci.yml?query=branch%3Amain), or build them (see [Verification](#verification)). Keep the child modules under the root `ModuleScript`, and require the root or the [`Lite`](#smaller-import) child. If the code handles secrets, require it from a server `Script` and place it where clients cannot read it, such as `ServerStorage`.
+Import `Munire.rbxm` (minified, with `--!native` hints and types kept) or `Munire-source.rbxm` (readable source) from the [release](https://github.com/struere/munire/releases/latest), or build them (see [Verification](#verification)). Keep the child modules under the root `ModuleScript`, and require the root or the [`Lite`](#smaller-import) child. If the code handles secrets, require it from a server `Script` and place it where clients cannot read it, such as `ServerStorage`.
 
 ```luau
 local ServerStorage = game:GetService("ServerStorage")
@@ -97,7 +97,7 @@ See [startup measurements](../benchmarks/README.md#startup) for load time and re
 - Byte outputs are buffers. Encoders return strings, verifiers return booleans and checksums return numbers. Use `buffer.tostring` for raw bytes or `encoding.hex` for text.
 - Munire never keeps or modifies a buffer you pass in.
 - Every function checks its arguments. Mistakes in the calling code raise an error that starts with `Munire.`, names the argument and points at your line. Data that is merely not authentic gives `nil` or `false`. See [Errors](#errors).
-- The public module tables are frozen. `Munire.VERSION` is the last release version. On `main` it stays `0.1.0` until the next release, though the code includes the [unreleased changes](../CHANGELOG.md#unreleased).
+- The public module tables are frozen. `Munire.VERSION` is the release the code comes from. On `main` it can include [unreleased changes](../CHANGELOG.md#unreleased).
 - Exported types are `Bytes`, `Random`, `SystemRandom`, `Hasher`, `Aead`, `StreamCipher`, `Mac`, `Chaskey`, `Verifier`, `Ed25519`, `X25519`, `Encoding` and `Checksum`.
 
 ```luau
