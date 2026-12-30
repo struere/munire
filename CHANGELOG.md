@@ -4,6 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.2.1 - 29 December 2026
+
 - Fixed a slowdown in native CRC-32 on x64. The change to it in 0.2.0, a gain on an Apple M1, made
   it take 1.9 times as long there. Each lookup table now has its own buffer, so offsets stay
   integers: 64 KiB is 2.9 times as fast as in 0.2.0, and 1.5 times as fast as before that change.
