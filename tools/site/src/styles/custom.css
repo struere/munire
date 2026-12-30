@@ -1,5 +1,5 @@
 /*
- * Struere documentation theme — Munire (Starlight 0.39).
+ * Struere documentation theme — Munire (Starlight 0.43).
  *
  * Shared neutral architecture across all Struere libraries with Munire's
  * indigo accent. Starlight's built-in styles live in cascade layers; rules
@@ -395,6 +395,21 @@ starlight-tabs .tab > [role='tab'][aria-selected='true'] {
 /* Widen the content column slightly on the Benchmarks page so the full table fits cleanly. */
 :root:has([data-bench-explorer]) {
 	--sl-content-width: 60rem;
+}
+
+/* Starlight keeps the table of contents at its full 18.75rem. Let it shrink to 12.5rem here for the table. */
+@media (min-width: 72rem) {
+	:root:has([data-bench-explorer]) {
+		--st-bench-spare: calc((100% - var(--sl-content-width) - var(--sl-sidebar-width)) / 2);
+	}
+
+	:root:has([data-bench-explorer]) .right-sidebar-container {
+		width: max(12.5rem, calc(var(--sl-sidebar-width) + var(--st-bench-spare)));
+	}
+
+	:root:has([data-bench-explorer]) .main-pane {
+		width: min(100% - 12.5rem, calc(var(--sl-content-width) + var(--st-bench-spare)));
+	}
 }
 
 .content-panel,
