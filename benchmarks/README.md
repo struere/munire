@@ -1,12 +1,13 @@
 # Munire benchmarks
 
-Munire is timed in standalone Luau 0.748.0 at `-O2`, as native code and in the interpreter,
+Munire is timed in standalone Luau at `-O2`, as native code and in the interpreter,
 against [rbx-cryptography 6.1.0](https://github.com/daily3014/rbx-cryptography/tree/ed9e39370bbe58413f7ed8cf1d0957f66cd6f937),
 the *reference*. **Nothing here measures Roblox or its `EncodingService`.** Results from
-Windows x64 and Apple Silicon are kept apart and never compared with each other.
+Windows x64 (Luau 0.751.0) and Apple Silicon (Luau 0.748.0) are kept apart and never
+compared with each other.
 
-The [final-pass report](FINAL.md) qualifies the current source on x64, measures the
-[smaller import](#startup) and records what was rejected. The tables below come from
+The [final-pass report](FINAL.md) covers the earlier x64 runs on Luau 0.748.0, the
+[smaller import](#startup) and what was rejected. The tables below come from
 [`results/published.csv`](results/published.csv), which `benchmarks/publish.py` builds
 from the accepted runs listed in [`results/published.meta.json`](results/published.meta.json).
 
@@ -18,36 +19,43 @@ brackets is a tie or a loss under the [noise rule](#method). 64 KiB inputs, or o
 ### Windows x64
 
 Core i7-12700F pinned to its performance cores, Windows 11, for the code at
-[`0d7b65d`](https://github.com/struere/munire/tree/0d7b65d68368b385319b93373d315ef194207533).
-Three fresh processes per mode, 15 rotated rounds of at least 100 ms each.
+[`f76a4cd`](https://github.com/struere/munire/tree/f76a4cda71da2b45dc616f9a3216be777a89bd38),
+in Luau 0.751.0. Three fresh processes per mode, 15 rotated rounds of at least 100 ms each.
 
 | Operation | Bytes | Munire native | Reference native | Lead | Munire interpreted | Reference interpreted | Lead |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| SHA-256 | 65,536 | **422 MiB/s** | 356 MiB/s | 1.19× | **6.7 MiB/s** | 4.8 MiB/s | 1.40× |
-| SHA-512 | 65,536 | **152 MiB/s** | 137 MiB/s | 1.11× | **3.4 MiB/s** | 2.4 MiB/s | 1.45× |
-| SHA3-256 | 65,536 | **181 MiB/s** | 210 MiB/s | 0.86× (loss) | **2.6 MiB/s** | 2.6 MiB/s | 1.03× (tie) |
-| BLAKE3 | 65,536 | **859 MiB/s** | 895 MiB/s | 0.96× (loss) | **9.6 MiB/s** | 6.8 MiB/s | 1.40× |
-| HMAC-SHA256 | 65,536 | **415 MiB/s** | 349 MiB/s | 1.19× | **6.8 MiB/s** | 4.8 MiB/s | 1.42× |
-| HKDF-SHA256 to 32 bytes |  | **1.81 µs** | 2.17 µs | 1.20× | **75.7 µs** | 105.4 µs | 1.39× |
-| ChaCha20-Poly1305 | 65,536 | **443 MiB/s** | 408 MiB/s | 1.09× | **7.2 MiB/s** | 5.9 MiB/s | 1.23× |
-| XChaCha20-Poly1305 | 65,536 | **441 MiB/s** | 415 MiB/s | 1.06× | **7.2 MiB/s** | 5.9 MiB/s | 1.22× |
-| AES-256-GCM | 65,536 | **132 MiB/s** | 161 MiB/s | 0.82× (loss) | **3.9 MiB/s** | 2.8 MiB/s | 1.41× |
-| base64 | 65,536 | **1,270 MiB/s** | 1,872 MiB/s | 0.68× (loss) | **57.8 MiB/s** | 68.3 MiB/s | 0.85× (loss) |
-| unbase64 | 65,536 | **894 MiB/s** | 1,724 MiB/s | 0.52× (loss) | **43.2 MiB/s** | 50.6 MiB/s | 0.85× (loss) |
-| Ed25519 sign |  | **49.2 µs** | 31.9 µs | 0.65× (loss) | **1.08 ms** | 823.2 µs | 0.76× (loss) |
-| Ed25519 verify |  | **101.6 µs** | 88.1 µs | 0.87× (loss) | **1.57 ms** | 1.63 ms | 1.04× |
-| X25519 shared secret |  | **75.9 µs** | 82.3 µs | 1.08× | **1.74 ms** | 1.80 ms | 1.03× |
-| CSPRNG bytes | 65,536 | **523 MiB/s** | 728 MiB/s | 0.72× (loss) | **7.6 MiB/s** | 9.1 MiB/s | 0.84× (loss) |
-| PBKDF2-HMAC-SHA256 1000 iterations |  | **314.5 µs** | – | – | **17.40 ms** | – | – |
-| PBKDF2-HMAC-SHA512 1000 iterations |  | **1.67 ms** | – | – | **67.15 ms** | – | – |
+| SHA-256 | 65,536 | **441 MiB/s** | 370 MiB/s | 1.19× | **7.4 MiB/s** | 5.2 MiB/s | 1.40× |
+| SHA-512 | 65,536 | **158 MiB/s** | 142 MiB/s | 1.11× | **3.7 MiB/s** | 2.5 MiB/s | 1.47× |
+| SHA3-256 | 65,536 | **191 MiB/s** | 221 MiB/s | 0.86× (loss) | **2.9 MiB/s** | 2.8 MiB/s | 1.04× |
+| BLAKE3 | 65,536 | **896 MiB/s** | 936 MiB/s | 0.96× (loss) | **10.1 MiB/s** | 7.2 MiB/s | 1.41× |
+| HMAC-SHA256 | 65,536 | **434 MiB/s** | 364 MiB/s | 1.19× | **7.3 MiB/s** | 5.2 MiB/s | 1.40× |
+| HKDF-SHA256 to 32 bytes |  | **1.67 µs** | 2.00 µs | 1.20× | **69.0 µs** | 95.5 µs | 1.38× |
+| ChaCha20-Poly1305 | 65,536 | **465 MiB/s** | 448 MiB/s | 1.04× | **7.4 MiB/s** | 6.2 MiB/s | 1.20× |
+| XChaCha20-Poly1305 | 65,536 | **467 MiB/s** | 447 MiB/s | 1.04× | **7.5 MiB/s** | 6.2 MiB/s | 1.20× |
+| AES-256-GCM | 65,536 | **135 MiB/s** | 172 MiB/s | 0.79× (loss) | **4.2 MiB/s** | 3.0 MiB/s | 1.38× |
+| base64 | 65,536 | **1,510 MiB/s** | 2,349 MiB/s | 0.64× (loss) | **60.5 MiB/s** | 73.6 MiB/s | 0.82× (loss) |
+| unbase64 | 65,536 | **1,107 MiB/s** | 2,080 MiB/s | 0.53× (loss) | **48.1 MiB/s** | 55.2 MiB/s | 0.87× (loss) |
+| Ed25519 sign |  | **45.0 µs** | 29.9 µs | 0.67× (loss) | **999.8 µs** | 745.6 µs | 0.75× (loss) |
+| Ed25519 verify |  | **93.2 µs** | 80.9 µs | 0.87× (loss) | **1.43 ms** | 1.50 ms | 1.05× |
+| X25519 shared secret |  | **70.4 µs** | 76.8 µs | 1.09× | **1.59 ms** | 1.65 ms | 1.04× |
+| CSPRNG bytes | 65,536 | **569 MiB/s** | 794 MiB/s | 0.72× (loss) | **7.9 MiB/s** | 9.5 MiB/s | 0.83× (loss) |
+| PBKDF2-HMAC-SHA256 1000 iterations |  | **313.7 µs** | – | – | **17.18 ms** | – | – |
+| PBKDF2-HMAC-SHA512 1000 iterations |  | **1.67 ms** | – | – | **64.91 ms** | – | – |
 
-Across the 57 rows both libraries have, Munire wins 25, ties 3 and loses 29 in native code
-(geometric mean 0.93×), and wins 35, ties 6 and loses 16 interpreted (1.12×).
+Across the 57 rows both libraries have, Munire wins 24, ties 5 and loses 28 in native code
+(geometric mean 0.93×), and wins 37, ties 4 and loses 16 interpreted (1.12×).
+
+These replace the results from Luau 0.748.0. Munire's median row is 7% faster than there, as
+is the reference's, but little of that comes from Luau. A 0.748.0 control in the same session gave the same mean
+leads, and 0.751.0 ran both libraries only 1–2% faster than it. The first process of the
+session was about 20% slow throughout, control included, so it was replaced. The
+[environment note](results/luau751-x64-env.txt) has the details and the rejected files.
 
 ### Apple Silicon
 
-Apple M1 under macOS 26.6.2 on battery, same source. Three fresh processes per mode, 15
-rotated rounds of at least 60 ms each. macOS cannot pin a process to the performance cores.
+Apple M1 under macOS 26.6.2 on battery, in Luau 0.748.0, at an earlier commit with the same
+algorithms. Three fresh processes per mode, 15 rotated rounds of at least 60 ms each. macOS
+cannot pin a process to the performance cores.
 
 | Operation | Bytes | Munire native | Reference native | Lead | Munire interpreted | Reference interpreted | Lead |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -76,37 +84,39 @@ wins 22, ties 20 and loses 15 interpreted (1.02×).
 
 `benchmarks/startup.py` starts a fresh process for every measurement and rotates the order of
 the configurations. *Original* is the full import at `0d7b65d`, before the final pass.
-*Full* is the current `src/init.luau` and *Lite* is `src/Lite.luau`. Windows x64, pinned,
-ten launches per configuration and mode, medians ([raw data](results/final-x64-startup.csv)).
+*Full* is the current `src/init.luau` and *Lite* is `src/Lite.luau`. Windows x64, Luau
+0.751.0, pinned, ten launches per configuration and mode, medians
+([raw data](results/luau751-x64-startup.csv)).
 Heap is what Luau retains after a full collection. The first workload is one call each of
 `encrypt` and `decrypt` (64 bytes), `sha256` and `hmacSha256` (64 bytes), `hkdfSha256` (32
 bytes) and `encoding.base64` (1 KiB).
 
 | Measurement | Original | Full | Lite |
 | --- | ---: | ---: | ---: |
-| Load, native | 247 ms | 255 ms | **71.8 ms** |
-| Load, interpreted | 84.6 ms | 86.5 ms | **25.7 ms** |
-| Heap after load | 1,694 KiB | 1,694 KiB | **570 KiB** |
-| Heap after the first workload | 1,703 KiB | 1,703 KiB | **580 KiB** |
-| First workload, native | 60.9 µs | 59.8 µs | 58.1 µs |
-| First workload, interpreted | 640 µs | 626 µs | 646 µs |
+| Load, native | 256 ms | 260 ms | **74.1 ms** |
+| Load, interpreted | 84.8 ms | 86.6 ms | **26.0 ms** |
+| Heap after load | 1,695 KiB | 1,695 KiB | **571 KiB** |
+| Heap after the first workload | 1,704 KiB | 1,704 KiB | **580 KiB** |
+| First workload, native | 60.3 µs | 60.2 µs | 64.3 µs |
+| First workload, interpreted | 620 µs | 613 µs | 621 µs |
 
-- Lite loads 3.4 times as fast as the original full import in both modes, and retains a
-  third of its heap.
-- The full import now loads 2–3% more slowly (8 ms native, 2 ms interpreted), because it
+- Lite loads 3.5 times as fast as the original full import in native code and 3.3 times
+  interpreted, and retains a third of its heap.
+- The full import now loads 1–2% more slowly (4 ms native, 2 ms interpreted), because it
   loads two more small modules. Its heap is unchanged.
-- First use agrees within 5% natively and 3% interpreted across all three, and warm calls
-  within 4.3% for `encrypt` and `decrypt` natively and 2.5% for the rest. Neither trend
-  favours one configuration.
-  Same-day paired runs of `compare.luau` tie with `0d7b65d` in every hash, MAC, KDF and
-  encoding row; see the [final report](FINAL.md#the-full-import-after-the-refactor).
+- The first workload agrees within 2% interpreted. In native code Lite's took 4 µs (7%)
+  longer here, though it was the fastest of the three on Luau 0.748.0. Warm calls agree
+  within 2.1% natively and 1% interpreted.
+- On Luau 0.748.0, paired runs of `compare.luau` tied with `0d7b65d` in every hash, MAC, KDF
+  and encoding row; see the [final report](FINAL.md#the-full-import-after-the-refactor).
 - Load time includes compiling native code. Roblox compiles and loads modules its own way,
   so these numbers do not predict Studio or a live server.
 
 ## Reading the results
 
-- **Native code on x64.** Munire leads in SHA-256, SHA-512, HMAC, HKDF, ChaCha20-Poly1305,
-  BLAKE3 and keyed BLAKE3 up to 1 KiB, AES-GCM at 64 bytes and X25519 key agreement. The
+- **Native code on x64.** Munire leads in SHA-256 and SHA-512 from 1 KiB, HMAC, HKDF,
+  ChaCha20-Poly1305, BLAKE3 at 1 KiB, keyed BLAKE3 up to 1 KiB, AES-GCM at 64 bytes and X25519
+  key agreement. The
   reference leads in SHA-3 and SHAKE, BLAKE3 at 64 KiB, AES-GCM from 1 KiB, Base64, the
   CSPRNG, Ed25519 and X25519 key generation.
 - **Interpreted**, Munire leads in nearly every hash, MAC, KDF and cipher row. It trails in

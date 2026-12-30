@@ -185,34 +185,35 @@ PBKDF2.
 
 ## Performance
 
-Medians in standalone Luau 0.748.0 at `-O2` on Windows x64 (Core i7-12700F, pinned to its
+Medians in standalone Luau 0.751.0 at `-O2` on Windows x64 (Core i7-12700F, pinned to its
 performance cores), against [rbx-cryptography](https://github.com/daily3014/rbx-cryptography)
 6.1.0. *Lead* is the reference's time over Munire's, so above 1 favours Munire. 64 KiB
 inputs, or one call. Nothing here measures Roblox itself.
 
 | Operation | Munire, native | Reference, native | Lead, native | Lead, interpreted |
 | --- | ---: | ---: | ---: | ---: |
-| SHA-256 | 422 MiB/s | 356 MiB/s | 1.19× | 1.40× |
-| SHA-512 | 152 MiB/s | 137 MiB/s | 1.11× | 1.45× |
-| SHA3-256 | 181 MiB/s | 210 MiB/s | 0.86× | 1.03× (tie) |
-| BLAKE3 | 859 MiB/s | 895 MiB/s | 0.96× | 1.40× |
-| HMAC-SHA256 | 415 MiB/s | 349 MiB/s | 1.19× | 1.42× |
-| ChaCha20-Poly1305 | 443 MiB/s | 408 MiB/s | 1.09× | 1.23× |
-| AES-256-GCM | 132 MiB/s | 161 MiB/s | 0.82× | 1.41× |
-| Base64 decoding | 894 MiB/s | 1,724 MiB/s | 0.52× | 0.85× |
-| Ed25519 sign | 49.2 µs | 31.9 µs | 0.65× | 0.76× |
-| Ed25519 verify | 102 µs | 88.1 µs | 0.87× | 1.04× |
-| X25519 shared secret | 75.9 µs | 82.3 µs | 1.08× | 1.03× |
+| SHA-256 | 441 MiB/s | 370 MiB/s | 1.19× | 1.40× |
+| SHA-512 | 158 MiB/s | 142 MiB/s | 1.11× | 1.47× |
+| SHA3-256 | 191 MiB/s | 221 MiB/s | 0.86× | 1.04× |
+| BLAKE3 | 896 MiB/s | 936 MiB/s | 0.96× | 1.41× |
+| HMAC-SHA256 | 434 MiB/s | 364 MiB/s | 1.19× | 1.40× |
+| ChaCha20-Poly1305 | 465 MiB/s | 448 MiB/s | 1.04× | 1.20× |
+| AES-256-GCM | 135 MiB/s | 172 MiB/s | 0.79× | 1.38× |
+| Base64 decoding | 1,107 MiB/s | 2,080 MiB/s | 0.53× | 0.87× |
+| Ed25519 sign | 45.0 µs | 29.9 µs | 0.67× | 0.75× |
+| Ed25519 verify | 93.2 µs | 80.9 µs | 0.87× | 1.05× |
+| X25519 shared secret | 70.4 µs | 76.8 µs | 1.09× | 1.04× |
 
-Across the 57 rows both libraries have, Munire wins 25, ties 3 and loses 29 in native code,
-and wins 35, ties 6 and loses 16 interpreted. The reference is faster natively on curves,
-AES-GCM from 1 KiB, SHA-3, Base64 and its CSPRNG. Part of the curve gap is that Munire never
-looks up a table by a secret value and checks that public keys have prime order; see
-[side channels](docs/DESIGN.md#side-channels). Apple Silicon gives different results.
+Across the 57 rows both libraries have, Munire wins 24, ties 5 and loses 28 in native code,
+and wins 37, ties 4 and loses 16 interpreted. The reference is faster natively on most curve
+operations, AES-GCM from 1 KiB, SHA-3, Base64 and its CSPRNG. Part of the curve gap is that
+Munire never looks up a table by a secret value and checks that public keys have prime order; see
+[side channels](docs/DESIGN.md#side-channels). Apple Silicon, measured on Luau
+0.748.0, gives different results.
 
-The [smaller import](#smaller-import) loads in 72 ms instead of 247 ms as native code, and
-retains 570 KiB of heap instead of 1,694 KiB, in standalone Luau on the same machine. The
-full import now loads 2–3% more slowly. See [startup](benchmarks/README.md#startup).
+The [smaller import](#smaller-import) loads in 74 ms instead of 256 ms as native code, and
+retains 571 KiB of heap instead of 1,695 KiB, in standalone Luau on the same machine. The
+full import now loads 1–2% more slowly. See [startup](benchmarks/README.md#startup).
 
 For repeated signatures from one public key, [`ed25519.prepare`](docs/API.md#ed25519)
 validates the key once and returns a verifier. [All results](benchmarks/README.md) cover

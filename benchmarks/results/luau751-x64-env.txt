@@ -1,0 +1,13 @@
+date: 2026-12-30T00:14:00Z to 2026-12-30T00:48:10Z
+cpu: 12th Gen Intel(R) Core(TM) i7-12700F
+windows: Microsoft Windows 11 Home 10.0.26300.0
+power plan: High performance
+commit: f76a4cda71da2b45dc616f9a3216be777a89bd38
+luau: 0.751.0 (rokit.toml)
+settings: 3 processes per mode, 15 rounds of at least 100 ms, benchmarks/pinned.ps1; startup.py with 10 launches
+order: processes 2 and 3, startup, then process 1. Each one ran native, interpreted, PBKDF2 native, PBKDF2 interpreted, then a Luau 0.748.0 control in both modes
+load before process 1: 19%
+load after process 1: 15%
+load around processes 2 and 3: not recorded (the reading failed)
+rejected: the first process of each kind, started 2026-12-30T00:03:14Z, is in luau751-x64-rejected-*.csv. Every row of it was about 20% slower than in the other two, for both libraries, and so was the 0.748.0 control that followed, until the machine recovered near its end. It was replaced by process 1 above. The other processes agree within 1.5%
+0.748.0 control: 3 processes per mode, 15 rounds of at least 50 ms, @noinline removed from the reference. Munire's geometric mean lead was 0.93x native and 1.12x interpreted, as on 0.751.0. Luau 0.751.0 ran both libraries 1 to 2% faster

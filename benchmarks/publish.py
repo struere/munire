@@ -6,7 +6,7 @@
 The documentation site reads only these two files. Each row combines Munire and the reference
 on one platform, mode, operation and size across the accepted runs, with report.py's median of
 medians, spread and noise rule. The accepted runs are listed below. To publish new results, add
-their files here, run this, and say in the final report why they were accepted.
+their files here, run this, and say in their environment note why they were accepted.
 """
 
 import csv
@@ -27,22 +27,22 @@ PLATFORMS = {
         "label": "Windows x64",
         "cpu": "Intel Core i7-12700F, pinned to its performance cores",
         "os": "Windows 11 Home (build 26300), High performance power plan",
-        "runtime": "Standalone Luau 0.748.0 at -O2",
-        "commit": "0d7b65d68368b385319b93373d315ef194207533",
-        "date": "2026-12-29",
+        "runtime": "Standalone Luau 0.751.0 at -O2",
+        "commit": "f76a4cda71da2b45dc616f9a3216be777a89bd38",
+        "date": "2026-12-30",
         "method": (
             "Three fresh processes per mode, each with 15 rotated rounds of at least 100 ms per "
             "library, through benchmarks/pinned.ps1. PBKDF2 has no reference counterpart. Its "
-            "rows come from the final pass's own pinned runs of the mac group on the same "
-            "algorithms, three processes per mode."
+            "rows come from separate runs of the mac group in the same session, three processes "
+            "per mode."
         ),
         "files": {
-            "native": [f"{RESULTS}/pass14-x64-final-native-{n}.csv" for n in (1, 2, 3)]
-            + [(f"{RESULTS}/final-x64-mac-native-{n}.csv", "PBKDF2") for n in (1, 2, 3)],
-            "interpreted": [f"{RESULTS}/pass14-x64-final-interp-{n}.csv" for n in (1, 2, 3)]
-            + [(f"{RESULTS}/final-x64-mac-interp-{n}.csv", "PBKDF2") for n in (1, 2, 3)],
+            "native": [f"{RESULTS}/luau751-x64-native-{n}.csv" for n in (1, 2, 3)]
+            + [(f"{RESULTS}/luau751-x64-mac-native-{n}.csv", "PBKDF2") for n in (1, 2, 3)],
+            "interpreted": [f"{RESULTS}/luau751-x64-interp-{n}.csv" for n in (1, 2, 3)]
+            + [(f"{RESULTS}/luau751-x64-mac-interp-{n}.csv", "PBKDF2") for n in (1, 2, 3)],
         },
-        "environment": [f"{RESULTS}/pass14-x64-final-env.txt", f"{RESULTS}/final-x64-env.txt"],
+        "environment": [f"{RESULTS}/luau751-x64-env.txt"],
     },
     "macos-arm64": {
         "label": "Apple Silicon (arm64)",
@@ -54,7 +54,8 @@ PLATFORMS = {
         "method": (
             "Three fresh processes per mode, each with 15 rotated rounds of at least 60 ms per "
             "library, through benchmarks/run_macos.sh. macOS cannot pin a process to its "
-            "performance cores. Its source is identical to the Windows x64 one."
+            "performance cores. This is an older Luau and an earlier commit than on Windows x64; "
+            "the timed algorithms are the same."
         ),
         "files": {
             "native": [f"{RESULTS}/pass14-macos-arm64-final-native-{n}.csv" for n in (1, 2, 3)]

@@ -6,10 +6,14 @@ All notable changes to Munire are documented here.
 
 - Added [`Munire.Lite`](docs/API.md#smaller-import), a smaller import with `encrypt` and
   `decrypt`, `equal`, SHA-256 and SHA-512, HMAC, HKDF-SHA256, encoding and checksums. It
-  loads 11 of Munire's 28 modules. In standalone Luau on Windows x64 it loads in 72 ms
-  instead of 247 ms as native code, and retains 570 KiB of heap instead of 1,694 KiB. The
+  loads 11 of Munire's 28 modules. In standalone Luau on Windows x64 it loads in 74 ms
+  instead of 256 ms as native code, and retains 571 KiB of heap instead of 1,695 KiB. The
   full import re-exports the same functions and tables, so results, errors and engine paths
-  are identical. It now loads 2–3% more slowly and keeps the same heap.
+  are identical. It now loads 1–2% more slowly and keeps the same heap.
+
+- Measured the published Windows x64 [benchmarks](benchmarks/README.md) again on Luau 0.751.0,
+  with the reference library unmodified. The leads hardly changed. The Apple Silicon results
+  are still from Luau 0.748.0.
 
 - Added [Safe usage and limitations](docs/SAFE_USAGE.md), which gathers the rules for keys,
   entropy, nonces, replay, prepared verifiers and synchronous PBKDF2, and a

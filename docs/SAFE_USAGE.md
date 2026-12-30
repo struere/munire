@@ -102,13 +102,13 @@ material in memory for as long as you hold them. Drop them when you are done.
 `pbkdf2Sha256` and `pbkdf2Sha512` run on the calling thread and never yield. Their cost
 grows linearly with the iteration count, and for each output block beyond the digest size.
 
-Measured with standalone Luau 0.748.0 for one call with 1,000 iterations and a 32-byte
-output. The two machines are measured separately and are not comparable with each other:
+Measured with standalone Luau (0.751.0 on Windows, 0.748.0 on the Mac) for one call with
+1,000 iterations and a 32-byte output. The two machines are measured separately and are not comparable with each other:
 
 | Function | Windows x64, native | Windows x64, interpreted | Apple M1, native | Apple M1, interpreted |
 | --- | ---: | ---: | ---: | ---: |
-| `pbkdf2Sha256` | 0.32 ms | 17.4 ms | 0.37 ms | 24.8 ms |
-| `pbkdf2Sha512` | 1.67 ms | 67.2 ms | 2.13 ms | 67.5 ms |
+| `pbkdf2Sha256` | 0.31 ms | 17.2 ms | 0.37 ms | 24.8 ms |
+| `pbkdf2Sha512` | 1.67 ms | 64.9 ms | 2.13 ms | 67.5 ms |
 
 The OWASP password-storage baselines (600,000 iterations for PBKDF2-HMAC-SHA256 and 210,000
 for PBKDF2-HMAC-SHA512) therefore take roughly 190 to 450 ms per call in native code, and 10
