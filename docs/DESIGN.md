@@ -544,7 +544,7 @@ kernel. It also makes each allocation of an operation fail in turn, after which 
 left either, and runs each operation with junk in all scratch, as a script timeout could leave
 it, after which the results must be right. Its mutation check blanks each of the 33 wipes in
 turn and requires the check to fail. `tools/tests/sha3-cleanup.spec.luau` does the same for the
-67 wipes inside `Sha3`.
+64 wipes inside `Sha3`.
 
 **Speed.** Keccak dominates. Interpreted, one permutation takes about 23 µs on a Core
 i7-12700F with the locals kernel. An ML-KEM-768 exchange runs 131 of them, about two thirds of

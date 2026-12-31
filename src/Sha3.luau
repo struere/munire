@@ -18,6 +18,7 @@ local OTHER = buffer.create(STATE_SIZE)
 
 -- The permutation in use: `pick` on first use, then whichever kernel it chose.
 local permute: (state: buffer) -> ()
+local kernel: string? = nil
 
 -- BEGIN GENERATED: tools/gen_keccak.py
 -- Theta scratch (40 bytes), then 24 constants each preceded by a spare byte.
@@ -885,12 +886,18 @@ local function absorb(state: buffer, data: buffer, offset: number, lanes: number
 	end
 end
 
--- XORs in the last `count` bytes of a message, less than a lane, and the suffix after them.
-local function absorbLast(state: buffer, at: number, data: buffer, offset: number, count: number, suffix: number)
+-- Absorbs the last `count` bytes of a message, less than a rate, then the suffix and the final
+-- bit, and permutes.
+local function pad(state: buffer, data: buffer, offset: number, count: number, rate: number, suffix: number)
+	local lanes = rshift(count, 3)
+	local at = 8 * lanes
+	if lanes > 0 then
+		absorb(state, data, offset, lanes)
+	end
 	local lo, hi, t = 0, 0, 0
-	for i = 0, count do
+	for i = at, count do
 		local byte = lshift(if i == count then suffix else buffer.readu8(data, offset + i), 8 * band(i, 3))
-		if i < 4 then
+		if i < at + 4 then
 			lo = bor(lo, byte)
 		else
 			hi = bor(hi, byte)
@@ -913,6 +920,11 @@ local function absorbLast(state: buffer, at: number, data: buffer, offset: numbe
 	lo = bxor(lo, lshift(t, 1))
 	writeu32(state, at, bxor(readu32(state, at), lo))
 	writeu32(state, at + 4, bxor(readu32(state, at + 4), hi))
+	-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares a byte with the
+	-- suffix. XOR it directly into the interleaved state.
+	local last = rate - 4
+	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
+	permute(state)
 end
 
 -- Copies a seed's state and adds the bytes after the seed, then permutes. See `xofSeed`.
@@ -1423,63 +1435,68 @@ local function extract(state: buffer, out: buffer, offset: number, count: number
 	end
 end
 
-local function wipeOtherAndRc()
-	buffer.writef64(OTHER, 0, 0)
-	buffer.writef64(OTHER, 8, 0)
-	buffer.writef64(OTHER, 16, 0)
-	buffer.writef64(OTHER, 24, 0)
-	buffer.writef64(OTHER, 32, 0)
-	buffer.writef64(OTHER, 40, 0)
-	buffer.writef64(OTHER, 48, 0)
-	buffer.writef64(OTHER, 56, 0)
-	buffer.writef64(OTHER, 64, 0)
-	buffer.writef64(OTHER, 72, 0)
-	buffer.writef64(OTHER, 80, 0)
-	buffer.writef64(OTHER, 88, 0)
-	buffer.writef64(OTHER, 96, 0)
-	buffer.writef64(OTHER, 104, 0)
-	buffer.writef64(OTHER, 112, 0)
-	buffer.writef64(OTHER, 120, 0)
-	buffer.writef64(OTHER, 128, 0)
-	buffer.writef64(OTHER, 136, 0)
-	buffer.writef64(OTHER, 144, 0)
-	buffer.writef64(OTHER, 152, 0)
-	buffer.writef64(OTHER, 160, 0)
-	buffer.writef64(OTHER, 168, 0)
-	buffer.writef64(OTHER, 176, 0)
-	buffer.writef64(OTHER, 184, 0)
-	buffer.writef64(OTHER, 192, 0)
-	buffer.writef64(RC, 0, 0)
-	buffer.writef64(RC, 8, 0)
-	buffer.writef64(RC, 16, 0)
-end
-
-local function wipeWork()
-	buffer.writef64(WORK, 0, 0)
-	buffer.writef64(WORK, 8, 0)
-	buffer.writef64(WORK, 16, 0)
-	buffer.writef64(WORK, 24, 0)
-	buffer.writef64(WORK, 32, 0)
-	buffer.writef64(WORK, 40, 0)
-	buffer.writef64(WORK, 48, 0)
-	buffer.writef64(WORK, 56, 0)
-	buffer.writef64(WORK, 64, 0)
-	buffer.writef64(WORK, 72, 0)
-	buffer.writef64(WORK, 80, 0)
-	buffer.writef64(WORK, 88, 0)
-	buffer.writef64(WORK, 96, 0)
-	buffer.writef64(WORK, 104, 0)
-	buffer.writef64(WORK, 112, 0)
-	buffer.writef64(WORK, 120, 0)
-	buffer.writef64(WORK, 128, 0)
-	buffer.writef64(WORK, 136, 0)
-	buffer.writef64(WORK, 144, 0)
-	buffer.writef64(WORK, 152, 0)
-	buffer.writef64(WORK, 160, 0)
-	buffer.writef64(WORK, 168, 0)
-	buffer.writef64(WORK, 176, 0)
-	buffer.writef64(WORK, 184, 0)
-	buffer.writef64(WORK, 192, 0)
+-- Clears the shared state and what a permutation leaves behind. Each store costs the interpreter
+-- as much as a whole fill, and native code far less than one.
+local function wipeAll()
+	if kernel == "buffer" then
+		buffer.writef64(WORK, 0, 0)
+		buffer.writef64(WORK, 8, 0)
+		buffer.writef64(WORK, 16, 0)
+		buffer.writef64(WORK, 24, 0)
+		buffer.writef64(WORK, 32, 0)
+		buffer.writef64(WORK, 40, 0)
+		buffer.writef64(WORK, 48, 0)
+		buffer.writef64(WORK, 56, 0)
+		buffer.writef64(WORK, 64, 0)
+		buffer.writef64(WORK, 72, 0)
+		buffer.writef64(WORK, 80, 0)
+		buffer.writef64(WORK, 88, 0)
+		buffer.writef64(WORK, 96, 0)
+		buffer.writef64(WORK, 104, 0)
+		buffer.writef64(WORK, 112, 0)
+		buffer.writef64(WORK, 120, 0)
+		buffer.writef64(WORK, 128, 0)
+		buffer.writef64(WORK, 136, 0)
+		buffer.writef64(WORK, 144, 0)
+		buffer.writef64(WORK, 152, 0)
+		buffer.writef64(WORK, 160, 0)
+		buffer.writef64(WORK, 168, 0)
+		buffer.writef64(WORK, 176, 0)
+		buffer.writef64(WORK, 184, 0)
+		buffer.writef64(WORK, 192, 0)
+		buffer.writef64(OTHER, 0, 0)
+		buffer.writef64(OTHER, 8, 0)
+		buffer.writef64(OTHER, 16, 0)
+		buffer.writef64(OTHER, 24, 0)
+		buffer.writef64(OTHER, 32, 0)
+		buffer.writef64(OTHER, 40, 0)
+		buffer.writef64(OTHER, 48, 0)
+		buffer.writef64(OTHER, 56, 0)
+		buffer.writef64(OTHER, 64, 0)
+		buffer.writef64(OTHER, 72, 0)
+		buffer.writef64(OTHER, 80, 0)
+		buffer.writef64(OTHER, 88, 0)
+		buffer.writef64(OTHER, 96, 0)
+		buffer.writef64(OTHER, 104, 0)
+		buffer.writef64(OTHER, 112, 0)
+		buffer.writef64(OTHER, 120, 0)
+		buffer.writef64(OTHER, 128, 0)
+		buffer.writef64(OTHER, 136, 0)
+		buffer.writef64(OTHER, 144, 0)
+		buffer.writef64(OTHER, 152, 0)
+		buffer.writef64(OTHER, 160, 0)
+		buffer.writef64(OTHER, 168, 0)
+		buffer.writef64(OTHER, 176, 0)
+		buffer.writef64(OTHER, 184, 0)
+		buffer.writef64(OTHER, 192, 0)
+		buffer.writef64(RC, 0, 0)
+		buffer.writef64(RC, 8, 0)
+		buffer.writef64(RC, 16, 0)
+	else
+		buffer.fill(WORK, 0, 0)
+		buffer.fill(OTHER, 0, 0)
+		buffer.fill(RC, 0, 0, 40)
+	end
 end
 -- END GENERATED
 
@@ -1489,8 +1506,6 @@ end
 local function permuteLocals(state: buffer)
 	permuteInterpreted(state, RC)
 end
-
-local kernel: string? = nil
 
 -- Seconds taken by two permutations of `probe`.
 local function elapsed(run: (buffer) -> (), probe: buffer): number
@@ -1524,43 +1539,11 @@ end
 
 permute = pick
 
--- Clears what a permutation leaves behind. Each store costs the interpreter as much as a whole
--- fill, and native code far less than one.
-local function wipeShared()
-	if kernel == "buffer" then
-		wipeOtherAndRc()
-	else
-		buffer.fill(OTHER, 0, 0)
-		buffer.fill(RC, 0, 0, 40)
-	end
-end
-
-local function wipeAll()
-	if kernel == "buffer" then
-		wipeWork()
-	else
-		buffer.fill(WORK, 0, 0)
-	end
-	wipeShared()
-end
-
 local function absorbBlocks(state: buffer, data: buffer, offset: number, length: number, rate: number)
 	for pos = offset, offset + length - 1, rate do
 		absorb(state, data, pos, rshift(rate, 3))
 		permute(state)
 	end
-end
-
--- Absorbs the last `count` bytes, less than a rate, then the suffix and the final bit.
-local function pad(state: buffer, data: buffer, offset: number, count: number, rate: number, suffix: number)
-	local lanes = rshift(count, 3)
-	absorb(state, data, offset, lanes)
-	absorbLast(state, 8 * lanes, data, offset + 8 * lanes, band(count, 7), suffix)
-	-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares
-	-- a byte with the suffix. XOR it directly into the interleaved state.
-	local last = rate - 4
-	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
-	permute(state)
 end
 
 -- Writes `length` bytes to out[at] from a state that has just been permuted. Exported as
@@ -1586,11 +1569,19 @@ local function spongeInto(
 	rate: number,
 	suffix: number
 )
-	local count = if size < rate then size else size % rate
 	initialize(WORK)
-	absorbBlocks(WORK, data, offset, size - count, rate)
-	pad(WORK, data, offset + size - count, count, rate, suffix)
-	squeeze(WORK, out, at, length, rate)
+	if size >= rate then
+		local full = size - size % rate
+		absorbBlocks(WORK, data, offset, full, rate)
+		offset += full
+		size -= full
+	end
+	pad(WORK, data, offset, size, rate, suffix)
+	if length > rate then
+		squeeze(WORK, out, at, length, rate)
+	else
+		extract(WORK, out, at, length)
+	end
 	wipeAll()
 end
 
@@ -1740,7 +1731,7 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 		offset += full
 	end
 	if offset > 0 then
-		wipeShared()
+		wipeAll()
 	end
 	self._pendingLength = size - offset
 	buffer.copy(pending, 0, data, offset, size - offset)

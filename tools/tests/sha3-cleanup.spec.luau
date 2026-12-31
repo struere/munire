@@ -137,7 +137,7 @@ for index, line in sources.Sha3 do
 		table.insert(list, index)
 	end
 end
-assert(#list >= 65, `found only {#list} wipes; has the module changed shape?`)
+assert(#list >= 63, `found only {#list} wipes; has the module changed shape?`)
 for _, index in list do
 	local lines = table.clone(sources.Sha3)
 	local text = string.match(lines[index], "^%s*(.-)%s*$")

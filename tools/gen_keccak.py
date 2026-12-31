@@ -249,12 +249,18 @@ def generate():
     yield "end"
     yield "end"
     yield ""
-    yield "-- XORs in the last `count` bytes of a message, less than a lane, and the suffix after them."
-    yield "local function absorbLast(state: buffer, at: number, data: buffer, offset: number, count: number, suffix: number)"
+    yield "-- Absorbs the last `count` bytes of a message, less than a rate, then the suffix and the final"
+    yield "-- bit, and permutes."
+    yield "local function pad(state: buffer, data: buffer, offset: number, count: number, rate: number, suffix: number)"
+    yield "local lanes = rshift(count, 3)"
+    yield "local at = 8 * lanes"
+    yield "if lanes > 0 then"
+    yield "absorb(state, data, offset, lanes)"
+    yield "end"
     yield "local lo, hi, t = 0, 0, 0"
-    yield "for i = 0, count do"
+    yield "for i = at, count do"
     yield "local byte = lshift(if i == count then suffix else buffer.readu8(data, offset + i), 8 * band(i, 3))"
-    yield "if i < 4 then"
+    yield "if i < at + 4 then"
     yield "lo = bor(lo, byte)"
     yield "else"
     yield "hi = bor(hi, byte)"
@@ -263,6 +269,11 @@ def generate():
     yield from swaps("lo", "hi", reverse=True)
     yield "writeu32(state, at, bxor(readu32(state, at), lo))"
     yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), hi))"
+    yield "-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares a byte with the"
+    yield "-- suffix. XOR it directly into the interleaved state."
+    yield "local last = rate - 4"
+    yield "writeu32(state, last, bxor(readu32(state, last), 0x80000000))"
+    yield "permute(state)"
     yield "end"
     yield ""
     yield "-- Copies a seed's state and adds the bytes after the seed, then permutes. See `xofSeed`."
@@ -309,17 +320,21 @@ def generate():
     yield "end"
     yield ""
     # Inline 64-bit zero stores avoid buffer.fill C-call overhead on the native path.
-    yield "local function wipeOtherAndRc()"
-    for off in range(0, 200, 8):
-        yield f"buffer.writef64(OTHER, {off}, 0)"
+    yield "-- Clears the shared state and what a permutation leaves behind. Each store costs the interpreter"
+    yield "-- as much as a whole fill, and native code far less than one."
+    yield "local function wipeAll()"
+    yield 'if kernel == "buffer" then'
+    for name, size in (("WORK", 200), ("OTHER", 200)):
+        for off in range(0, size, 8):
+            yield f"buffer.writef64({name}, {off}, 0)"
     # Theta's corrections for columns 3 and 4 stay in locals, so only three reach the scratch.
     for off in range(0, 24, 8):
         yield f"buffer.writef64(RC, {off}, 0)"
+    yield "else"
+    yield "buffer.fill(WORK, 0, 0)"
+    yield "buffer.fill(OTHER, 0, 0)"
+    yield "buffer.fill(RC, 0, 0, 40)"
     yield "end"
-    yield ""
-    yield "local function wipeWork()"
-    for off in range(0, 200, 8):
-        yield f"buffer.writef64(WORK, {off}, 0)"
     yield "end"
 
 
