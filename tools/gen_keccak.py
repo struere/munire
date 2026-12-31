@@ -206,6 +206,13 @@ def generate():
             yield f"writeu32(state, {offset}, bnot(readu32(state, {offset})))"
     yield "end"
     yield ""
+    # Fast init for WORK in `sponge`, which is guaranteed all-zero on entry.
+    yield "local function initComplementOnly(state: buffer)"
+    for lane in sorted(INVERT):
+        yield f"writeu32(state, {8 * lane}, 0xffffffff)"
+        yield f"writeu32(state, {8 * lane + 4}, 0xffffffff)"
+    yield "end"
+    yield ""
     yield "local function permuteBuffer(state: buffer)"
     yield "local other, rc = OTHER, RC"
     yield "for round = 40, 238, 18 do"
@@ -340,7 +347,10 @@ def generate():
     yield "local function wipeScratch()"
     for off in range(0, 200, 8):
         yield f"buffer.writef64(WORK, {off}, 0)"
-    yield "wipeOtherAndRc()"
+    for off in range(0, 200, 8):
+        yield f"buffer.writef64(OTHER, {off}, 0)"
+    for off in range(0, 40, 8):
+        yield f"buffer.writef64(RC, {off}, 0)"
     yield "end"
     def extract_lane(lane, out_off, complemented):
         state_off = 8 * lane

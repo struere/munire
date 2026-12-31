@@ -123,6 +123,21 @@ local function complement(state: buffer)
 	writeu32(state, 164, bnot(readu32(state, 164)))
 end
 
+local function initComplementOnly(state: buffer)
+	writeu32(state, 8, 0xffffffff)
+	writeu32(state, 12, 0xffffffff)
+	writeu32(state, 16, 0xffffffff)
+	writeu32(state, 20, 0xffffffff)
+	writeu32(state, 64, 0xffffffff)
+	writeu32(state, 68, 0xffffffff)
+	writeu32(state, 96, 0xffffffff)
+	writeu32(state, 100, 0xffffffff)
+	writeu32(state, 136, 0xffffffff)
+	writeu32(state, 140, 0xffffffff)
+	writeu32(state, 160, 0xffffffff)
+	writeu32(state, 164, 0xffffffff)
+end
+
 local function permuteBuffer(state: buffer)
 	local other, rc = OTHER, RC
 	for round = 40, 238, 18 do
@@ -1303,7 +1318,36 @@ local function wipeScratch()
 	buffer.writef64(WORK, 176, 0)
 	buffer.writef64(WORK, 184, 0)
 	buffer.writef64(WORK, 192, 0)
-	wipeOtherAndRc()
+	buffer.writef64(OTHER, 0, 0)
+	buffer.writef64(OTHER, 8, 0)
+	buffer.writef64(OTHER, 16, 0)
+	buffer.writef64(OTHER, 24, 0)
+	buffer.writef64(OTHER, 32, 0)
+	buffer.writef64(OTHER, 40, 0)
+	buffer.writef64(OTHER, 48, 0)
+	buffer.writef64(OTHER, 56, 0)
+	buffer.writef64(OTHER, 64, 0)
+	buffer.writef64(OTHER, 72, 0)
+	buffer.writef64(OTHER, 80, 0)
+	buffer.writef64(OTHER, 88, 0)
+	buffer.writef64(OTHER, 96, 0)
+	buffer.writef64(OTHER, 104, 0)
+	buffer.writef64(OTHER, 112, 0)
+	buffer.writef64(OTHER, 120, 0)
+	buffer.writef64(OTHER, 128, 0)
+	buffer.writef64(OTHER, 136, 0)
+	buffer.writef64(OTHER, 144, 0)
+	buffer.writef64(OTHER, 152, 0)
+	buffer.writef64(OTHER, 160, 0)
+	buffer.writef64(OTHER, 168, 0)
+	buffer.writef64(OTHER, 176, 0)
+	buffer.writef64(OTHER, 184, 0)
+	buffer.writef64(OTHER, 192, 0)
+	buffer.writef64(RC, 0, 0)
+	buffer.writef64(RC, 8, 0)
+	buffer.writef64(RC, 16, 0)
+	buffer.writef64(RC, 24, 0)
+	buffer.writef64(RC, 32, 0)
 end
 
 local function extractComplemented(state: buffer, out: buffer, offset: number, count: number)
@@ -2601,8 +2645,41 @@ end
 local function sponge(data: buffer, rate: number, suffix: number, length: number): buffer
 	local out = buffer.create(length)
 	local size = buffer.len(data)
-	local count = size % rate
-	local full = size - count
+	local count, full
+	if size < rate then
+		count, full = size, 0
+	else
+		count = size % rate
+		full = size - count
+	end
+	if kernel == "buffer" then
+		-- WORK is all-zero at load and wiped by wipeScratch() on every return from sponge/digest.
+		initComplementOnly(WORK)
+		if full > 0 then
+			if rate == 72 or rate == 104 or rate == 136 or rate == 144 or rate == 168 then
+				absorbBlocksBuffer(WORK, data, 0, full, rate)
+			else
+				for pos = 0, full - 1, rate do
+					absorb(WORK, data, pos, rate)
+				end
+			end
+		end
+		absorbTailBuffer(WORK, data, full, count, rate, suffix)
+		if length > 0 then
+			if length <= rate then
+				extractComplemented(WORK, out, 0, length)
+			else
+				for outOff = 0, length - 1, rate do
+					if outOff > 0 then
+						permuteBuffer(WORK)
+					end
+					extractComplemented(WORK, out, outOff, math.min(length - outOff, rate))
+				end
+			end
+		end
+		wipeScratch()
+		return out
+	end
 	initialize(WORK)
 	if full > 0 then
 		absorbBlocks(WORK, data, 0, full, rate)
@@ -2616,8 +2693,13 @@ end
 -- scratch afterwards.
 local function xofStart(state: buffer, data: buffer, rate: number, suffix: number)
 	local size = buffer.len(data)
-	local count = size % rate
-	local full = size - count
+	local count, full
+	if size < rate then
+		count, full = size, 0
+	else
+		count = size % rate
+		full = size - count
+	end
 	initialize(state)
 	if full > 0 then
 		absorbBlocks(state, data, 0, full, rate)
