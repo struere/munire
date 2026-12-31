@@ -4,6 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.3.0 - 30 December 2026
+
 - Added `prepare(publicKey)` to the [ML-KEM](docs/API.md#ml-kem) and [ML-DSA](docs/API.md#ml-dsa)
   tables. It expands a public key once and returns an encapsulator or a verifier for repeated
   use, or `nil` for a key that `encapsulate` or `verify` would refuse on its form. Results are

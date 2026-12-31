@@ -20,17 +20,17 @@ Part of [Struere](https://github.com/struere).
 [Documentation](https://struere.github.io/munire/) · [API guide](docs/API.md) ·
 [Safe usage](docs/SAFE_USAGE.md) · [Design](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) ·
 [Changelog](CHANGELOG.md) ·
-[Release v0.2.1](https://github.com/struere/munire/releases/tag/v0.2.1)
+[Release v0.3.0](https://github.com/struere/munire/releases/tag/v0.3.0)
 
 ## Install
 
-The latest release is [v0.2.1](https://github.com/struere/munire/releases/tag/v0.2.1). Munire is not
+The latest release is [v0.3.0](https://github.com/struere/munire/releases/tag/v0.3.0). Munire is not
 in a package registry yet.
 
 ### Roblox Studio
 
 Download one of the two models attached to the
-[release](https://github.com/struere/munire/releases/tag/v0.2.1). They hold the same code:
+[release](https://github.com/struere/munire/releases/tag/v0.3.0). They hold the same code:
 
 - `Munire.rbxm`: minified, with `--!native` hints and types kept.
 - `Munire-source.rbxm`: readable source.
