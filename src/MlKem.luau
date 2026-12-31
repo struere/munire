@@ -64,54 +64,38 @@ local GAMMAS = buffer.fromstring(
 -- Inputs at most 4096 in magnitude, outputs reduced to [-1664, 1664].
 local function ntt(f: buffer, base: number)
 	for j = base, base + 120, 8 do
-		local c0 = readf64(f, j + 0)
-		local c1 = readf64(f, j + 128)
-		local c2 = readf64(f, j + 256)
-		local c3 = readf64(f, j + 384)
-		local c4 = readf64(f, j + 512)
-		local c5 = readf64(f, j + 640)
-		local c6 = readf64(f, j + 768)
-		local c7 = readf64(f, j + 896)
-		local c8 = readf64(f, j + 1024)
-		local c9 = readf64(f, j + 1152)
-		local c10 = readf64(f, j + 1280)
-		local c11 = readf64(f, j + 1408)
-		local c12 = readf64(f, j + 1536)
-		local c13 = readf64(f, j + 1664)
-		local c14 = readf64(f, j + 1792)
-		local c15 = readf64(f, j + 1920)
 		local t
-		t = c8 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c8 = c0 - t
+		local c0 = readf64(f, j + 0)
+		t = readf64(f, j + 1024) * -1600
+		local c8 = c0 - t
 		c0 += t
-		t = c9 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c9 = c1 - t
+		local c1 = readf64(f, j + 128)
+		t = readf64(f, j + 1152) * -1600
+		local c9 = c1 - t
 		c1 += t
-		t = c10 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c10 = c2 - t
+		local c2 = readf64(f, j + 256)
+		t = readf64(f, j + 1280) * -1600
+		local c10 = c2 - t
 		c2 += t
-		t = c11 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c11 = c3 - t
+		local c3 = readf64(f, j + 384)
+		t = readf64(f, j + 1408) * -1600
+		local c11 = c3 - t
 		c3 += t
-		t = c12 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c12 = c4 - t
+		local c4 = readf64(f, j + 512)
+		t = readf64(f, j + 1536) * -1600
+		local c12 = c4 - t
 		c4 += t
-		t = c13 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c13 = c5 - t
+		local c5 = readf64(f, j + 640)
+		t = readf64(f, j + 1664) * -1600
+		local c13 = c5 - t
 		c5 += t
-		t = c14 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c14 = c6 - t
+		local c6 = readf64(f, j + 768)
+		t = readf64(f, j + 1792) * -1600
+		local c14 = c6 - t
 		c6 += t
-		t = c15 * -1600
-		t -= (t * QINV + ROUND - ROUND) * Q
-		c15 = c7 - t
+		local c7 = readf64(f, j + 896)
+		t = readf64(f, j + 1920) * -1600
+		local c15 = c7 - t
 		c7 += t
 		t = c4 * -749
 		c4 = c0 - t
@@ -125,6 +109,44 @@ local function ntt(f: buffer, base: number)
 		t = c7 * -749
 		c7 = c3 - t
 		c3 += t
+		do
+			t = c2 * -687
+			local e0 = c0 + t
+			local v0 = c1 * 1062 + c3 * -543
+			local r0 = e0 + v0
+			r0 -= (r0 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 0, r0)
+			local r1 = e0 - v0
+			r1 -= (r1 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 128, r1)
+			local e1 = c0 - t
+			local v1 = c1 * -1410 + c3 * 69
+			local r2 = e1 + v1
+			r2 -= (r2 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 256, r2)
+			local r3 = e1 - v1
+			r3 -= (r3 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 384, r3)
+		end
+		do
+			t = c6 * 630
+			local e0 = c4 + t
+			local v0 = c5 * 193 + c7 * -1583
+			local r4 = e0 + v0
+			r4 -= (r4 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 512, r4)
+			local r5 = e0 - v0
+			r5 -= (r5 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 640, r5)
+			local e1 = c4 - t
+			local v1 = c5 * 797 + c7 * 569
+			local r6 = e1 + v1
+			r6 -= (r6 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 768, r6)
+			local r7 = e1 - v1
+			r7 -= (r7 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 896, r7)
+		end
 		t = c12 * -40
 		c12 = c8 - t
 		c8 += t
@@ -137,86 +159,44 @@ local function ntt(f: buffer, base: number)
 		t = c15 * -40
 		c15 = c11 - t
 		c11 += t
-		t = c2 * -687
-		c2 = c0 - t
-		c0 += t
-		t = c3 * -687
-		c3 = c1 - t
-		c1 += t
-		t = c6 * 630
-		c6 = c4 - t
-		c4 += t
-		t = c7 * 630
-		c7 = c5 - t
-		c5 += t
-		t = c10 * -1432
-		c10 = c8 - t
-		c8 += t
-		t = c11 * -1432
-		c11 = c9 - t
-		c9 += t
-		t = c14 * 848
-		c14 = c12 - t
-		c12 += t
-		t = c15 * 848
-		c15 = c13 - t
-		c13 += t
-		t = c1 * 1062
-		c1 = c0 - t
-		c0 += t
-		t = c3 * -1410
-		c3 = c2 - t
-		c2 += t
-		t = c5 * 193
-		c5 = c4 - t
-		c4 += t
-		t = c7 * 797
-		c7 = c6 - t
-		c6 += t
-		t = c9 * -543
-		c9 = c8 - t
-		c8 += t
-		t = c11 * -69
-		c11 = c10 - t
-		c10 += t
-		t = c13 * 569
-		c13 = c12 - t
-		c12 += t
-		t = c15 * -1583
-		c15 = c14 - t
-		c14 += t
-		c0 -= (c0 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
-		c1 -= (c1 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 128, c1)
-		c2 -= (c2 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 256, c2)
-		c3 -= (c3 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 384, c3)
-		c4 -= (c4 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 512, c4)
-		c5 -= (c5 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 640, c5)
-		c6 -= (c6 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 768, c6)
-		c7 -= (c7 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 896, c7)
-		c8 -= (c8 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1024, c8)
-		c9 -= (c9 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1152, c9)
-		c10 -= (c10 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1280, c10)
-		c11 -= (c11 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1408, c11)
-		c12 -= (c12 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1536, c12)
-		c13 -= (c13 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1664, c13)
-		c14 -= (c14 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1792, c14)
-		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 1920, c15)
+		do
+			t = c10 * -1432
+			local e0 = c8 + t
+			local v0 = c9 * -543 + c11 * -1410
+			local r8 = e0 + v0
+			r8 -= (r8 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1024, r8)
+			local r9 = e0 - v0
+			r9 -= (r9 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1152, r9)
+			local e1 = c8 - t
+			local v1 = c9 * -69 + c11 * 1062
+			local r10 = e1 + v1
+			r10 -= (r10 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1280, r10)
+			local r11 = e1 - v1
+			r11 -= (r11 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1408, r11)
+		end
+		do
+			t = c14 * 848
+			local e0 = c12 + t
+			local v0 = c13 * 569 + c15 * -193
+			local r12 = e0 + v0
+			r12 -= (r12 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1536, r12)
+			local r13 = e0 - v0
+			r13 -= (r13 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1664, r13)
+			local e1 = c12 - t
+			local v1 = c13 * -1583 + c15 * 797
+			local r14 = e1 + v1
+			r14 -= (r14 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1792, r14)
+			local r15 = e1 - v1
+			r15 -= (r15 * QINV + ROUND - ROUND) * Q
+			writef64(f, j + 1920, r15)
+		end
 	end
 	local zetas = FORWARD_ZETAS
 	for at = 0, 15 do

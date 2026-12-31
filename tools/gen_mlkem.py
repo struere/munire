@@ -88,29 +88,41 @@ def ntt():
     yield "local function ntt(f: buffer, base: number)"
     yield "for j = base, base + 120, 8 do"
     bounds = [NTT_INPUT] * 16
-    for m in range(16):
-        yield f"local c{m} = readf64(f, j + {128 * m})"
+    # Fuse the final two layers of each four-coefficient group. Expanding their
+    # products lets us center the combined twiddles at generation time, so no
+    # product in the first two layers needs reduction. Keep four outputs live.
     yield "local t"
-    # Layers with length 128, 64, 32 and 16. Layer one reduces its products.
-    zeta_index = 1
-    for span in (8, 4, 2, 1):
-        for start in range(0, 16, 2 * span):
-            zeta = ZETAS[zeta_index]
-            zeta_index += 1
-            for m in range(start, start + span):
-                low, high = m, m + span
-                product = check(bounds[high] * abs(zeta), EXACT, "ntt product")
-                yield f"t = c{high} * {zeta}"
-                if span == 8:
-                    line, product = reduce_line("t", product, "ntt layer 1 product")
+    for m in range(8):
+        yield f"local c{m} = readf64(f, j + {128 * m})"
+        yield f"t = readf64(f, j + {128 * (m + 8)}) * {ZETAS[1]}"
+        yield f"local c{m + 8} = c{m} - t"
+        yield f"c{m} += t"
+        bounds[m] = bounds[m + 8] = check(NTT_INPUT * (1 + abs(ZETAS[1])), EXACT, "ntt layer 1")
+    for start in (0, 8):
+        z = ZETAS[2 + start // 8]
+        for m in range(start, start + 4):
+            yield f"t = c{m + 4} * {z}"
+            yield f"c{m + 4} = c{m} - t"
+            yield f"c{m} += t"
+            bounds[m] = bounds[m + 4] = check(bounds[m] * (1 + abs(z)), EXACT, "ntt layer 2")
+        for lo in (start, start + 4):
+            z = ZETAS[4 + lo // 4]
+            a, b = ZETAS[8 + lo // 2 : 10 + lo // 2]
+            yield "do"
+            yield f"t = c{lo + 2} * {z}"
+            for i, (sign, factor) in enumerate((("+", a), ("-", b))):
+                # Even part c0 +/- z*c2, odd part w*(c1 +/- z*c3).
+                cross = centered((z if i == 0 else -z) * factor)
+                yield f"local e{i} = c{lo} {sign} t"
+                yield f"local v{i} = c{lo + 1} * {factor} + c{lo + 3} * {cross}"
+                bound = check(bounds[lo] * (1 + abs(z) + abs(factor) + abs(cross)), EXACT, "ntt fused layers")
+                for u, op in enumerate(("+", "-")):
+                    idx = lo + 2 * i + u
+                    yield f"local r{idx} = e{i} {op} v{i}"
+                    line, _ = reduce_line(f"r{idx}", bound, "ntt pass one output")
                     yield line
-                yield f"c{high} = c{low} - t"
-                yield f"c{low} += t"
-                bounds[low] = bounds[high] = check(bounds[low] + product, EXACT, "ntt sum")
-    for m in range(16):
-        line, bounds[m] = reduce_line(f"c{m}", bounds[m], "ntt pass one output")
-        yield line
-        yield f"writef64(f, j + {128 * m}, c{m})"
+                    yield f"writef64(f, j + {128 * idx}, r{idx})"
+            yield "end"
     yield "end"
     # Layers with length 8, 4 and 2. Block b uses zetas 16 + b, 32 + 2b, 33 + 2b and 64 + 4b to
     # 67 + 4b, stored in that order.
