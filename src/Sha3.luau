@@ -123,21 +123,6 @@ local function complement(state: buffer)
 	writeu32(state, 164, bnot(readu32(state, 164)))
 end
 
-local function initComplementOnly(state: buffer)
-	writeu32(state, 8, 0xffffffff)
-	writeu32(state, 12, 0xffffffff)
-	writeu32(state, 16, 0xffffffff)
-	writeu32(state, 20, 0xffffffff)
-	writeu32(state, 64, 0xffffffff)
-	writeu32(state, 68, 0xffffffff)
-	writeu32(state, 96, 0xffffffff)
-	writeu32(state, 100, 0xffffffff)
-	writeu32(state, 136, 0xffffffff)
-	writeu32(state, 140, 0xffffffff)
-	writeu32(state, 160, 0xffffffff)
-	writeu32(state, 164, 0xffffffff)
-end
-
 local function permuteBuffer(state: buffer)
 	local other, rc = OTHER, RC
 	for round = 40, 238, 18 do
@@ -2653,8 +2638,9 @@ local function sponge(data: buffer, rate: number, suffix: number, length: number
 		full = size - count
 	end
 	if kernel == "buffer" then
-		-- WORK is all-zero at load and wiped by wipeScratch() on every return from sponge/digest.
-		initComplementOnly(WORK)
+		-- Set every lane, so a call that was interrupted (a Roblox script timeout can stop a
+		-- long hash anywhere) cannot leave state behind for the next one.
+		initialize(WORK)
 		if full > 0 then
 			if rate == 72 or rate == 104 or rate == 136 or rate == 144 or rate == 168 then
 				absorbBlocksBuffer(WORK, data, 0, full, rate)

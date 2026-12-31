@@ -206,13 +206,6 @@ def generate():
             yield f"writeu32(state, {offset}, bnot(readu32(state, {offset})))"
     yield "end"
     yield ""
-    # Fast init for WORK in `sponge`, which is guaranteed all-zero on entry.
-    yield "local function initComplementOnly(state: buffer)"
-    for lane in sorted(INVERT):
-        yield f"writeu32(state, {8 * lane}, 0xffffffff)"
-        yield f"writeu32(state, {8 * lane + 4}, 0xffffffff)"
-    yield "end"
-    yield ""
     yield "local function permuteBuffer(state: buffer)"
     yield "local other, rc = OTHER, RC"
     yield "for round = 40, 238, 18 do"
