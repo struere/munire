@@ -663,6 +663,81 @@ local function intt(f: buffer, base: number)
 	end
 end
 
+-- ByteEncode_12 of a centered transform output.
+local function encodeSecret12(out: buffer, at: number, f: buffer, base: number)
+	for i = 0, 31 do
+		local j, o = base + i * 64, at + i * 12
+		local x0 = readf64(f, j + 0)
+		local c0 = bor(x0 + band(arshift(x0, 31), Q), 0)
+		local x1 = readf64(f, j + 8)
+		local c1 = bor(x1 + band(arshift(x1, 31), Q), 0)
+		local x2 = readf64(f, j + 16)
+		local c2 = bor(x2 + band(arshift(x2, 31), Q), 0)
+		local x3 = readf64(f, j + 24)
+		local c3 = bor(x3 + band(arshift(x3, 31), Q), 0)
+		local x4 = readf64(f, j + 32)
+		local c4 = bor(x4 + band(arshift(x4, 31), Q), 0)
+		local x5 = readf64(f, j + 40)
+		local c5 = bor(x5 + band(arshift(x5, 31), Q), 0)
+		local x6 = readf64(f, j + 48)
+		local c6 = bor(x6 + band(arshift(x6, 31), Q), 0)
+		local x7 = readf64(f, j + 56)
+		local c7 = bor(x7 + band(arshift(x7, 31), Q), 0)
+		writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))
+		writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))
+		writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))
+	end
+end
+
+-- ByteEncode_12 of the accumulated public polynomial, reduced here once.
+local function encode12(out: buffer, at: number, f: buffer, base: number)
+	for i = 0, 31 do
+		local j, o = base + i * 64, at + i * 12
+		local x0 = readf64(f, j + 0)
+		x0 -= (x0 * QINV + ROUND - ROUND) * Q
+		local c0 = bor(x0 + band(arshift(x0, 31), Q), 0)
+		local x1 = readf64(f, j + 8)
+		x1 -= (x1 * QINV + ROUND - ROUND) * Q
+		local c1 = bor(x1 + band(arshift(x1, 31), Q), 0)
+		local x2 = readf64(f, j + 16)
+		x2 -= (x2 * QINV + ROUND - ROUND) * Q
+		local c2 = bor(x2 + band(arshift(x2, 31), Q), 0)
+		local x3 = readf64(f, j + 24)
+		x3 -= (x3 * QINV + ROUND - ROUND) * Q
+		local c3 = bor(x3 + band(arshift(x3, 31), Q), 0)
+		local x4 = readf64(f, j + 32)
+		x4 -= (x4 * QINV + ROUND - ROUND) * Q
+		local c4 = bor(x4 + band(arshift(x4, 31), Q), 0)
+		local x5 = readf64(f, j + 40)
+		x5 -= (x5 * QINV + ROUND - ROUND) * Q
+		local c5 = bor(x5 + band(arshift(x5, 31), Q), 0)
+		local x6 = readf64(f, j + 48)
+		x6 -= (x6 * QINV + ROUND - ROUND) * Q
+		local c6 = bor(x6 + band(arshift(x6, 31), Q), 0)
+		local x7 = readf64(f, j + 56)
+		x7 -= (x7 * QINV + ROUND - ROUND) * Q
+		local c7 = bor(x7 + band(arshift(x7, 31), Q), 0)
+		writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))
+		writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))
+		writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))
+	end
+end
+
+-- ByteDecode_12 into pairs of 16-bit slots, preserving all 12 bits of each value.
+local function decode12(f: buffer, base: number, data: buffer, at: number)
+	for i = 0, 31 do
+		local j, o = base + i * 16, at + i * 12
+		local w0 = readu32(data, o + 0)
+		writeu32(f, j + 0, bor(band(w0, 4095), lshift(band(w0, 0xfff000), 4)))
+		local w1 = readu32(data, o + 3)
+		writeu32(f, j + 4, bor(band(w1, 4095), lshift(band(w1, 0xfff000), 4)))
+		local w2 = readu32(data, o + 6)
+		writeu32(f, j + 8, bor(band(w2, 4095), lshift(band(w2, 0xfff000), 4)))
+		writeu16(f, j + 12, band(readu16(data, o + 9), 4095))
+		writeu16(f, j + 14, rshift(readu16(data, o + 10), 4))
+	end
+end
+
 -- Compress_4, then ByteEncode_4, for one polynomial. Inputs below 2^46 in magnitude.
 local function compress4(out: buffer, at: number, f: buffer, base: number)
 	for g = 0, 31 do
@@ -964,29 +1039,6 @@ end
 
 -- Encoding ---------------------------------------------------------------------------------
 
--- ByteEncode_12 of the canonical residues. Inputs below 2^50 in magnitude.
-local function encode12(out: buffer, at: number, f: buffer, base: number)
-	for i = 0, 127 do
-		local x0, x1 = readf64(f, base + i * 16), readf64(f, base + i * 16 + 8)
-		x0 -= (x0 * QINV + ROUND - ROUND) * Q
-		x1 -= (x1 * QINV + ROUND - ROUND) * Q
-		x0 += band(arshift(x0, 31), Q)
-		x1 += band(arshift(x1, 31), Q)
-		local o = at + i * 3
-		writeu16(out, o, bor(x0, lshift(band(x1, 15), 12)))
-		writeu8(out, o + 2, rshift(x1, 4))
-	end
-end
-
--- ByteDecode_12, leaving values from 0 to 4,095. Only used for keys that passed their checks.
-local function decode12(f: buffer, base: number, data: buffer, at: number)
-	for i = 0, 127 do
-		local o = at + i * 3
-		writeu16(f, base + i * 4, band(readu16(data, o), 0xfff))
-		writeu16(f, base + i * 4 + 2, rshift(readu16(data, o + 1), 4))
-	end
-end
-
 -- Section 7.2, modulus check: every 12-bit value in the encoded vector is below q. Public.
 local function reduced(data: buffer, at: number, length: number): boolean
 	for o = at, at + length - 3, 3 do
@@ -1166,7 +1218,7 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	for j = 0, k - 1 do
 		sampleCbd(work, j * POLY, rhoSigma, 32, j, set.eta1)
 		ntt(work, j * POLY)
-		encode12(dk, 384 * j, work, j * POLY)
+		encodeSecret12(dk, 384 * j, work, j * POLY)
 	end
 	for i = 0, k - 1 do
 		buffer.fill(work, acc, 0, POLY)

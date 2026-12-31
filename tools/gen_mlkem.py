@@ -316,6 +316,46 @@ def decompress(d: int):
     yield "end"
 
 
+def encode12(secret: bool):
+    # A secret polynomial came straight from ntt and is already centered. The public
+    # polynomial also includes the sum of up to four products (see multiplyAdd).
+    bound = HALF if secret else HALF + 4 * 4095 * HALF * (1 + HALF)
+    if secret:
+        yield "-- ByteEncode_12 of a centered transform output."
+    else:
+        yield "-- ByteEncode_12 of the accumulated public polynomial, reduced here once."
+    name = "encodeSecret12" if secret else "encode12"
+    yield f"local function {name}(out: buffer, at: number, f: buffer, base: number)"
+    yield "for i = 0, 31 do"
+    yield "local j, o = base + i * 64, at + i * 12"
+    for i in range(8):
+        yield f"local x{i} = readf64(f, j + {8 * i})"
+        if not secret:
+            yield reduce_line(f"x{i}", bound, "encode12")[0]
+        yield f"local c{i} = bor(x{i} + band(arshift(x{i}, 31), Q), 0)"
+    yield "writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))"
+    yield "writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))"
+    yield "writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))"
+    yield "end"
+    yield "end"
+
+
+def decode12():
+    yield "-- ByteDecode_12 into pairs of 16-bit slots, preserving all 12 bits of each value."
+    yield "local function decode12(f: buffer, base: number, data: buffer, at: number)"
+    yield "for i = 0, 31 do"
+    yield "local j, o = base + i * 16, at + i * 12"
+    for i in range(4):
+        if i < 3:
+            yield f"local w{i} = readu32(data, o + {i * 3})"
+            yield f"writeu32(f, j + {i * 4}, bor(band(w{i}, 4095), lshift(band(w{i}, 0xfff000), 4)))"
+        else:
+            yield "writeu16(f, j + 12, band(readu16(data, o + 9), 4095))"
+            yield "writeu16(f, j + 14, rshift(readu16(data, o + 10), 4))"
+    yield "end"
+    yield "end"
+
+
 def generate():
     yield f"local FORWARD_ZETAS = buffer.fromstring({int16_string(forward_table())})"
     yield f"local INVERSE_ZETAS = buffer.fromstring({int16_string(inverse_table())})"
@@ -325,6 +365,12 @@ def generate():
     yield from ntt()
     yield ""
     yield from intt()
+    yield ""
+    yield from encode12(True)
+    yield ""
+    yield from encode12(False)
+    yield ""
+    yield from decode12()
     for d in (4, 5, 10, 11):
         yield ""
         yield from compress(d)
