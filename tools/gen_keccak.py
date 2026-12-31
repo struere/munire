@@ -41,12 +41,17 @@ def read(x, y, plane):
     return f"readu32(state, {8 * (5 * y + x) + 4 * plane})"
 
 
-def shuffle(word, reverse=False):
-    # Gather even and odd bits into separate 16-bit halves, or undo the swaps.
-    masks = [(1, 0x22222222), (2, 0x0c0c0c0c), (4, 0x00f000f0), (8, 0x0000ff00)]
-    for shift, mask in reversed(masks) if reverse else masks:
-        yield f"t = band(bxor({word}, rshift({word}, {shift})), 0x{mask:08x})"
-        yield f"{word} = bxor({word}, t, lshift(t, {shift}))"
+def swaps(low, high, reverse=False):
+    # Between a lane's even and odd words and its low and high ones. A bit's place is six index
+    # bits, one choosing the word, and the conversion rotates the six. A rotation is five
+    # exchanges that all include the word bit, and each exchange is one swap of bits between the
+    # two words: half the work of moving the bits within each word. Low and high start as even
+    # and odd, or the other way in reverse.
+    steps = [(1 << i, sum(1 << b for b in range(32) if not b >> i & 1)) for i in range(5)]
+    for shift, mask in reversed(steps) if reverse else steps:
+        yield f"t = band(bxor(rshift({low}, {shift}), {high}), 0x{mask:08x})"
+        yield f"{high} = bxor({high}, t)"
+        yield f"{low} = bxor({low}, lshift(t, {shift}))"
 
 
 # Keccak lane complementing. Store these six lanes inverted between rounds to
@@ -199,13 +204,6 @@ def generate():
             yield f"buffer.writef64(state, {8 * lane}, 0)"
     yield "end"
     yield ""
-    yield "-- Convert only when crossing between permutation and output."
-    yield "local function complement(state: buffer)"
-    for lane in sorted(INVERT):
-        for offset in (8 * lane, 8 * lane + 4):
-            yield f"writeu32(state, {offset}, bnot(readu32(state, {offset})))"
-    yield "end"
-    yield ""
     yield "local function permuteBuffer(state: buffer)"
     yield "local other, rc = OTHER, RC"
     yield "for round = 40, 238, 18 do"
@@ -215,134 +213,99 @@ def generate():
     yield "end"
     yield "end"
 
-    # Keep the conversions inline. A call for each 32-bit word dominates absorption.
-    def absorb_lane(offset_expr, state_off):
-        state_off2 = str(state_off + 4) if isinstance(state_off, int) else f"{state_off} + 4"
+    # Runs of lanes ending where a rate or a common length does, so that each length runs
+    # straight through constant offsets. A loop takes any lanes between the ends.
+    def runs(stops, lane, skip=None):
+        start = 0
+        for stop in stops:
+            yield f"if lanes >= {stop} then"
+            for i in range(start, stop):
+                yield from lane(i)
+            if skip is None:
+                yield f"done = {stop}"
+            else:
+                yield f"if {skip} == {8 * stop} then return end"
+                yield f"done = {stop}"
+            start = stop
+        yield from ["end"] * len(stops)
+
+    # Keep the conversions inline. A call for each lane would dominate absorption.
+    def absorb_lane(at, state_at):
         yield "do"
-        yield f"local lo, hi = readu32(data, {offset_expr}), readu32(data, {offset_expr} + 4)"
-        yield "local t"
-        yield from shuffle("lo")
-        yield from shuffle("hi")
-        yield f"writeu32(state, {state_off}, bxor(readu32(state, {state_off}), band(lo, 0xffff), lshift(hi, 16)))"
-        yield f"writeu32(state, {state_off2}, bxor(readu32(state, {state_off2}), rshift(lo, 16), band(hi, 0xffff0000)))"
+        yield f"local lo, hi, t = readu32(data, {at}), readu32(data, {at} + 4), 0"
+        yield from swaps("lo", "hi", reverse=True)
+        yield f"writeu32(state, {state_at}, bxor(readu32(state, {state_at}), lo))"
+        yield f"writeu32(state, {state_at} + 4, bxor(readu32(state, {state_at} + 4), hi))"
         yield "end"
 
     yield ""
     yield "-- XORs whole lanes of `data` into the state, without permuting."
-    yield "local function mix(state: buffer, data: buffer, offset: number, length: number)"
-    yield "for i = 0, length - 1, 8 do"
-    yield from absorb_lane("offset + i", "i")
+    yield "local function absorb(state: buffer, data: buffer, offset: number, lanes: number)"
+    yield "local done = 0"
+    yield from runs((4, 8, 9, 13, 17, 18, 21), lambda i: absorb_lane(f"offset + {8 * i}", 8 * i))
+    yield "for at = 8 * done, 8 * lanes - 8, 8 do"
+    yield from absorb_lane("offset + at", "at")
     yield "end"
+    yield "end"
+    yield ""
+    yield "-- XORs in the last `count` bytes of a message, less than a lane, and the suffix after them."
+    yield "local function absorbLast(state: buffer, at: number, data: buffer, offset: number, count: number, suffix: number)"
+    yield "local lo, hi, t = 0, 0, 0"
+    yield "for i = 0, count do"
+    yield "local byte = lshift(if i == count then suffix else buffer.readu8(data, offset + i), 8 * band(i, 3))"
+    yield "if i < 4 then"
+    yield "lo = bor(lo, byte)"
+    yield "else"
+    yield "hi = bor(hi, byte)"
+    yield "end"
+    yield "end"
+    yield from swaps("lo", "hi", reverse=True)
+    yield "writeu32(state, at, bxor(readu32(state, at), lo))"
+    yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), hi))"
     yield "end"
     yield ""
     yield "-- Copies a seed's state and adds the bytes after the seed, then permutes. See `xofSeed`."
     yield "local function xofFork(state: buffer, seeded: buffer, at: number, tail: number)"
     yield "buffer.copy(state, 0, seeded)"
-    yield "local lo, t = tail, 0"
-    yield from shuffle("lo")
-    yield "writeu32(state, at, bxor(readu32(state, at), band(lo, 0xffff)))"
-    yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), rshift(lo, 16)))"
+    yield "local lo, hi, t = tail, 0, 0"
+    yield from swaps("lo", "hi", reverse=True)
+    yield "writeu32(state, at, bxor(readu32(state, at), lo))"
+    yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), hi))"
     yield "permute(state)"
     yield "end"
     yield ""
-    yield "local function absorb(state: buffer, data: buffer, offset: number, length: number)"
-    yield "mix(state, data, offset, length)"
-    yield "permute(state)"
-    yield "end"
-    yield ""
-    # Unrolled full-block absorption for the native kernel; calls permuteBuffer directly.
-    yield "local function absorbBlocksBuffer(state: buffer, data: buffer, offset: number, length: number, rate: number)"
-    yield "for pos = offset, offset + length - 1, rate do"
-    for lane in range(9):
-        yield from absorb_lane(f"pos + {8 * lane}" if lane else "pos", 8 * lane)
-    yield "if rate >= 104 then"
-    for lane in range(9, 13):
-        yield from absorb_lane(f"pos + {8 * lane}", 8 * lane)
-    yield "if rate >= 136 then"
-    for lane in range(13, 17):
-        yield from absorb_lane(f"pos + {8 * lane}", 8 * lane)
-    yield "if rate >= 144 then"
-    yield from absorb_lane(f"pos + {8 * 17}", 8 * 17)
-    yield "if rate >= 168 then"
-    for lane in range(18, 21):
-        yield from absorb_lane(f"pos + {8 * lane}", 8 * lane)
-    yield "end"
-    yield "end"
-    yield "end"
-    yield "end"
-    yield "permuteBuffer(state)"
-    yield "end"
-    yield "end"
 
-    yield ""
-    # Absorb the final partial block (0 <= count < rate) directly from `data`, append
-    # `suffix` and the final rate bit, and run `permuteBuffer` without copying through TAIL.
-    yield "local function absorbTailBuffer(state: buffer, data: buffer, offset: number, count: number, rate: number, suffix: number)"
-    yield "local fullLanes = rshift(count, 3)"
-    yield "local endOff = lshift(fullLanes, 3)"
-    yield "local end4 = band(endOff, 0xffffffe0)"
-    yield "local pos = offset"
-    yield "local laneOff = 0"
-    yield "while laneOff < end4 do"
-    for k in range(4):
-        yield from absorb_lane(f"pos + {8 * k}" if k else "pos", f"laneOff + {8 * k}" if k else "laneOff")
-    yield "pos += 32"
-    yield "laneOff += 32"
-    yield "end"
-    yield "while laneOff < endOff do"
-    yield from absorb_lane("pos", "laneOff")
-    yield "pos += 8"
-    yield "laneOff += 8"
-    yield "end"
-    yield "local rem = count - endOff"
-    yield "if rem == 0 then"
-    yield "local domE, domO"
-    yield "if suffix == 0x06 then"
-    yield "domE, domO = 2, 1"
-    yield "elseif suffix == 0x1f then"
-    yield "domE, domO = 7, 3"
-    yield "elseif suffix == 0x04 then"
-    yield "domE, domO = 2, 0"
-    yield "else"
-    yield "local lo = suffix"
-    yield "local t"
-    yield from shuffle("lo")
-    yield "domE, domO = band(lo, 0xffff), rshift(lo, 16)"
-    yield "end"
-    yield "writeu32(state, laneOff, bxor(readu32(state, laneOff), domE))"
-    yield "writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), domO))"
-    yield "elseif rem >= 4 then"
-    yield "local lo = readu32(data, pos)"
-    yield "local hi = 0"
-    yield "local shift = 0"
-    yield "for idx = 4, rem - 1 do"
-    yield "hi = bor(hi, lshift(buffer.readu8(data, pos + idx), shift))"
-    yield "shift += 8"
-    yield "end"
-    yield "hi = bor(hi, lshift(suffix, shift))"
-    yield "local t"
-    yield from shuffle("lo")
-    yield from shuffle("hi")
-    yield "writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff), lshift(hi, 16)))"
-    yield "writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16), band(hi, 0xffff0000)))"
-    yield "else"
-    yield "local lo = 0"
-    yield "local shift = 0"
-    yield "for idx = 0, rem - 1 do"
-    yield "lo = bor(lo, lshift(buffer.readu8(data, pos + idx), shift))"
-    yield "shift += 8"
-    yield "end"
-    yield "lo = bor(lo, lshift(suffix, shift))"
-    yield "local t"
-    yield from shuffle("lo")
-    yield "writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff)))"
-    yield "writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16)))"
-    yield "end"
-    yield "local last = rate - 4"
-    yield "writeu32(state, last, bxor(readu32(state, last), 0x80000000))"
-    yield "permuteBuffer(state)"
-    yield "end"
+    def extract_lane(lane):
+        words = [f"readu32(state, {8 * lane + 4 * p})" for p in range(2)]
+        if lane in INVERT:
+            words = [f"bnot({word})" for word in words]
+        yield "do"
+        yield f"local lo, hi, t = {', '.join(words)}, 0"
+        yield from swaps("lo", "hi")
+        yield f"writeu32(out, offset + {8 * lane}, lo)"
+        yield f"writeu32(out, offset + {8 * lane + 4}, hi)"
+        yield "end"
 
+    yield "-- Writes the first `count` bytes of the state, at most a rate, to out[offset]. Takes the same"
+    yield "-- steps whatever the bytes are, and leaves the state as it is."
+    yield "local function extract(state: buffer, out: buffer, offset: number, count: number)"
+    yield "local lanes, done = rshift(count, 3), 0"
+    yield from runs((4, 8, 16, 17, 21), extract_lane, "count")
+    yield "for lane = done, rshift(count + 7, 3) - 1 do"
+    yield "local at = 8 * lane"
+    yield f"local mask = bit32.arshift(lshift(0x{sum(1 << i for i in INVERT):x}, 31 - lane), 31)"
+    yield "local lo, hi, t = bxor(readu32(state, at), mask), bxor(readu32(state, at + 4), mask), 0"
+    yield from swaps("lo", "hi")
+    yield "if lane < lanes then"
+    yield "writeu32(out, offset + at, lo)"
+    yield "writeu32(out, offset + at + 4, hi)"
+    yield "else"
+    yield "for i = 0, count - at - 1 do"
+    yield "buffer.writeu8(out, offset + at + i, rshift(if i < 4 then lo else hi, 8 * band(i, 3)))"
+    yield "end"
+    yield "end"
+    yield "end"
+    yield "end"
     yield ""
     # Inline 64-bit zero stores avoid buffer.fill C-call overhead on the native path.
     yield "local function wipeOtherAndRc()"
@@ -352,135 +315,9 @@ def generate():
         yield f"buffer.writef64(RC, {off}, 0)"
     yield "end"
     yield ""
-    yield "local function wipeScratch()"
+    yield "local function wipeWork()"
     for off in range(0, 200, 8):
         yield f"buffer.writef64(WORK, {off}, 0)"
-    for off in range(0, 200, 8):
-        yield f"buffer.writef64(OTHER, {off}, 0)"
-    for off in range(0, 40, 8):
-        yield f"buffer.writef64(RC, {off}, 0)"
-    yield "end"
-    def extract_lane(lane, out_off, complemented):
-        state_off = 8 * lane
-        if complemented and lane in INVERT:
-            yield f"local e, o = bnot(readu32(state, {state_off})), bnot(readu32(state, {state_off + 4}))"
-        else:
-            yield f"local e, o = readu32(state, {state_off}), readu32(state, {state_off + 4})"
-        yield "local lo = bor(band(e, 0xffff), lshift(o, 16))"
-        yield "local hi = bor(rshift(e, 16), band(o, 0xffff0000))"
-        yield "local t"
-        yield from shuffle("lo", reverse=True)
-        yield from shuffle("hi", reverse=True)
-        yield f"writeu32(out, {out_off}, lo)"
-        yield f"writeu32(out, {out_off} + 4, hi)"
-
-    def emit_extract(fn_name, complemented):
-        inv_mask = sum(1 << i for i in INVERT)
-        yield ""
-        yield f"local function {fn_name}(state: buffer, out: buffer, offset: number, count: number)"
-        yield "local fullLanes = rshift(count, 3)"
-        yield "local doneLanes = 0"
-        yield "if fullLanes >= 4 then"
-        for lane in range(4):
-            yield "do"
-            yield from extract_lane(lane, "offset" if lane == 0 else f"offset + {8 * lane}", complemented)
-            yield "end"
-        yield "if count == 32 then return end"
-        yield "doneLanes = 4"
-        yield "if fullLanes >= 8 then"
-        for lane in range(4, 8):
-            yield "do"
-            yield from extract_lane(lane, f"offset + {8 * lane}", complemented)
-            yield "end"
-        yield "if count == 64 then return end"
-        yield "doneLanes = 8"
-        yield "if fullLanes >= 16 then"
-        for lane in range(8, 16):
-            yield "do"
-            yield from extract_lane(lane, f"offset + {8 * lane}", complemented)
-            yield "end"
-        yield "if count == 128 then return end"
-        yield "doneLanes = 16"
-        yield "if fullLanes >= 17 then"
-        yield "do"
-        yield from extract_lane(16, "offset + 128", complemented)
-        yield "end"
-        yield "if count == 136 then return end"
-        yield "doneLanes = 17"
-        yield "if fullLanes >= 21 then"
-        for lane in range(17, 21):
-            yield "do"
-            yield from extract_lane(lane, f"offset + {8 * lane}", complemented)
-            yield "end"
-        yield "if count == 168 then return end"
-        yield "doneLanes = 21"
-        yield "end"
-        yield "end"
-        yield "end"
-        yield "end"
-        yield "end"
-        yield "local remaining = count - lshift(fullLanes, 3)"
-        yield "local endLane = if remaining > 0 then fullLanes + 1 else fullLanes"
-        yield "for lane = doneLanes, endLane - 1 do"
-        yield "local stateOff = lshift(lane, 3)"
-        yield "local outPos = offset + stateOff"
-        if complemented:
-            # Constant-time mask selects complemented lanes without branching on state.
-            yield f"local mask = bit32.arshift(lshift(rshift(0x{inv_mask:06x}, lane), 31), 31)"
-            yield "local e = bxor(readu32(state, stateOff), mask)"
-            yield "local o = bxor(readu32(state, stateOff + 4), mask)"
-        else:
-            yield "local e, o = readu32(state, stateOff), readu32(state, stateOff + 4)"
-        yield "local lo = bor(band(e, 0xffff), lshift(o, 16))"
-        yield "local t"
-        yield from shuffle("lo", reverse=True)
-        yield "local isFull = lane < fullLanes"
-        yield "if isFull or remaining >= 4 then"
-        yield "writeu32(out, outPos, lo)"
-        yield "if isFull or remaining > 4 then"
-        yield "local hi = bor(rshift(e, 16), band(o, 0xffff0000))"
-        yield from shuffle("hi", reverse=True)
-        yield "if isFull then"
-        yield "writeu32(out, outPos + 4, hi)"
-        yield "else"
-        yield "for idx = 0, remaining - 5 do"
-        yield "buffer.writeu8(out, outPos + 4 + idx, rshift(hi, idx * 8))"
-        yield "end"
-        yield "end"
-        yield "end"
-        yield "else"
-        yield "for idx = 0, remaining - 1 do"
-        yield "buffer.writeu8(out, outPos + idx, rshift(lo, idx * 8))"
-        yield "end"
-        yield "end"
-        yield "end"
-        yield "end"
-
-    yield from emit_extract("extractComplemented", True)
-
-    yield ""
-    yield "local function squeeze(state: buffer, out: buffer, rate: number)"
-    yield "local length = buffer.len(out)"
-    yield "local tail = TAIL"
-    yield "for offset = 0, length - 1, rate do"
-    yield "if offset > 0 then"
-    yield "complement(state)"
-    yield "permute(state)"
-    yield "end"
-    yield "complement(state)"
-    yield "local count = math.min(length - offset, rate)"
-    yield "for i = 0, count - 1, 8 do"
-    yield "local e, o = readu32(state, i), readu32(state, i + 4)"
-    yield "local lo = bor(band(e, 0xffff), lshift(o, 16))"
-    yield "local hi = bor(rshift(e, 16), band(o, 0xffff0000))"
-    yield "local t"
-    yield from shuffle("lo", reverse=True)
-    yield from shuffle("hi", reverse=True)
-    yield "writeu32(tail, i, lo)"
-    yield "writeu32(tail, i + 4, hi)"
-    yield "end"
-    yield "buffer.copy(out, offset, tail, 0, count)"
-    yield "end"
     yield "end"
 
 

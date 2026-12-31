@@ -22,7 +22,6 @@ local MlDsaScratch = {}
 MlDsaScratch.LAYOUT = {
 	{ "Sha3 WORK", 200 },
 	{ "Sha3 OTHER", 200 },
-	{ "Sha3 TAIL", 168 },
 	{ "Sha3 RC", 256 },
 	{ "Sha3 KMAC_NAME", 4 },
 	{ "XOF_STATE", 200 },
