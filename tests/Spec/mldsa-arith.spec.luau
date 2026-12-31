@@ -54,51 +54,72 @@ for _, k in multiples do
 	end
 end
 
--- Exhaustive sweep over all 8,380,417 residues in [0, q):
---   1. canonical(centered) recovers r;
+-- Exhaustive sweep over all 8,380,417 residues, centered as the transforms leave them:
+--   1. adding q to a negative one gives the residue r in [0, q);
 --   2. Power2Round (Algorithm 35): r = r1 * 2^13 + r0 with -4096 < r0 <= 4096;
 --   3. Decompose (Algorithm 36) for both gamma2 = (q - 1) / 32 = 261888 and
---      gamma2 = (q - 1) / 88 = 95232, matching the integer specification on every residue.
-for r = 0, Q - 1 do
-	local c = if r > HALF then r - Q else r
-	assert(c + band(arshift(c, 31), Q) == r)
+--      gamma2 = (q - 1) / 88 = 95232, against the integer definition: the high part r1, and
+--      4 r0 - (r1 ~= 0) for the low part r0, whose sign must also be that of r0.
+local INV88 = (1 - 2 ^ -30) / 190464
+local INV32 = (1 - 2 ^ -30) / 523776
+for x = -HALF, HALF do
+	local r = x + band(arshift(x, 31), Q)
+	assert(r == (if x < 0 then x + Q else x))
 
-	-- Power2Round, including keyPair's wrap of r == Q to 0.
 	local t1 = rshift(r + 4095, 13)
 	local t0 = r - lshift(t1, 13)
 	assert(t1 * 8192 + t0 == r and t0 > -4096 and t0 <= 4096)
 
-	-- Decompose for gamma2 = 261888 (2 * gamma2 = 523776, m = 16).
-	local r1_32 = band(rshift(rshift(r + 127, 7) * 1025 + 2097152, 22), 15)
-	local raw0_32 = r - r1_32 * 523776
-	local r0_32 = raw0_32 - band(arshift(4190208 - raw0_32, 31), Q)
-	assert((raw0_32 > 0 and raw0_32 <= HALF) == (r0_32 > 0))
-	if r >= Q - 261888 then
-		assert(r1_32 == 0 and r0_32 == r - Q and r0_32 >= -261888 and r0_32 < 0)
-	else
-		assert(r1_32 >= 0 and r1_32 < 16 and r == r1_32 * 523776 + r0_32)
-		assert(r0_32 > -261888 and r0_32 <= 261888)
+	-- gamma2 = 95232 (2 * gamma2 = 190464, m = 44).
+	local low = r % 190464
+	low = if low > 95232 then low - 190464 else low
+	local high = (r - low) // 190464
+	if high == 44 then
+		high, low = 0, low - 1
 	end
+	local k = x * INV88 + ROUND - ROUND
+	local n = bor(k, 0)
+	assert(bor(n + band(arshift(n, 31), 44), 0) == high)
+	local s = x * 4 - k * 761856 + band(rshift(n, 29), 4) - rshift(bor(n, -k), 31)
+	assert(s == 4 * low - (if high ~= 0 then 1 else 0) and (s > 0) == (low > 0))
 
-	-- Decompose for gamma2 = 95232 (2 * gamma2 = 190464, m = 44).
-	local q88 = rshift(rshift(r + 127, 7) * 11275 + 8388608, 24)
-	local r1_88 = bxor(q88, band(arshift(43 - q88, 31), q88))
-	local raw0_88 = r - r1_88 * 190464
-	local r0_88 = raw0_88 - band(arshift(4190208 - raw0_88, 31), Q)
-	assert((raw0_88 > 0 and raw0_88 <= HALF) == (r0_88 > 0))
-	if r >= Q - 95232 then
-		assert(r1_88 == 0 and r0_88 == r - Q and r0_88 >= -95232 and r0_88 < 0)
-	else
-		assert(r1_88 >= 0 and r1_88 < 44 and r == r1_88 * 190464 + r0_88)
-		assert(r0_88 > -95232 and r0_88 <= 95232)
+	-- gamma2 = 261888 (2 * gamma2 = 523776, m = 16).
+	low = r % 523776
+	low = if low > 261888 then low - 523776 else low
+	high = (r - low) // 523776
+	if high == 16 then
+		high, low = 0, low - 1
 	end
+	k = x * INV32 + ROUND - ROUND
+	n = bor(k, 0)
+	assert(band(n, 15) == high)
+	s = x * 4 - k * 2095104 + band(rshift(n, 29), 4) - rshift(bor(n, -k), 31)
+	assert(s == 4 * low - (if high ~= 0 then 1 else 0) and (s > 0) == (low > 0))
 end
 checked += Q
 
--- Power2Round's canonical sum wrap when readf64(acc) + readf64(s2) == Q.
-for sum = 0, Q + 4 do
-	local t = sum - band(arshift(Q - 1 - sum, 31), Q)
-	assert(t == sum % Q)
+-- Key generation adds s2, of magnitude at most 4, to a centered residue before Power2Round. The
+-- sum stays strictly between -q and q, so adding q to a negative one still gives [0, q).
+for s2 = -4, 4 do
+	for _, x in { -HALF, -HALF + 1, -5, -4, -3, -2, -1, 0, 1, 2, 3, 4, 5, HALF - 1, HALF } do
+		local sum = x + s2
+		assert(sum + band(arshift(sum, 31), Q) == sum % Q)
+	end
+end
+
+-- Signing gets c * s1 and c * s2 from one transform, as v = c s1 + 1024 c s2. Every pair of
+-- values within beta comes back exactly for each beta, and v is within (q - 1) / 2.
+local ROUND4 = 4 * ROUND
+for _, beta in { 78, 120, 196 } do
+	for second = -beta, beta do
+		for first = -beta, beta do
+			local v = first + 1024 * second
+			assert(math.abs(v) <= HALF)
+			local four = v * 0.00390625 + ROUND4 - ROUND4
+			assert(four == 4 * second and v - four * 256 == first)
+			checked += 1
+		end
+	end
 end
 
 -- RejBoundedPoly for eta = 2: z mod 5 without division, in four byte lanes at once, for every
@@ -116,19 +137,40 @@ for z = 0, 14 do
 	end
 end
 
--- Branchless infinity-norm check `rshift(bound - 1 - math.abs(x), 31)` around every ML-DSA bound.
-for _, bound in { 131072 - 78, 524288 - 196, 524288 - 120, 95232 - 78, 261888 - 196, 95232, 261888 } do
-	for _, x in { -HALF, -bound - 1, -bound, -(bound - 1), -1, 0, 1, bound - 1, bound, bound + 1, HALF } do
-		local flag = rshift(bound - 1 - math.abs(x), 31)
-		assert(flag == (if math.abs(x) >= bound then 1 else 0))
+-- Branchless infinity-norm checks. `top - math.abs(x)` is negative as a 32-bit integer exactly
+-- when |x| is above top, for the bounds on z, on z - y and on c * t0, and for the low parts held
+-- as s = 4 r0 - (r1 ~= 0), where |r0| < gamma2 - beta becomes |s| <= 4 (gamma2 - beta) - 2.
+for _, top in { 131072 - 78 - 1, 524288 - 196 - 1, 524288 - 120 - 1, 95232 - 1, 261888 - 1 } do
+	for _, x in { -HALF, -top - 2, -top - 1, -top, -1, 0, 1, top, top + 1, top + 2, HALF } do
+		assert(rshift(top - math.abs(x), 31) == (if math.abs(x) > top then 1 else 0))
+	end
+end
+for _, params in { { 95232, 78 }, { 261888, 196 }, { 261888, 120 } } do
+	local bound = params[1] - params[2]
+	for nonzero = 0, 1 do
+		for r0 = -params[1] - params[2], params[1] + params[2] do
+			local flag = rshift(4 * bound - 2 - math.abs(4 * r0 - nonzero), 31)
+			assert(flag == (if math.abs(r0) >= bound then 1 else 0))
+		end
 	end
 end
 
--- Branchless secret-key range check `rshift(limit - value, 31)` for 3-bit and 4-bit fields.
-for _, pair in { { 3, 4 }, { 4, 8 } } do
-	local bits, limit = pair[1], pair[2]
-	for v = 0, lshift(1, bits) - 1 do
-		assert(rshift(limit - v, 31) == (if v > limit then 1 else 0))
+-- Branchless secret-key range check on whole words: 3-bit fields above 4 and 4-bit fields above 8,
+-- for every value in every field beside every value in the next.
+for _, params in { { 3, 8, 0x249249, 4 }, { 4, 8, 0x11111111, 8 } } do
+	local bits, count, mask, limit = params[1], params[2], params[3], params[4]
+	for field = 0, count - 1 do
+		for v = 0, lshift(1, 2 * bits) - 1 do
+			local x = lshift(v, field * bits)
+			local want = false
+			for i = 0, count - 1 do
+				want = want or band(rshift(x, i * bits), lshift(1, bits) - 1) > limit
+			end
+			local bad = if bits == 3
+				then band(rshift(x, 2), bor(x, rshift(x, 1)), mask)
+				else band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), mask)
+			assert((bad ~= 0) == want)
+		end
 	end
 end
 
@@ -163,7 +205,7 @@ for _, params in { { 95232, 78 }, { 261888, 196 }, { 261888, 120 } } do
 			}
 		do
 			local nonzero = rshift(-top, 31)
-			local hint = bor(rshift(gamma2 - plus, 31), rshift(plus + gamma2 - nonzero, 31))
+			local hint = rshift(4 * gamma2 - math.abs(4 * plus - nonzero), 31)
 			assert((hint == 1) == (high(base + plus) ~= top))
 		end
 	end
