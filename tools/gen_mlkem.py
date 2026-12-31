@@ -388,6 +388,32 @@ def decode12():
     yield "end"
 
 
+def message():
+    yield "-- Add Decompress_1(ByteDecode_1(m)) to f, 1665 for each set bit."
+    yield "local function addMessage(f: buffer, base: number, m: buffer)"
+    yield "for i = 0, 31 do"
+    yield "local byte, j = readu8(m, i), base + i * 64"
+    for bit in range(8):
+        term = "byte" if not bit else f"rshift(byte, {bit})"
+        yield f"writef64(f, j + {bit * 8}, readf64(f, j + {bit * 8}) + band({term}, 1) * 1665)"
+    yield "end"
+    yield "end"
+    yield ""
+    # Subtract the inverse-transform output directly when compressing the message.
+    check(Q + HALF, REDUCE_LIMIT // 2, "Compress_1 input")
+    yield "-- ByteEncode_1(Compress_1(v - product)), with no intermediate polynomial."
+    yield "local function compressMessage(m: buffer, f: buffer, v: number, product: number)"
+    yield "for i = 0, 31 do"
+    yield "local j, h = v + i * 64, product + i * 64"
+    for bit in range(8):
+        yield f"local x{bit} = readf64(f, j + {bit * 8}) - readf64(f, h + {bit * 8})"
+        yield f"local c{bit} = band(x{bit} * COMPRESS1 + ROUND - ROUND, 1)"
+    terms = ["c0"] + [f"lshift(c{bit}, {bit})" for bit in range(1, 8)]
+    yield f"writeu8(m, i, bor({', '.join(terms)}))"
+    yield "end"
+    yield "end"
+
+
 def generate():
     yield f"local FORWARD_ZETAS = buffer.fromstring({int16_string(forward_table())})"
     yield f"local INVERSE_ZETAS = buffer.fromstring({int16_string(inverse_table())})"
@@ -397,6 +423,8 @@ def generate():
     yield from ntt()
     yield ""
     yield from intt()
+    yield ""
+    yield from message()
     yield ""
     yield from multiply_add()
     yield ""

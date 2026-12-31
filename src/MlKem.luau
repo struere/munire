@@ -637,6 +637,58 @@ local function intt(f: buffer, base: number)
 	end
 end
 
+-- Add Decompress_1(ByteDecode_1(m)) to f, 1665 for each set bit.
+local function addMessage(f: buffer, base: number, m: buffer)
+	for i = 0, 31 do
+		local byte, j = readu8(m, i), base + i * 64
+		writef64(f, j + 0, readf64(f, j + 0) + band(byte, 1) * 1665)
+		writef64(f, j + 8, readf64(f, j + 8) + band(rshift(byte, 1), 1) * 1665)
+		writef64(f, j + 16, readf64(f, j + 16) + band(rshift(byte, 2), 1) * 1665)
+		writef64(f, j + 24, readf64(f, j + 24) + band(rshift(byte, 3), 1) * 1665)
+		writef64(f, j + 32, readf64(f, j + 32) + band(rshift(byte, 4), 1) * 1665)
+		writef64(f, j + 40, readf64(f, j + 40) + band(rshift(byte, 5), 1) * 1665)
+		writef64(f, j + 48, readf64(f, j + 48) + band(rshift(byte, 6), 1) * 1665)
+		writef64(f, j + 56, readf64(f, j + 56) + band(rshift(byte, 7), 1) * 1665)
+	end
+end
+
+-- ByteEncode_1(Compress_1(v - product)), with no intermediate polynomial.
+local function compressMessage(m: buffer, f: buffer, v: number, product: number)
+	for i = 0, 31 do
+		local j, h = v + i * 64, product + i * 64
+		local x0 = readf64(f, j + 0) - readf64(f, h + 0)
+		local c0 = band(x0 * COMPRESS1 + ROUND - ROUND, 1)
+		local x1 = readf64(f, j + 8) - readf64(f, h + 8)
+		local c1 = band(x1 * COMPRESS1 + ROUND - ROUND, 1)
+		local x2 = readf64(f, j + 16) - readf64(f, h + 16)
+		local c2 = band(x2 * COMPRESS1 + ROUND - ROUND, 1)
+		local x3 = readf64(f, j + 24) - readf64(f, h + 24)
+		local c3 = band(x3 * COMPRESS1 + ROUND - ROUND, 1)
+		local x4 = readf64(f, j + 32) - readf64(f, h + 32)
+		local c4 = band(x4 * COMPRESS1 + ROUND - ROUND, 1)
+		local x5 = readf64(f, j + 40) - readf64(f, h + 40)
+		local c5 = band(x5 * COMPRESS1 + ROUND - ROUND, 1)
+		local x6 = readf64(f, j + 48) - readf64(f, h + 48)
+		local c6 = band(x6 * COMPRESS1 + ROUND - ROUND, 1)
+		local x7 = readf64(f, j + 56) - readf64(f, h + 56)
+		local c7 = band(x7 * COMPRESS1 + ROUND - ROUND, 1)
+		writeu8(
+			m,
+			i,
+			bor(
+				c0,
+				lshift(c1, 1),
+				lshift(c2, 2),
+				lshift(c3, 3),
+				lshift(c4, 4),
+				lshift(c5, 5),
+				lshift(c6, 6),
+				lshift(c7, 7)
+			)
+		)
+	end
+end
+
 -- Algorithm 11, accumulating eight coefficient pairs per group.
 local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
 	local gammas = GAMMAS
@@ -1082,30 +1134,6 @@ local function reduced(data: buffer, at: number, length: number): boolean
 	return true
 end
 
--- Adds Decompress_1(ByteDecode_1(m)) to f: 1,665 for each set bit.
-local function addMessage(f: buffer, base: number, m: buffer)
-	for i = 0, 31 do
-		local byte = readu8(m, i)
-		local j = base + i * 64
-		for bit = 0, 7 do
-			local o = j + bit * 8
-			writef64(f, o, readf64(f, o) + band(rshift(byte, bit), 1) * 1665)
-		end
-	end
-end
-
--- ByteEncode_1(Compress_1(f)) into m. Inputs below 2^49 in magnitude.
-local function compressMessage(m: buffer, f: buffer, base: number)
-	for i = 0, 31 do
-		local j = base + i * 64
-		local byte = 0
-		for bit = 0, 7 do
-			byte = bor(byte, lshift(band(readf64(f, j + bit * 8) * COMPRESS1 + ROUND - ROUND, 1), bit))
-		end
-		writeu8(m, i, byte)
-	end
-end
-
 local function compress(d: number, out: buffer, at: number, f: buffer, base: number)
 	if d == 4 then
 		compress4(out, at, f, base)
@@ -1228,10 +1256,7 @@ local function decrypt(set: Set, dk: buffer, c: buffer, work: buffer)
 	end
 	intt(work, acc)
 	decompress(set.dv, work, u, c, 32 * du * k)
-	for o = 0, POLY - 8, 8 do
-		writef64(work, acc + o, readf64(work, u + o) - readf64(work, acc + o))
-	end
-	compressMessage(MESSAGE, work, acc)
+	compressMessage(MESSAGE, work, u, acc)
 end
 
 -- ML-KEM (Algorithms 16 to 18) ---------------------------------------------------------------
