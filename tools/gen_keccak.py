@@ -228,10 +228,25 @@ def generate():
         yield "end"
 
     yield ""
-    yield "local function absorb(state: buffer, data: buffer, offset: number, length: number)"
+    yield "-- XORs whole lanes of `data` into the state, without permuting."
+    yield "local function mix(state: buffer, data: buffer, offset: number, length: number)"
     yield "for i = 0, length - 1, 8 do"
     yield from absorb_lane("offset + i", "i")
     yield "end"
+    yield "end"
+    yield ""
+    yield "-- Copies a seed's state and adds the bytes after the seed, then permutes. See `xofSeed`."
+    yield "local function xofFork(state: buffer, seeded: buffer, at: number, tail: number)"
+    yield "buffer.copy(state, 0, seeded)"
+    yield "local lo, t = tail, 0"
+    yield from shuffle("lo")
+    yield "writeu32(state, at, bxor(readu32(state, at), band(lo, 0xffff)))"
+    yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), rshift(lo, 16)))"
+    yield "permute(state)"
+    yield "end"
+    yield ""
+    yield "local function absorb(state: buffer, data: buffer, offset: number, length: number)"
+    yield "mix(state, data, offset, length)"
     yield "permute(state)"
     yield "end"
     yield ""
@@ -442,7 +457,6 @@ def generate():
         yield "end"
 
     yield from emit_extract("extractComplemented", True)
-    yield from emit_extract("extractPlain", False)
 
     yield ""
     yield "local function squeeze(state: buffer, out: buffer, rate: number)"
@@ -543,20 +557,28 @@ def interpreted():
     yield "return t"
     yield "end"
     yield ""
-    yield "-- Writes the first buffer.len(out) bytes of an uncomplemented state to `out`, a multiple of"
-    yield "-- 8 long, as the squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of"
-    yield "-- its even word with nibble k of its odd word, so each output halfword is two lookups. That"
-    yield "-- takes the interpreter 10 library calls a lane instead of 50, but indexes a table by the"
-    yield "-- output: use it only where the output is public, as in matrix sampling for ML-KEM and ML-DSA."
+    yield "-- Writes the first 136 or 168 bytes of the state, as buffer.len(out) says, to `out`, as the"
+    yield "-- squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of its even word with"
+    yield "-- nibble k of its odd word, so each output halfword is two lookups. A complemented lane holds"
+    yield "-- 255 - x where another holds x, so its lookups count down. That takes the interpreter 10"
+    yield "-- library calls a lane instead of 50, but indexes a table by the output: use it only where"
+    yield "-- the output is public, as in matrix sampling for ML-KEM and ML-DSA."
     yield "local function unpackPublic(state: buffer, out: buffer)"
     yield "local s = spread or build()"
-    yield "for i = 0, buffer.len(out) - 1, 8 do"
-    for half in range(2):
-        b = 2 * half
-        yield (f"writeu32(out, i{f' + {4 * half}' if half else ''}, "
-               f"s[readu8(state, i{f' + {b}' if b else ''}) + 1] + s[readu8(state, i + {b + 4}) + 257] "
-               f"+ 65536 * (s[readu8(state, i + {b + 1}) + 1] + s[readu8(state, i + {b + 5}) + 257]))")
-    yield "end"
+    for lane in range(21):
+        if lane == 17:
+            yield "if buffer.len(out) == 136 then"
+            yield "return"
+            yield "end"
+
+        def look(byte, odd):
+            word = f"readu8(state, {8 * lane + byte + 4 * odd})"
+            return f"s[{256 * (odd + 1)} - {word}]" if lane in INVERT else f"s[{word} + {256 * odd + 1}]"
+
+        for half in range(2):
+            b = 2 * half
+            yield (f"writeu32(out, {8 * lane + 4 * half}, {look(b, 0)} + {look(b, 1)} "
+                   f"+ 65536 * ({look(b + 1, 0)} + {look(b + 1, 1)}))")
     yield "end"
     yield ""
     yield "return table.freeze({ permute = permute, unpackPublic = unpackPublic })"

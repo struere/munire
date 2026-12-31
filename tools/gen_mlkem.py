@@ -417,6 +417,83 @@ def message():
     yield "end"
 
 
+# The words of a squeezed Sha3 state hold a lane's even bits, then its odd bits, with these
+# lanes complemented (INVERT in tools/gen_keccak.py). Bit k of both words is the k-th pair.
+COMPLEMENTED = {1, 2, 8, 12, 17, 20}
+
+
+def lane_mask(lanes) -> str:
+    # All ones when bit `lane` of the constant is set, else zero, by shifts alone.
+    bits = sum(1 << i for i, lane in enumerate(lanes) if lane in COMPLEMENTED)
+    return f"arshift(lshift(0x{bits:x}, 31 - lane), 31)"
+
+
+def noise():
+    # eta = 2. Coefficient i is pair 2i minus pair 2i + 1, plus 2 while in its field. Summing
+    # the pairs in 2-bit fields and moving every other field to a word of its own leaves 4-bit
+    # fields from 0 to 4, so nothing carries or borrows.
+    fields = {(a + b) + 2 - (c + d) for a in (0, 1) for b in (0, 1) for c in (0, 1) for d in (0, 1)}
+    assert (min(fields), max(fields)) == (0, 4)
+    for add in (False, True):
+        if add:
+            yield "-- The same, added to the coefficients of f."
+        else:
+            yield "-- Algorithm 8, SamplePolyCBD, for eta = 2, straight from the state that squeezes PRF(s, n)."
+            yield "-- The state keeps even and odd bits apart, and each coefficient is a sum of such pairs less"
+            yield "-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout."
+        yield f"local function {'addNoise2' if add else 'noise2'}(f: buffer, base: number, state: buffer)"
+        yield "for lane = 0, 15 do"
+        yield "local o, j = lane * 8, base + lane * 128"
+        yield f"local mask = {lane_mask(range(16))}"
+        yield "local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 4), mask)"
+        yield "local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)"
+        yield "local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)"
+        yield "local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)"
+        yield "local b = bor(bor(band(rshift(p, 2), 0x33333333) + 0x22222222, 0) - band(rshift(m, 2), 0x33333333), 0)"
+        for i in range(16):
+            word, shift = "ab"[i % 2], i // 2 * 4
+            field = f"rshift({word}, {shift})" if shift else word
+            field = field if shift == 28 else f"band({field}, 7)"
+            slot = f"j + {8 * i}" if i else "j"
+            yield f"writef64(f, {slot}, {f'readf64(f, {slot}) + ' if add else ''}{field} - 2)"
+        yield "end"
+        yield "end"
+        yield ""
+
+    # eta = 3. Coefficient i is b0 + b1 + b2 - b3 - b4 - b5 plus 3 while in its field, where
+    # the even bits b0, b2 and b4 are at 3i, 3i + 1 and 3i + 2 of the even words, and the odd
+    # bits likewise. The 3-bit fields run from 0 to 6.
+    assert 3 + 3 - 0 == 6 < 8 and 0 + 3 - 3 == 0
+    yield "-- SamplePolyCBD for eta = 3, from the 24 lanes of PRF(s, n), 17 of one block and 7 of the next,"
+    yield "-- at words[at]. Three lanes give 96 even and 96 odd bits, 32 coefficients, taken 24 at a time."
+    yield "local function noise3(f: buffer, base: number, words: buffer, at: number)"
+    yield "for group = 0, 7 do"
+    yield "local o, j = at + group * 24, base + group * 256"
+    for i in range(3):
+        lanes = [3 * g + i if 3 * g + i < 17 else 3 * g + i - 17 for g in range(8)]
+        bits = sum(1 << g for g, lane in enumerate(lanes) if lane in COMPLEMENTED)
+        mask = f"arshift(lshift(0x{bits:x}, 31 - group), 31)"
+        yield f"local mask{i} = {mask}"
+        yield f"local x{i}, y{i} = bxor(readu32(words, o + {8 * i}), mask{i}), bxor(readu32(words, o + {8 * i + 4}), mask{i})"
+    for c in range(4):
+        yield "do"
+        for w in "xy":
+            yield f"local {w} = " + (
+                f"{w}0", f"bor(rshift({w}0, 24), lshift({w}1, 8))", f"bor(rshift({w}1, 16), lshift({w}2, 16))", f"rshift({w}2, 8)"
+            )[c]
+        yield "local p = bor(bor(band(x, 0x249249) + band(y, 0x249249), 0) + band(rshift(x, 1), 0x249249), 0)"
+        yield "local m = bor(bor(band(rshift(y, 1), 0x249249) + band(rshift(x, 2), 0x249249), 0) + band(rshift(y, 2), 0x249249), 0)"
+        yield "local d = bor(bor(p + 0x6db6db, 0) - m, 0)"
+        for i in range(8):
+            field = f"rshift(d, {3 * i})" if i else "d"
+            field = field if i == 7 else f"band({field}, 7)"
+            slot = 64 * c + 8 * i
+            yield f"writef64(f, {f'j + {slot}' if slot else 'j'}, {field} - 3)"
+        yield "end"
+    yield "end"
+    yield "end"
+
+
 def generate():
     yield f"local FORWARD_ZETAS = buffer.fromstring({int16_string(forward_table())})"
     yield f"local INVERSE_ZETAS = buffer.fromstring({int16_string(inverse_table())})"
@@ -441,6 +518,8 @@ def generate():
         yield from compress(d)
         yield ""
         yield from decompress(d)
+    yield ""
+    yield from noise()
 
 
 if __name__ == "__main__":

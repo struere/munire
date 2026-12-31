@@ -135,6 +135,39 @@ local function outputs(name: string): { string }
 			Sha3.xofWipe(public)
 		end
 	end
+	-- A seeded state forked for each tail hashes seed || tail, for both seed sizes and rates,
+	-- whatever the buffers held, and forking leaves the seeded state as it was.
+	local source = pattern(80, 201)
+	for _, size in { 32, 64 } do
+		for _, rate in { 168, 136 } do
+			local seeded, state = pattern(200, 1), pattern(200, 2)
+			Sha3.xofSeed(seeded, source, 9, size, rate)
+			local before = buffer.tostring(seeded)
+			for _, index in { 0, 1, 255, 256, 0x1234, 0xffff } do
+				for bytes = 1, 2 do
+					local message = buffer.create(size + bytes)
+					buffer.copy(message, 0, source, 9, size)
+					buffer.writebits(message, size * 8, bytes * 8, index % 256 ^ bytes)
+					local expected = buffer.tostring(Sha3.sponge(message, rate, 0x1f, 3 * rate))
+					Sha3.xofFork(state, seeded, size, index % 256 ^ bytes + 0x1f * 256 ^ bytes)
+					local parts = {}
+					for first = 1, 3 do
+						local block = buffer.create(rate)
+						if first % 2 == 1 then
+							Sha3.xofSqueeze(state, block, first == 1)
+						else
+							Sha3.xofSqueezePublic(state, block, first == 1)
+						end
+						table.insert(parts, buffer.tostring(block))
+					end
+					assert(table.concat(parts) == expected, `{name} kernel: fork of {size} bytes at rate {rate}`)
+					assert(buffer.tostring(seeded) == before, `{name} kernel: a fork changed its seed`)
+					table.insert(out, expected)
+				end
+			end
+			Sha3.xofWipe(state)
+		end
+	end
 	return out
 end
 

@@ -5,7 +5,7 @@
 -- a `buffer` library that records every buffer they make, while loading and during each call.
 -- After every call:
 --   * each buffer made while loading is back to its state after load: tables unchanged, and
---     scratch (Sha3's state and padding, ML-KEM's sampling state and hash inputs) all zero;
+--     scratch (Sha3's state and padding, ML-KEM's sampling states and hash inputs) all zero;
 --   * each buffer made during the call is either one the call returned or all zero;
 --   * each buffer the random source handed out is all zero again.
 -- Buffers are found by when they were made, not by name, so the same check runs on the
@@ -27,7 +27,9 @@ MlKemScratch.LAYOUT = {
 	{ "Sha3 KMAC_NAME", 4 },
 	{ "XOF_STATE", 200 },
 	{ "XOF_BLOCK", 168 },
-	{ "XOF_INPUT", 34 },
+	{ "MATRIX_SEEDED", 200 },
+	{ "NOISE_SEEDED", 200 },
+	{ "NOISE_WORDS", 192 },
 	{ "PRF_INPUT", 33 },
 	{ "G_INPUT", 64 },
 	{ "MESSAGE", 32 },

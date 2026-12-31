@@ -36,13 +36,17 @@ local POLY = 2048
 -- seven extra coefficients. They are ignored and wiped with the workspace.
 local SAMPLE_BYTES = (256 + 7) * 2
 
-local sponge, xofStart, xofSqueezePublic, xofWipe = Sha3.sponge, Sha3.xofStart, Sha3.xofSqueezePublic, Sha3.xofWipe
+local sponge, xofSeed, xofFork = Sha3.sponge, Sha3.xofSeed, Sha3.xofFork
+local xofSqueezePublic, permute, xofWipe = Sha3.xofSqueezePublic, Sha3.permute, Sha3.xofWipe
 
--- Scratch for matrix sampling and the fixed-size hash inputs. No operation yields, and each
--- is cleared before the call that used it returns.
+-- Scratch for sampling and the fixed-size hash inputs. No operation yields, and each is
+-- cleared before the call that used it returns. The seeded states hold rho and the noise
+-- seed absorbed once, for every matrix entry and noise polynomial to start from.
 local XOF_STATE = buffer.create(200)
 local XOF_BLOCK = buffer.create(168)
-local XOF_INPUT = buffer.create(34)
+local MATRIX_SEEDED = buffer.create(200)
+local NOISE_SEEDED = buffer.create(200)
+local NOISE_WORDS = buffer.create(192)
 local PRF_INPUT = buffer.create(33)
 local G_INPUT = buffer.create(64)
 local MESSAGE = buffer.create(32)
@@ -1019,18 +1023,161 @@ local function decompress11(f: buffer, base: number, data: buffer, at: number)
 		writef64(f, j + 56, rshift(3329 * rshift(readu16(data, o + 9), 5) + 1024, 11))
 	end
 end
+
+-- Algorithm 8, SamplePolyCBD, for eta = 2, straight from the state that squeezes PRF(s, n).
+-- The state keeps even and odd bits apart, and each coefficient is a sum of such pairs less
+-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout.
+local function noise2(f: buffer, base: number, state: buffer)
+	for lane = 0, 15 do
+		local o, j = lane * 8, base + lane * 128
+		local mask = arshift(lshift(0x1106, 31 - lane), 31)
+		local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 4), mask)
+		local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)
+		local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)
+		local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)
+		local b = bor(bor(band(rshift(p, 2), 0x33333333) + 0x22222222, 0) - band(rshift(m, 2), 0x33333333), 0)
+		writef64(f, j, band(a, 7) - 2)
+		writef64(f, j + 8, band(b, 7) - 2)
+		writef64(f, j + 16, band(rshift(a, 4), 7) - 2)
+		writef64(f, j + 24, band(rshift(b, 4), 7) - 2)
+		writef64(f, j + 32, band(rshift(a, 8), 7) - 2)
+		writef64(f, j + 40, band(rshift(b, 8), 7) - 2)
+		writef64(f, j + 48, band(rshift(a, 12), 7) - 2)
+		writef64(f, j + 56, band(rshift(b, 12), 7) - 2)
+		writef64(f, j + 64, band(rshift(a, 16), 7) - 2)
+		writef64(f, j + 72, band(rshift(b, 16), 7) - 2)
+		writef64(f, j + 80, band(rshift(a, 20), 7) - 2)
+		writef64(f, j + 88, band(rshift(b, 20), 7) - 2)
+		writef64(f, j + 96, band(rshift(a, 24), 7) - 2)
+		writef64(f, j + 104, band(rshift(b, 24), 7) - 2)
+		writef64(f, j + 112, rshift(a, 28) - 2)
+		writef64(f, j + 120, rshift(b, 28) - 2)
+	end
+end
+
+-- The same, added to the coefficients of f.
+local function addNoise2(f: buffer, base: number, state: buffer)
+	for lane = 0, 15 do
+		local o, j = lane * 8, base + lane * 128
+		local mask = arshift(lshift(0x1106, 31 - lane), 31)
+		local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 4), mask)
+		local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)
+		local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)
+		local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)
+		local b = bor(bor(band(rshift(p, 2), 0x33333333) + 0x22222222, 0) - band(rshift(m, 2), 0x33333333), 0)
+		writef64(f, j, readf64(f, j) + band(a, 7) - 2)
+		writef64(f, j + 8, readf64(f, j + 8) + band(b, 7) - 2)
+		writef64(f, j + 16, readf64(f, j + 16) + band(rshift(a, 4), 7) - 2)
+		writef64(f, j + 24, readf64(f, j + 24) + band(rshift(b, 4), 7) - 2)
+		writef64(f, j + 32, readf64(f, j + 32) + band(rshift(a, 8), 7) - 2)
+		writef64(f, j + 40, readf64(f, j + 40) + band(rshift(b, 8), 7) - 2)
+		writef64(f, j + 48, readf64(f, j + 48) + band(rshift(a, 12), 7) - 2)
+		writef64(f, j + 56, readf64(f, j + 56) + band(rshift(b, 12), 7) - 2)
+		writef64(f, j + 64, readf64(f, j + 64) + band(rshift(a, 16), 7) - 2)
+		writef64(f, j + 72, readf64(f, j + 72) + band(rshift(b, 16), 7) - 2)
+		writef64(f, j + 80, readf64(f, j + 80) + band(rshift(a, 20), 7) - 2)
+		writef64(f, j + 88, readf64(f, j + 88) + band(rshift(b, 20), 7) - 2)
+		writef64(f, j + 96, readf64(f, j + 96) + band(rshift(a, 24), 7) - 2)
+		writef64(f, j + 104, readf64(f, j + 104) + band(rshift(b, 24), 7) - 2)
+		writef64(f, j + 112, readf64(f, j + 112) + rshift(a, 28) - 2)
+		writef64(f, j + 120, readf64(f, j + 120) + rshift(b, 28) - 2)
+	end
+end
+
+-- SamplePolyCBD for eta = 3, from the 24 lanes of PRF(s, n), 17 of one block and 7 of the next,
+-- at words[at]. Three lanes give 96 even and 96 odd bits, 32 coefficients, taken 24 at a time.
+local function noise3(f: buffer, base: number, words: buffer, at: number)
+	for group = 0, 7 do
+		local o, j = at + group * 24, base + group * 256
+		local mask0 = arshift(lshift(0x50, 31 - group), 31)
+		local x0, y0 = bxor(readu32(words, o + 0), mask0), bxor(readu32(words, o + 4), mask0)
+		local mask1 = arshift(lshift(0x41, 31 - group), 31)
+		local x1, y1 = bxor(readu32(words, o + 8), mask1), bxor(readu32(words, o + 12), mask1)
+		local mask2 = arshift(lshift(0x5, 31 - group), 31)
+		local x2, y2 = bxor(readu32(words, o + 16), mask2), bxor(readu32(words, o + 20), mask2)
+		do
+			local x = x0
+			local y = y0
+			local p = bor(bor(band(x, 0x249249) + band(y, 0x249249), 0) + band(rshift(x, 1), 0x249249), 0)
+			local m = bor(
+				bor(band(rshift(y, 1), 0x249249) + band(rshift(x, 2), 0x249249), 0) + band(rshift(y, 2), 0x249249),
+				0
+			)
+			local d = bor(bor(p + 0x6db6db, 0) - m, 0)
+			writef64(f, j, band(d, 7) - 3)
+			writef64(f, j + 8, band(rshift(d, 3), 7) - 3)
+			writef64(f, j + 16, band(rshift(d, 6), 7) - 3)
+			writef64(f, j + 24, band(rshift(d, 9), 7) - 3)
+			writef64(f, j + 32, band(rshift(d, 12), 7) - 3)
+			writef64(f, j + 40, band(rshift(d, 15), 7) - 3)
+			writef64(f, j + 48, band(rshift(d, 18), 7) - 3)
+			writef64(f, j + 56, rshift(d, 21) - 3)
+		end
+		do
+			local x = bor(rshift(x0, 24), lshift(x1, 8))
+			local y = bor(rshift(y0, 24), lshift(y1, 8))
+			local p = bor(bor(band(x, 0x249249) + band(y, 0x249249), 0) + band(rshift(x, 1), 0x249249), 0)
+			local m = bor(
+				bor(band(rshift(y, 1), 0x249249) + band(rshift(x, 2), 0x249249), 0) + band(rshift(y, 2), 0x249249),
+				0
+			)
+			local d = bor(bor(p + 0x6db6db, 0) - m, 0)
+			writef64(f, j + 64, band(d, 7) - 3)
+			writef64(f, j + 72, band(rshift(d, 3), 7) - 3)
+			writef64(f, j + 80, band(rshift(d, 6), 7) - 3)
+			writef64(f, j + 88, band(rshift(d, 9), 7) - 3)
+			writef64(f, j + 96, band(rshift(d, 12), 7) - 3)
+			writef64(f, j + 104, band(rshift(d, 15), 7) - 3)
+			writef64(f, j + 112, band(rshift(d, 18), 7) - 3)
+			writef64(f, j + 120, rshift(d, 21) - 3)
+		end
+		do
+			local x = bor(rshift(x1, 16), lshift(x2, 16))
+			local y = bor(rshift(y1, 16), lshift(y2, 16))
+			local p = bor(bor(band(x, 0x249249) + band(y, 0x249249), 0) + band(rshift(x, 1), 0x249249), 0)
+			local m = bor(
+				bor(band(rshift(y, 1), 0x249249) + band(rshift(x, 2), 0x249249), 0) + band(rshift(y, 2), 0x249249),
+				0
+			)
+			local d = bor(bor(p + 0x6db6db, 0) - m, 0)
+			writef64(f, j + 128, band(d, 7) - 3)
+			writef64(f, j + 136, band(rshift(d, 3), 7) - 3)
+			writef64(f, j + 144, band(rshift(d, 6), 7) - 3)
+			writef64(f, j + 152, band(rshift(d, 9), 7) - 3)
+			writef64(f, j + 160, band(rshift(d, 12), 7) - 3)
+			writef64(f, j + 168, band(rshift(d, 15), 7) - 3)
+			writef64(f, j + 176, band(rshift(d, 18), 7) - 3)
+			writef64(f, j + 184, rshift(d, 21) - 3)
+		end
+		do
+			local x = rshift(x2, 8)
+			local y = rshift(y2, 8)
+			local p = bor(bor(band(x, 0x249249) + band(y, 0x249249), 0) + band(rshift(x, 1), 0x249249), 0)
+			local m = bor(
+				bor(band(rshift(y, 1), 0x249249) + band(rshift(x, 2), 0x249249), 0) + band(rshift(y, 2), 0x249249),
+				0
+			)
+			local d = bor(bor(p + 0x6db6db, 0) - m, 0)
+			writef64(f, j + 192, band(d, 7) - 3)
+			writef64(f, j + 200, band(rshift(d, 3), 7) - 3)
+			writef64(f, j + 208, band(rshift(d, 6), 7) - 3)
+			writef64(f, j + 216, band(rshift(d, 9), 7) - 3)
+			writef64(f, j + 224, band(rshift(d, 12), 7) - 3)
+			writef64(f, j + 232, band(rshift(d, 15), 7) - 3)
+			writef64(f, j + 240, band(rshift(d, 18), 7) - 3)
+			writef64(f, j + 248, rshift(d, 21) - 3)
+		end
+	end
+end
 -- END GENERATED
 
 -- Sampling ---------------------------------------------------------------------------------
 
--- Algorithm 7, SampleNTT, from SHAKE128(rho || j || i). Only public data, so rejection may
--- take a varying number of blocks.
-local function sampleNtt(f: buffer, base: number, rho: buffer, rhoAt: number, i: number, j: number)
-	local input, state, block = XOF_INPUT, XOF_STATE, XOF_BLOCK
-	buffer.copy(input, 0, rho, rhoAt, 32)
-	writeu8(input, 32, j)
-	writeu8(input, 33, i)
-	xofStart(state, input, 168, 0x1f)
+-- Algorithm 7, SampleNTT, from SHAKE128(rho || j || i), with rho already in MATRIX_SEEDED.
+-- Only public data, so rejection may take a varying number of blocks.
+local function sampleNtt(f: buffer, base: number, i: number, j: number)
+	local state, block = XOF_STATE, XOF_BLOCK
+	xofFork(state, MATRIX_SEEDED, 32, 0x1f0000 + i * 256 + j)
 	local at, last = base, base + 255 * 2
 	local first = true
 	while at <= last do
@@ -1070,56 +1217,35 @@ local function sampleNtt(f: buffer, base: number, rho: buffer, rhoAt: number, i:
 	end
 end
 
--- The XOF input, state and output block contain only public matrix data. Each
--- sample overwrites them in full. Clear them once after the last matrix entry.
-local function wipeMatrix()
-	xofWipe(XOF_STATE)
-	buffer.fill(XOF_BLOCK, 0, 0)
-	buffer.fill(XOF_INPUT, 0, 0)
+-- PRF(s, n) = SHAKE256(s || n), with s already in NOISE_SEEDED, as noise that replaces f.
+local function sampleNoise(f: buffer, base: number, n: number, eta: number)
+	local state = XOF_STATE
+	xofFork(state, NOISE_SEEDED, 32, 0x1f00 + n)
+	if eta == 2 then
+		noise2(f, base, state)
+	else
+		local words = NOISE_WORDS
+		buffer.copy(words, 0, state, 0, 136)
+		permute(state)
+		buffer.copy(words, 136, state, 0, 56)
+		noise3(f, base, words, 0)
+	end
 end
 
--- Algorithm 8, SamplePolyCBD, with PRF(s, n) = SHAKE256(s || n), added to the coefficients of f.
--- Sums bits with masks and shifts, so no step depends on their values.
-local function sampleCbd(f: buffer, base: number, seed: buffer, seedAt: number, n: number, eta: number)
-	local input = PRF_INPUT
-	buffer.copy(input, 0, seed, seedAt, 32)
-	writeu8(input, 32, n)
-	local noise = sponge(input, 136, 0x1f, 64 * eta)
-	buffer.fill(input, 0, 0)
-	if eta == 2 then
-		for w = 0, 31 do
-			local t = readu32(noise, w * 4)
-			local d = band(t, 0x55555555) + band(rshift(t, 1), 0x55555555)
-			local j = base + w * 64
-			writef64(f, j, readf64(f, j) + band(d, 3) - band(rshift(d, 2), 3))
-			writef64(f, j + 8, readf64(f, j + 8) + band(rshift(d, 4), 3) - band(rshift(d, 6), 3))
-			writef64(f, j + 16, readf64(f, j + 16) + band(rshift(d, 8), 3) - band(rshift(d, 10), 3))
-			writef64(f, j + 24, readf64(f, j + 24) + band(rshift(d, 12), 3) - band(rshift(d, 14), 3))
-			writef64(f, j + 32, readf64(f, j + 32) + band(rshift(d, 16), 3) - band(rshift(d, 18), 3))
-			writef64(f, j + 40, readf64(f, j + 40) + band(rshift(d, 20), 3) - band(rshift(d, 22), 3))
-			writef64(f, j + 48, readf64(f, j + 48) + band(rshift(d, 24), 3) - band(rshift(d, 26), 3))
-			writef64(f, j + 56, readf64(f, j + 56) + band(rshift(d, 28), 3) - rshift(d, 30))
-		end
-	else
-		-- Two 24-bit groups per six bytes. The mask discards the high byte
-		-- of the first load, and the second starts two bytes into the group.
-		for g = 0, 31 do
-			local pos, j = g * 6, base + g * 64
-			local t = readu32(noise, pos)
-			local u = rshift(readu32(noise, pos + 2), 8)
-			local d = bor(band(t, 0x249249) + band(rshift(t, 1), 0x249249) + band(rshift(t, 2), 0x249249), 0)
-			local e = bor(band(u, 0x249249) + band(rshift(u, 1), 0x249249) + band(rshift(u, 2), 0x249249), 0)
-			writef64(f, j, readf64(f, j) + band(d, 7) - band(rshift(d, 3), 7))
-			writef64(f, j + 8, readf64(f, j + 8) + band(rshift(d, 6), 7) - band(rshift(d, 9), 7))
-			writef64(f, j + 16, readf64(f, j + 16) + band(rshift(d, 12), 7) - band(rshift(d, 15), 7))
-			writef64(f, j + 24, readf64(f, j + 24) + band(rshift(d, 18), 7) - rshift(d, 21))
-			writef64(f, j + 32, readf64(f, j + 32) + band(e, 7) - band(rshift(e, 3), 7))
-			writef64(f, j + 40, readf64(f, j + 40) + band(rshift(e, 6), 7) - band(rshift(e, 9), 7))
-			writef64(f, j + 48, readf64(f, j + 48) + band(rshift(e, 12), 7) - band(rshift(e, 15), 7))
-			writef64(f, j + 56, readf64(f, j + 56) + band(rshift(e, 18), 7) - rshift(e, 21))
-		end
-	end
-	buffer.fill(noise, 0, 0)
+-- The same for eta = 2, added to f.
+local function sampleError(f: buffer, base: number, n: number)
+	xofFork(XOF_STATE, NOISE_SEEDED, 32, 0x1f00 + n)
+	addNoise2(f, base, XOF_STATE)
+end
+
+-- Every sample overwrites the state, block and words in full, so they are cleared once, after
+-- the last one.
+local function wipeSampling()
+	xofWipe(XOF_STATE)
+	buffer.fill(XOF_BLOCK, 0, 0)
+	buffer.fill(MATRIX_SEEDED, 0, 0)
+	buffer.fill(NOISE_SEEDED, 0, 0)
+	buffer.fill(NOISE_WORDS, 0, 0)
 end
 
 -- Encoding ---------------------------------------------------------------------------------
@@ -1201,9 +1327,12 @@ local function encrypt(
 	local k, du = set.k, set.du
 	local acc, tmp = k * POLY, (k + 1) * POLY
 	local rhoAt = ekAt + 384 * k
-	buffer.fill(work, 0, 0, k * POLY)
+	xofSeed(NOISE_SEEDED, r, rAt, 32, 136)
+	if not prepared then
+		xofSeed(MATRIX_SEEDED, ek, rhoAt, 32, 168)
+	end
 	for i = 0, k - 1 do
-		sampleCbd(work, i * POLY, r, rAt, i, set.eta1)
+		sampleNoise(work, i * POLY, i, set.eta1)
 		ntt(work, i * POLY)
 	end
 	for i = 0, k - 1 do
@@ -1215,16 +1344,13 @@ local function encrypt(
 			end
 		else
 			for j = 0, k - 1 do
-				sampleNtt(work, tmp, ek, rhoAt, j, i)
+				sampleNtt(work, tmp, j, i)
 				multiplyAdd(work, acc, work, tmp, work, j * POLY)
 			end
 		end
 		intt(work, acc)
-		sampleCbd(work, acc, r, rAt, k + i, 2)
+		sampleError(work, acc, k + i)
 		compress(du, out, i * 32 * du, work, acc)
-	end
-	if not prepared then
-		wipeMatrix()
 	end
 	buffer.fill(work, acc, 0, POLY)
 	if prepared then
@@ -1238,7 +1364,8 @@ local function encrypt(
 		end
 	end
 	intt(work, acc)
-	sampleCbd(work, acc, r, rAt, 2 * k, 2)
+	sampleError(work, acc, 2 * k)
+	wipeSampling()
 	addMessage(work, acc, m)
 	compress(set.dv, out, 32 * du * k, work, acc)
 end
@@ -1269,29 +1396,31 @@ end
 local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	local k = set.k
 	local ek, dk = buffer.create(set.publicKeySize), buffer.create(set.secretKeySize)
-	-- G(d || k). The first noise sample overwrites all of this input and then clears it.
+	-- G(d || k).
 	local input = PRF_INPUT
 	buffer.copy(input, 0, seed, 0, 32)
 	writeu8(input, 32, k)
 	local rhoSigma = sponge(input, 72, 0x06, 64)
+	buffer.fill(input, 0, 0)
+	xofSeed(MATRIX_SEEDED, rhoSigma, 0, 32, 168)
+	xofSeed(NOISE_SEEDED, rhoSigma, 32, 32, 136)
 	local work = buffer.create((k + 1) * POLY + SAMPLE_BYTES)
 	local acc, tmp = k * POLY, (k + 1) * POLY
 	for j = 0, k - 1 do
-		sampleCbd(work, j * POLY, rhoSigma, 32, j, set.eta1)
+		sampleNoise(work, j * POLY, j, set.eta1)
 		ntt(work, j * POLY)
 		encodeSecret12(dk, 384 * j, work, j * POLY)
 	end
 	for i = 0, k - 1 do
-		buffer.fill(work, acc, 0, POLY)
-		sampleCbd(work, acc, rhoSigma, 32, k + i, set.eta1)
+		sampleNoise(work, acc, k + i, set.eta1)
 		ntt(work, acc)
 		for j = 0, k - 1 do
-			sampleNtt(work, tmp, rhoSigma, 0, i, j)
+			sampleNtt(work, tmp, i, j)
 			multiplyAdd(work, acc, work, tmp, work, j * POLY)
 		end
 		encode12(ek, 384 * i, work, acc)
 	end
-	wipeMatrix()
+	wipeSampling()
 	buffer.copy(ek, 384 * k, rhoSigma, 0, 32)
 	buffer.fill(rhoSigma, 0, 0)
 	buffer.fill(work, 0, 0)
@@ -1352,12 +1481,13 @@ local function prepare(set: Set, ek: buffer): buffer
 	local k = set.k
 	local entries = k * k + k
 	local prepared = buffer.create(entries * 512 + 32)
+	xofSeed(MATRIX_SEEDED, ek, 384 * k, 32, 168)
 	for i = 0, k - 1 do
 		for j = 0, k - 1 do
-			sampleNtt(prepared, (i * k + j) * 512, ek, 384 * k, j, i)
+			sampleNtt(prepared, (i * k + j) * 512, j, i)
 		end
 	end
-	wipeMatrix()
+	wipeSampling()
 	for i = 0, k - 1 do
 		decode12(prepared, (k * k + i) * 512, ek, 384 * i)
 	end
