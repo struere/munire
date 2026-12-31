@@ -258,6 +258,105 @@ def generate():
     yield "permuteBuffer(state)"
     yield "end"
     yield "end"
+    def extract_lane(lane, out_off, complemented):
+        state_off = 8 * lane
+        if complemented and lane in INVERT:
+            yield f"local e, o = bnot(readu32(state, {state_off})), bnot(readu32(state, {state_off + 4}))"
+        else:
+            yield f"local e, o = readu32(state, {state_off}), readu32(state, {state_off + 4})"
+        yield "local lo = bor(band(e, 0xffff), lshift(o, 16))"
+        yield "local hi = bor(rshift(e, 16), band(o, 0xffff0000))"
+        yield "local t"
+        yield from shuffle("lo", reverse=True)
+        yield from shuffle("hi", reverse=True)
+        yield f"writeu32(out, {out_off}, lo)"
+        yield f"writeu32(out, {out_off} + 4, hi)"
+
+    def emit_extract(fn_name, complemented):
+        inv_mask = sum(1 << i for i in INVERT)
+        yield ""
+        yield f"local function {fn_name}(state: buffer, out: buffer, offset: number, count: number)"
+        yield "local fullLanes = rshift(count, 3)"
+        yield "local doneLanes = 0"
+        yield "if fullLanes >= 4 then"
+        for lane in range(4):
+            yield "do"
+            yield from extract_lane(lane, "offset" if lane == 0 else f"offset + {8 * lane}", complemented)
+            yield "end"
+        yield "if count == 32 then return end"
+        yield "doneLanes = 4"
+        yield "if fullLanes >= 8 then"
+        for lane in range(4, 8):
+            yield "do"
+            yield from extract_lane(lane, f"offset + {8 * lane}", complemented)
+            yield "end"
+        yield "if count == 64 then return end"
+        yield "doneLanes = 8"
+        yield "if fullLanes >= 16 then"
+        for lane in range(8, 16):
+            yield "do"
+            yield from extract_lane(lane, f"offset + {8 * lane}", complemented)
+            yield "end"
+        yield "if count == 128 then return end"
+        yield "doneLanes = 16"
+        yield "if fullLanes >= 17 then"
+        yield "do"
+        yield from extract_lane(16, "offset + 128", complemented)
+        yield "end"
+        yield "if count == 136 then return end"
+        yield "doneLanes = 17"
+        yield "if fullLanes >= 21 then"
+        for lane in range(17, 21):
+            yield "do"
+            yield from extract_lane(lane, f"offset + {8 * lane}", complemented)
+            yield "end"
+        yield "if count == 168 then return end"
+        yield "doneLanes = 21"
+        yield "end"
+        yield "end"
+        yield "end"
+        yield "end"
+        yield "end"
+        yield "local remaining = count - lshift(fullLanes, 3)"
+        yield "local endLane = if remaining > 0 then fullLanes + 1 else fullLanes"
+        yield "for lane = doneLanes, endLane - 1 do"
+        yield "local stateOff = lshift(lane, 3)"
+        yield "local outPos = offset + stateOff"
+        if complemented:
+            # Constant-time mask selects complemented lanes without branching on state.
+            yield f"local mask = bit32.arshift(lshift(rshift(0x{inv_mask:06x}, lane), 31), 31)"
+            yield "local e = bxor(readu32(state, stateOff), mask)"
+            yield "local o = bxor(readu32(state, stateOff + 4), mask)"
+        else:
+            yield "local e, o = readu32(state, stateOff), readu32(state, stateOff + 4)"
+        yield "local lo = bor(band(e, 0xffff), lshift(o, 16))"
+        yield "local t"
+        yield from shuffle("lo", reverse=True)
+        yield "local isFull = lane < fullLanes"
+        yield "if isFull or remaining >= 4 then"
+        yield "writeu32(out, outPos, lo)"
+        yield "if isFull or remaining > 4 then"
+        yield "local hi = bor(rshift(e, 16), band(o, 0xffff0000))"
+        yield from shuffle("hi", reverse=True)
+        yield "if isFull then"
+        yield "writeu32(out, outPos + 4, hi)"
+        yield "else"
+        yield "for idx = 0, remaining - 5 do"
+        yield "buffer.writeu8(out, outPos + 4 + idx, rshift(hi, idx * 8))"
+        yield "end"
+        yield "end"
+        yield "end"
+        yield "else"
+        yield "for idx = 0, remaining - 1 do"
+        yield "buffer.writeu8(out, outPos + idx, rshift(lo, idx * 8))"
+        yield "end"
+        yield "end"
+        yield "end"
+        yield "end"
+
+    yield from emit_extract("extractComplemented", True)
+    yield from emit_extract("extractPlain", False)
+
     yield ""
     yield "local function squeeze(state: buffer, out: buffer, rate: number)"
     yield "local length = buffer.len(out)"
