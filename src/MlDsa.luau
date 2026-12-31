@@ -1380,70 +1380,72 @@ end
 -- One row of A * vec in the NTT domain, for l = 4. Same 2^49 bound as multiplyAdd.
 local function matrixRow4(f: buffer, row: number, a: number, vec: number)
 	for o = 0, 1984, 64 do
-		local x, y, z = row + o, a + o, vec + o
+		local x = row + o
+		local y0, y1, y2, y3 = a + 0 + o, a + 2048 + o, a + 4096 + o, a + 6144 + o
+		local z0, z1, z2, z3 = vec + 0 + o, vec + 2048 + o, vec + 4096 + o, vec + 6144 + o
 		writef64(
 			f,
 			x,
-			readf64(f, y) * readf64(f, z)
-				+ readf64(f, y + 2048) * readf64(f, z + 2048)
-				+ readf64(f, y + 4096) * readf64(f, z + 4096)
-				+ readf64(f, y + 6144) * readf64(f, z + 6144)
+			readf64(f, y0) * readf64(f, z0)
+				+ readf64(f, y1) * readf64(f, z1)
+				+ readf64(f, y2) * readf64(f, z2)
+				+ readf64(f, y3) * readf64(f, z3)
 		)
 		writef64(
 			f,
 			x + 8,
-			readf64(f, y + 8) * readf64(f, z + 8)
-				+ readf64(f, y + 2056) * readf64(f, z + 2056)
-				+ readf64(f, y + 4104) * readf64(f, z + 4104)
-				+ readf64(f, y + 6152) * readf64(f, z + 6152)
+			readf64(f, y0 + 8) * readf64(f, z0 + 8)
+				+ readf64(f, y1 + 8) * readf64(f, z1 + 8)
+				+ readf64(f, y2 + 8) * readf64(f, z2 + 8)
+				+ readf64(f, y3 + 8) * readf64(f, z3 + 8)
 		)
 		writef64(
 			f,
 			x + 16,
-			readf64(f, y + 16) * readf64(f, z + 16)
-				+ readf64(f, y + 2064) * readf64(f, z + 2064)
-				+ readf64(f, y + 4112) * readf64(f, z + 4112)
-				+ readf64(f, y + 6160) * readf64(f, z + 6160)
+			readf64(f, y0 + 16) * readf64(f, z0 + 16)
+				+ readf64(f, y1 + 16) * readf64(f, z1 + 16)
+				+ readf64(f, y2 + 16) * readf64(f, z2 + 16)
+				+ readf64(f, y3 + 16) * readf64(f, z3 + 16)
 		)
 		writef64(
 			f,
 			x + 24,
-			readf64(f, y + 24) * readf64(f, z + 24)
-				+ readf64(f, y + 2072) * readf64(f, z + 2072)
-				+ readf64(f, y + 4120) * readf64(f, z + 4120)
-				+ readf64(f, y + 6168) * readf64(f, z + 6168)
+			readf64(f, y0 + 24) * readf64(f, z0 + 24)
+				+ readf64(f, y1 + 24) * readf64(f, z1 + 24)
+				+ readf64(f, y2 + 24) * readf64(f, z2 + 24)
+				+ readf64(f, y3 + 24) * readf64(f, z3 + 24)
 		)
 		writef64(
 			f,
 			x + 32,
-			readf64(f, y + 32) * readf64(f, z + 32)
-				+ readf64(f, y + 2080) * readf64(f, z + 2080)
-				+ readf64(f, y + 4128) * readf64(f, z + 4128)
-				+ readf64(f, y + 6176) * readf64(f, z + 6176)
+			readf64(f, y0 + 32) * readf64(f, z0 + 32)
+				+ readf64(f, y1 + 32) * readf64(f, z1 + 32)
+				+ readf64(f, y2 + 32) * readf64(f, z2 + 32)
+				+ readf64(f, y3 + 32) * readf64(f, z3 + 32)
 		)
 		writef64(
 			f,
 			x + 40,
-			readf64(f, y + 40) * readf64(f, z + 40)
-				+ readf64(f, y + 2088) * readf64(f, z + 2088)
-				+ readf64(f, y + 4136) * readf64(f, z + 4136)
-				+ readf64(f, y + 6184) * readf64(f, z + 6184)
+			readf64(f, y0 + 40) * readf64(f, z0 + 40)
+				+ readf64(f, y1 + 40) * readf64(f, z1 + 40)
+				+ readf64(f, y2 + 40) * readf64(f, z2 + 40)
+				+ readf64(f, y3 + 40) * readf64(f, z3 + 40)
 		)
 		writef64(
 			f,
 			x + 48,
-			readf64(f, y + 48) * readf64(f, z + 48)
-				+ readf64(f, y + 2096) * readf64(f, z + 2096)
-				+ readf64(f, y + 4144) * readf64(f, z + 4144)
-				+ readf64(f, y + 6192) * readf64(f, z + 6192)
+			readf64(f, y0 + 48) * readf64(f, z0 + 48)
+				+ readf64(f, y1 + 48) * readf64(f, z1 + 48)
+				+ readf64(f, y2 + 48) * readf64(f, z2 + 48)
+				+ readf64(f, y3 + 48) * readf64(f, z3 + 48)
 		)
 		writef64(
 			f,
 			x + 56,
-			readf64(f, y + 56) * readf64(f, z + 56)
-				+ readf64(f, y + 2104) * readf64(f, z + 2104)
-				+ readf64(f, y + 4152) * readf64(f, z + 4152)
-				+ readf64(f, y + 6200) * readf64(f, z + 6200)
+			readf64(f, y0 + 56) * readf64(f, z0 + 56)
+				+ readf64(f, y1 + 56) * readf64(f, z1 + 56)
+				+ readf64(f, y2 + 56) * readf64(f, z2 + 56)
+				+ readf64(f, y3 + 56) * readf64(f, z3 + 56)
 		)
 	end
 end
@@ -1451,78 +1453,80 @@ end
 -- One row of A * vec in the NTT domain, for l = 5. Same 2^49 bound as multiplyAdd.
 local function matrixRow5(f: buffer, row: number, a: number, vec: number)
 	for o = 0, 1984, 64 do
-		local x, y, z = row + o, a + o, vec + o
+		local x = row + o
+		local y0, y1, y2, y3, y4 = a + 0 + o, a + 2048 + o, a + 4096 + o, a + 6144 + o, a + 8192 + o
+		local z0, z1, z2, z3, z4 = vec + 0 + o, vec + 2048 + o, vec + 4096 + o, vec + 6144 + o, vec + 8192 + o
 		writef64(
 			f,
 			x,
-			readf64(f, y) * readf64(f, z)
-				+ readf64(f, y + 2048) * readf64(f, z + 2048)
-				+ readf64(f, y + 4096) * readf64(f, z + 4096)
-				+ readf64(f, y + 6144) * readf64(f, z + 6144)
-				+ readf64(f, y + 8192) * readf64(f, z + 8192)
+			readf64(f, y0) * readf64(f, z0)
+				+ readf64(f, y1) * readf64(f, z1)
+				+ readf64(f, y2) * readf64(f, z2)
+				+ readf64(f, y3) * readf64(f, z3)
+				+ readf64(f, y4) * readf64(f, z4)
 		)
 		writef64(
 			f,
 			x + 8,
-			readf64(f, y + 8) * readf64(f, z + 8)
-				+ readf64(f, y + 2056) * readf64(f, z + 2056)
-				+ readf64(f, y + 4104) * readf64(f, z + 4104)
-				+ readf64(f, y + 6152) * readf64(f, z + 6152)
-				+ readf64(f, y + 8200) * readf64(f, z + 8200)
+			readf64(f, y0 + 8) * readf64(f, z0 + 8)
+				+ readf64(f, y1 + 8) * readf64(f, z1 + 8)
+				+ readf64(f, y2 + 8) * readf64(f, z2 + 8)
+				+ readf64(f, y3 + 8) * readf64(f, z3 + 8)
+				+ readf64(f, y4 + 8) * readf64(f, z4 + 8)
 		)
 		writef64(
 			f,
 			x + 16,
-			readf64(f, y + 16) * readf64(f, z + 16)
-				+ readf64(f, y + 2064) * readf64(f, z + 2064)
-				+ readf64(f, y + 4112) * readf64(f, z + 4112)
-				+ readf64(f, y + 6160) * readf64(f, z + 6160)
-				+ readf64(f, y + 8208) * readf64(f, z + 8208)
+			readf64(f, y0 + 16) * readf64(f, z0 + 16)
+				+ readf64(f, y1 + 16) * readf64(f, z1 + 16)
+				+ readf64(f, y2 + 16) * readf64(f, z2 + 16)
+				+ readf64(f, y3 + 16) * readf64(f, z3 + 16)
+				+ readf64(f, y4 + 16) * readf64(f, z4 + 16)
 		)
 		writef64(
 			f,
 			x + 24,
-			readf64(f, y + 24) * readf64(f, z + 24)
-				+ readf64(f, y + 2072) * readf64(f, z + 2072)
-				+ readf64(f, y + 4120) * readf64(f, z + 4120)
-				+ readf64(f, y + 6168) * readf64(f, z + 6168)
-				+ readf64(f, y + 8216) * readf64(f, z + 8216)
+			readf64(f, y0 + 24) * readf64(f, z0 + 24)
+				+ readf64(f, y1 + 24) * readf64(f, z1 + 24)
+				+ readf64(f, y2 + 24) * readf64(f, z2 + 24)
+				+ readf64(f, y3 + 24) * readf64(f, z3 + 24)
+				+ readf64(f, y4 + 24) * readf64(f, z4 + 24)
 		)
 		writef64(
 			f,
 			x + 32,
-			readf64(f, y + 32) * readf64(f, z + 32)
-				+ readf64(f, y + 2080) * readf64(f, z + 2080)
-				+ readf64(f, y + 4128) * readf64(f, z + 4128)
-				+ readf64(f, y + 6176) * readf64(f, z + 6176)
-				+ readf64(f, y + 8224) * readf64(f, z + 8224)
+			readf64(f, y0 + 32) * readf64(f, z0 + 32)
+				+ readf64(f, y1 + 32) * readf64(f, z1 + 32)
+				+ readf64(f, y2 + 32) * readf64(f, z2 + 32)
+				+ readf64(f, y3 + 32) * readf64(f, z3 + 32)
+				+ readf64(f, y4 + 32) * readf64(f, z4 + 32)
 		)
 		writef64(
 			f,
 			x + 40,
-			readf64(f, y + 40) * readf64(f, z + 40)
-				+ readf64(f, y + 2088) * readf64(f, z + 2088)
-				+ readf64(f, y + 4136) * readf64(f, z + 4136)
-				+ readf64(f, y + 6184) * readf64(f, z + 6184)
-				+ readf64(f, y + 8232) * readf64(f, z + 8232)
+			readf64(f, y0 + 40) * readf64(f, z0 + 40)
+				+ readf64(f, y1 + 40) * readf64(f, z1 + 40)
+				+ readf64(f, y2 + 40) * readf64(f, z2 + 40)
+				+ readf64(f, y3 + 40) * readf64(f, z3 + 40)
+				+ readf64(f, y4 + 40) * readf64(f, z4 + 40)
 		)
 		writef64(
 			f,
 			x + 48,
-			readf64(f, y + 48) * readf64(f, z + 48)
-				+ readf64(f, y + 2096) * readf64(f, z + 2096)
-				+ readf64(f, y + 4144) * readf64(f, z + 4144)
-				+ readf64(f, y + 6192) * readf64(f, z + 6192)
-				+ readf64(f, y + 8240) * readf64(f, z + 8240)
+			readf64(f, y0 + 48) * readf64(f, z0 + 48)
+				+ readf64(f, y1 + 48) * readf64(f, z1 + 48)
+				+ readf64(f, y2 + 48) * readf64(f, z2 + 48)
+				+ readf64(f, y3 + 48) * readf64(f, z3 + 48)
+				+ readf64(f, y4 + 48) * readf64(f, z4 + 48)
 		)
 		writef64(
 			f,
 			x + 56,
-			readf64(f, y + 56) * readf64(f, z + 56)
-				+ readf64(f, y + 2104) * readf64(f, z + 2104)
-				+ readf64(f, y + 4152) * readf64(f, z + 4152)
-				+ readf64(f, y + 6200) * readf64(f, z + 6200)
-				+ readf64(f, y + 8248) * readf64(f, z + 8248)
+			readf64(f, y0 + 56) * readf64(f, z0 + 56)
+				+ readf64(f, y1 + 56) * readf64(f, z1 + 56)
+				+ readf64(f, y2 + 56) * readf64(f, z2 + 56)
+				+ readf64(f, y3 + 56) * readf64(f, z3 + 56)
+				+ readf64(f, y4 + 56) * readf64(f, z4 + 56)
 		)
 	end
 end
@@ -1530,94 +1534,104 @@ end
 -- One row of A * vec in the NTT domain, for l = 7. Same 2^49 bound as multiplyAdd.
 local function matrixRow7(f: buffer, row: number, a: number, vec: number)
 	for o = 0, 1984, 64 do
-		local x, y, z = row + o, a + o, vec + o
+		local x = row + o
+		local y0, y1, y2, y3, y4, y5, y6 =
+			a + 0 + o, a + 2048 + o, a + 4096 + o, a + 6144 + o, a + 8192 + o, a + 10240 + o, a + 12288 + o
+		local z0, z1, z2, z3, z4, z5, z6 =
+			vec + 0 + o,
+			vec + 2048 + o,
+			vec + 4096 + o,
+			vec + 6144 + o,
+			vec + 8192 + o,
+			vec + 10240 + o,
+			vec + 12288 + o
 		writef64(
 			f,
 			x,
-			readf64(f, y) * readf64(f, z)
-				+ readf64(f, y + 2048) * readf64(f, z + 2048)
-				+ readf64(f, y + 4096) * readf64(f, z + 4096)
-				+ readf64(f, y + 6144) * readf64(f, z + 6144)
-				+ readf64(f, y + 8192) * readf64(f, z + 8192)
-				+ readf64(f, y + 10240) * readf64(f, z + 10240)
-				+ readf64(f, y + 12288) * readf64(f, z + 12288)
+			readf64(f, y0) * readf64(f, z0)
+				+ readf64(f, y1) * readf64(f, z1)
+				+ readf64(f, y2) * readf64(f, z2)
+				+ readf64(f, y3) * readf64(f, z3)
+				+ readf64(f, y4) * readf64(f, z4)
+				+ readf64(f, y5) * readf64(f, z5)
+				+ readf64(f, y6) * readf64(f, z6)
 		)
 		writef64(
 			f,
 			x + 8,
-			readf64(f, y + 8) * readf64(f, z + 8)
-				+ readf64(f, y + 2056) * readf64(f, z + 2056)
-				+ readf64(f, y + 4104) * readf64(f, z + 4104)
-				+ readf64(f, y + 6152) * readf64(f, z + 6152)
-				+ readf64(f, y + 8200) * readf64(f, z + 8200)
-				+ readf64(f, y + 10248) * readf64(f, z + 10248)
-				+ readf64(f, y + 12296) * readf64(f, z + 12296)
+			readf64(f, y0 + 8) * readf64(f, z0 + 8)
+				+ readf64(f, y1 + 8) * readf64(f, z1 + 8)
+				+ readf64(f, y2 + 8) * readf64(f, z2 + 8)
+				+ readf64(f, y3 + 8) * readf64(f, z3 + 8)
+				+ readf64(f, y4 + 8) * readf64(f, z4 + 8)
+				+ readf64(f, y5 + 8) * readf64(f, z5 + 8)
+				+ readf64(f, y6 + 8) * readf64(f, z6 + 8)
 		)
 		writef64(
 			f,
 			x + 16,
-			readf64(f, y + 16) * readf64(f, z + 16)
-				+ readf64(f, y + 2064) * readf64(f, z + 2064)
-				+ readf64(f, y + 4112) * readf64(f, z + 4112)
-				+ readf64(f, y + 6160) * readf64(f, z + 6160)
-				+ readf64(f, y + 8208) * readf64(f, z + 8208)
-				+ readf64(f, y + 10256) * readf64(f, z + 10256)
-				+ readf64(f, y + 12304) * readf64(f, z + 12304)
+			readf64(f, y0 + 16) * readf64(f, z0 + 16)
+				+ readf64(f, y1 + 16) * readf64(f, z1 + 16)
+				+ readf64(f, y2 + 16) * readf64(f, z2 + 16)
+				+ readf64(f, y3 + 16) * readf64(f, z3 + 16)
+				+ readf64(f, y4 + 16) * readf64(f, z4 + 16)
+				+ readf64(f, y5 + 16) * readf64(f, z5 + 16)
+				+ readf64(f, y6 + 16) * readf64(f, z6 + 16)
 		)
 		writef64(
 			f,
 			x + 24,
-			readf64(f, y + 24) * readf64(f, z + 24)
-				+ readf64(f, y + 2072) * readf64(f, z + 2072)
-				+ readf64(f, y + 4120) * readf64(f, z + 4120)
-				+ readf64(f, y + 6168) * readf64(f, z + 6168)
-				+ readf64(f, y + 8216) * readf64(f, z + 8216)
-				+ readf64(f, y + 10264) * readf64(f, z + 10264)
-				+ readf64(f, y + 12312) * readf64(f, z + 12312)
+			readf64(f, y0 + 24) * readf64(f, z0 + 24)
+				+ readf64(f, y1 + 24) * readf64(f, z1 + 24)
+				+ readf64(f, y2 + 24) * readf64(f, z2 + 24)
+				+ readf64(f, y3 + 24) * readf64(f, z3 + 24)
+				+ readf64(f, y4 + 24) * readf64(f, z4 + 24)
+				+ readf64(f, y5 + 24) * readf64(f, z5 + 24)
+				+ readf64(f, y6 + 24) * readf64(f, z6 + 24)
 		)
 		writef64(
 			f,
 			x + 32,
-			readf64(f, y + 32) * readf64(f, z + 32)
-				+ readf64(f, y + 2080) * readf64(f, z + 2080)
-				+ readf64(f, y + 4128) * readf64(f, z + 4128)
-				+ readf64(f, y + 6176) * readf64(f, z + 6176)
-				+ readf64(f, y + 8224) * readf64(f, z + 8224)
-				+ readf64(f, y + 10272) * readf64(f, z + 10272)
-				+ readf64(f, y + 12320) * readf64(f, z + 12320)
+			readf64(f, y0 + 32) * readf64(f, z0 + 32)
+				+ readf64(f, y1 + 32) * readf64(f, z1 + 32)
+				+ readf64(f, y2 + 32) * readf64(f, z2 + 32)
+				+ readf64(f, y3 + 32) * readf64(f, z3 + 32)
+				+ readf64(f, y4 + 32) * readf64(f, z4 + 32)
+				+ readf64(f, y5 + 32) * readf64(f, z5 + 32)
+				+ readf64(f, y6 + 32) * readf64(f, z6 + 32)
 		)
 		writef64(
 			f,
 			x + 40,
-			readf64(f, y + 40) * readf64(f, z + 40)
-				+ readf64(f, y + 2088) * readf64(f, z + 2088)
-				+ readf64(f, y + 4136) * readf64(f, z + 4136)
-				+ readf64(f, y + 6184) * readf64(f, z + 6184)
-				+ readf64(f, y + 8232) * readf64(f, z + 8232)
-				+ readf64(f, y + 10280) * readf64(f, z + 10280)
-				+ readf64(f, y + 12328) * readf64(f, z + 12328)
+			readf64(f, y0 + 40) * readf64(f, z0 + 40)
+				+ readf64(f, y1 + 40) * readf64(f, z1 + 40)
+				+ readf64(f, y2 + 40) * readf64(f, z2 + 40)
+				+ readf64(f, y3 + 40) * readf64(f, z3 + 40)
+				+ readf64(f, y4 + 40) * readf64(f, z4 + 40)
+				+ readf64(f, y5 + 40) * readf64(f, z5 + 40)
+				+ readf64(f, y6 + 40) * readf64(f, z6 + 40)
 		)
 		writef64(
 			f,
 			x + 48,
-			readf64(f, y + 48) * readf64(f, z + 48)
-				+ readf64(f, y + 2096) * readf64(f, z + 2096)
-				+ readf64(f, y + 4144) * readf64(f, z + 4144)
-				+ readf64(f, y + 6192) * readf64(f, z + 6192)
-				+ readf64(f, y + 8240) * readf64(f, z + 8240)
-				+ readf64(f, y + 10288) * readf64(f, z + 10288)
-				+ readf64(f, y + 12336) * readf64(f, z + 12336)
+			readf64(f, y0 + 48) * readf64(f, z0 + 48)
+				+ readf64(f, y1 + 48) * readf64(f, z1 + 48)
+				+ readf64(f, y2 + 48) * readf64(f, z2 + 48)
+				+ readf64(f, y3 + 48) * readf64(f, z3 + 48)
+				+ readf64(f, y4 + 48) * readf64(f, z4 + 48)
+				+ readf64(f, y5 + 48) * readf64(f, z5 + 48)
+				+ readf64(f, y6 + 48) * readf64(f, z6 + 48)
 		)
 		writef64(
 			f,
 			x + 56,
-			readf64(f, y + 56) * readf64(f, z + 56)
-				+ readf64(f, y + 2104) * readf64(f, z + 2104)
-				+ readf64(f, y + 4152) * readf64(f, z + 4152)
-				+ readf64(f, y + 6200) * readf64(f, z + 6200)
-				+ readf64(f, y + 8248) * readf64(f, z + 8248)
-				+ readf64(f, y + 10296) * readf64(f, z + 10296)
-				+ readf64(f, y + 12344) * readf64(f, z + 12344)
+			readf64(f, y0 + 56) * readf64(f, z0 + 56)
+				+ readf64(f, y1 + 56) * readf64(f, z1 + 56)
+				+ readf64(f, y2 + 56) * readf64(f, z2 + 56)
+				+ readf64(f, y3 + 56) * readf64(f, z3 + 56)
+				+ readf64(f, y4 + 56) * readf64(f, z4 + 56)
+				+ readf64(f, y5 + 56) * readf64(f, z5 + 56)
+				+ readf64(f, y6 + 56) * readf64(f, z6 + 56)
 		)
 	end
 end
@@ -1638,77 +1652,79 @@ end
 local function preparedRow4(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)
 	for o = 0, 992, 32 do
 		local w = o * 2
-		local x, y, z, u, v = row + w, a + o, vec + w, c + w, t1 + o
+		local x, u, v = row + w, c + w, t1 + o
+		local y0, y1, y2, y3 = a + 0 + o, a + 1024 + o, a + 2048 + o, a + 3072 + o
+		local z0, z1, z2, z3 = vec + 0 + w, vec + 2048 + w, vec + 4096 + w, vec + 6144 + w
 		writef64(
 			f,
 			x,
-			readf32(key, y) * readf64(f, z)
-				+ readf32(key, y + 1024) * readf64(f, z + 2048)
-				+ readf32(key, y + 2048) * readf64(f, z + 4096)
-				+ readf32(key, y + 3072) * readf64(f, z + 6144)
+			readf32(key, y0) * readf64(f, z0)
+				+ readf32(key, y1) * readf64(f, z1)
+				+ readf32(key, y2) * readf64(f, z2)
+				+ readf32(key, y3) * readf64(f, z3)
 				- readf64(f, u) * readf32(key, v)
 		)
 		writef64(
 			f,
 			x + 8,
-			readf32(key, y + 4) * readf64(f, z + 8)
-				+ readf32(key, y + 1028) * readf64(f, z + 2056)
-				+ readf32(key, y + 2052) * readf64(f, z + 4104)
-				+ readf32(key, y + 3076) * readf64(f, z + 6152)
+			readf32(key, y0 + 4) * readf64(f, z0 + 8)
+				+ readf32(key, y1 + 4) * readf64(f, z1 + 8)
+				+ readf32(key, y2 + 4) * readf64(f, z2 + 8)
+				+ readf32(key, y3 + 4) * readf64(f, z3 + 8)
 				- readf64(f, u + 8) * readf32(key, v + 4)
 		)
 		writef64(
 			f,
 			x + 16,
-			readf32(key, y + 8) * readf64(f, z + 16)
-				+ readf32(key, y + 1032) * readf64(f, z + 2064)
-				+ readf32(key, y + 2056) * readf64(f, z + 4112)
-				+ readf32(key, y + 3080) * readf64(f, z + 6160)
+			readf32(key, y0 + 8) * readf64(f, z0 + 16)
+				+ readf32(key, y1 + 8) * readf64(f, z1 + 16)
+				+ readf32(key, y2 + 8) * readf64(f, z2 + 16)
+				+ readf32(key, y3 + 8) * readf64(f, z3 + 16)
 				- readf64(f, u + 16) * readf32(key, v + 8)
 		)
 		writef64(
 			f,
 			x + 24,
-			readf32(key, y + 12) * readf64(f, z + 24)
-				+ readf32(key, y + 1036) * readf64(f, z + 2072)
-				+ readf32(key, y + 2060) * readf64(f, z + 4120)
-				+ readf32(key, y + 3084) * readf64(f, z + 6168)
+			readf32(key, y0 + 12) * readf64(f, z0 + 24)
+				+ readf32(key, y1 + 12) * readf64(f, z1 + 24)
+				+ readf32(key, y2 + 12) * readf64(f, z2 + 24)
+				+ readf32(key, y3 + 12) * readf64(f, z3 + 24)
 				- readf64(f, u + 24) * readf32(key, v + 12)
 		)
 		writef64(
 			f,
 			x + 32,
-			readf32(key, y + 16) * readf64(f, z + 32)
-				+ readf32(key, y + 1040) * readf64(f, z + 2080)
-				+ readf32(key, y + 2064) * readf64(f, z + 4128)
-				+ readf32(key, y + 3088) * readf64(f, z + 6176)
+			readf32(key, y0 + 16) * readf64(f, z0 + 32)
+				+ readf32(key, y1 + 16) * readf64(f, z1 + 32)
+				+ readf32(key, y2 + 16) * readf64(f, z2 + 32)
+				+ readf32(key, y3 + 16) * readf64(f, z3 + 32)
 				- readf64(f, u + 32) * readf32(key, v + 16)
 		)
 		writef64(
 			f,
 			x + 40,
-			readf32(key, y + 20) * readf64(f, z + 40)
-				+ readf32(key, y + 1044) * readf64(f, z + 2088)
-				+ readf32(key, y + 2068) * readf64(f, z + 4136)
-				+ readf32(key, y + 3092) * readf64(f, z + 6184)
+			readf32(key, y0 + 20) * readf64(f, z0 + 40)
+				+ readf32(key, y1 + 20) * readf64(f, z1 + 40)
+				+ readf32(key, y2 + 20) * readf64(f, z2 + 40)
+				+ readf32(key, y3 + 20) * readf64(f, z3 + 40)
 				- readf64(f, u + 40) * readf32(key, v + 20)
 		)
 		writef64(
 			f,
 			x + 48,
-			readf32(key, y + 24) * readf64(f, z + 48)
-				+ readf32(key, y + 1048) * readf64(f, z + 2096)
-				+ readf32(key, y + 2072) * readf64(f, z + 4144)
-				+ readf32(key, y + 3096) * readf64(f, z + 6192)
+			readf32(key, y0 + 24) * readf64(f, z0 + 48)
+				+ readf32(key, y1 + 24) * readf64(f, z1 + 48)
+				+ readf32(key, y2 + 24) * readf64(f, z2 + 48)
+				+ readf32(key, y3 + 24) * readf64(f, z3 + 48)
 				- readf64(f, u + 48) * readf32(key, v + 24)
 		)
 		writef64(
 			f,
 			x + 56,
-			readf32(key, y + 28) * readf64(f, z + 56)
-				+ readf32(key, y + 1052) * readf64(f, z + 2104)
-				+ readf32(key, y + 2076) * readf64(f, z + 4152)
-				+ readf32(key, y + 3100) * readf64(f, z + 6200)
+			readf32(key, y0 + 28) * readf64(f, z0 + 56)
+				+ readf32(key, y1 + 28) * readf64(f, z1 + 56)
+				+ readf32(key, y2 + 28) * readf64(f, z2 + 56)
+				+ readf32(key, y3 + 28) * readf64(f, z3 + 56)
 				- readf64(f, u + 56) * readf32(key, v + 28)
 		)
 	end
@@ -1720,85 +1736,87 @@ end
 local function preparedRow5(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)
 	for o = 0, 992, 32 do
 		local w = o * 2
-		local x, y, z, u, v = row + w, a + o, vec + w, c + w, t1 + o
+		local x, u, v = row + w, c + w, t1 + o
+		local y0, y1, y2, y3, y4 = a + 0 + o, a + 1024 + o, a + 2048 + o, a + 3072 + o, a + 4096 + o
+		local z0, z1, z2, z3, z4 = vec + 0 + w, vec + 2048 + w, vec + 4096 + w, vec + 6144 + w, vec + 8192 + w
 		writef64(
 			f,
 			x,
-			readf32(key, y) * readf64(f, z)
-				+ readf32(key, y + 1024) * readf64(f, z + 2048)
-				+ readf32(key, y + 2048) * readf64(f, z + 4096)
-				+ readf32(key, y + 3072) * readf64(f, z + 6144)
-				+ readf32(key, y + 4096) * readf64(f, z + 8192)
+			readf32(key, y0) * readf64(f, z0)
+				+ readf32(key, y1) * readf64(f, z1)
+				+ readf32(key, y2) * readf64(f, z2)
+				+ readf32(key, y3) * readf64(f, z3)
+				+ readf32(key, y4) * readf64(f, z4)
 				- readf64(f, u) * readf32(key, v)
 		)
 		writef64(
 			f,
 			x + 8,
-			readf32(key, y + 4) * readf64(f, z + 8)
-				+ readf32(key, y + 1028) * readf64(f, z + 2056)
-				+ readf32(key, y + 2052) * readf64(f, z + 4104)
-				+ readf32(key, y + 3076) * readf64(f, z + 6152)
-				+ readf32(key, y + 4100) * readf64(f, z + 8200)
+			readf32(key, y0 + 4) * readf64(f, z0 + 8)
+				+ readf32(key, y1 + 4) * readf64(f, z1 + 8)
+				+ readf32(key, y2 + 4) * readf64(f, z2 + 8)
+				+ readf32(key, y3 + 4) * readf64(f, z3 + 8)
+				+ readf32(key, y4 + 4) * readf64(f, z4 + 8)
 				- readf64(f, u + 8) * readf32(key, v + 4)
 		)
 		writef64(
 			f,
 			x + 16,
-			readf32(key, y + 8) * readf64(f, z + 16)
-				+ readf32(key, y + 1032) * readf64(f, z + 2064)
-				+ readf32(key, y + 2056) * readf64(f, z + 4112)
-				+ readf32(key, y + 3080) * readf64(f, z + 6160)
-				+ readf32(key, y + 4104) * readf64(f, z + 8208)
+			readf32(key, y0 + 8) * readf64(f, z0 + 16)
+				+ readf32(key, y1 + 8) * readf64(f, z1 + 16)
+				+ readf32(key, y2 + 8) * readf64(f, z2 + 16)
+				+ readf32(key, y3 + 8) * readf64(f, z3 + 16)
+				+ readf32(key, y4 + 8) * readf64(f, z4 + 16)
 				- readf64(f, u + 16) * readf32(key, v + 8)
 		)
 		writef64(
 			f,
 			x + 24,
-			readf32(key, y + 12) * readf64(f, z + 24)
-				+ readf32(key, y + 1036) * readf64(f, z + 2072)
-				+ readf32(key, y + 2060) * readf64(f, z + 4120)
-				+ readf32(key, y + 3084) * readf64(f, z + 6168)
-				+ readf32(key, y + 4108) * readf64(f, z + 8216)
+			readf32(key, y0 + 12) * readf64(f, z0 + 24)
+				+ readf32(key, y1 + 12) * readf64(f, z1 + 24)
+				+ readf32(key, y2 + 12) * readf64(f, z2 + 24)
+				+ readf32(key, y3 + 12) * readf64(f, z3 + 24)
+				+ readf32(key, y4 + 12) * readf64(f, z4 + 24)
 				- readf64(f, u + 24) * readf32(key, v + 12)
 		)
 		writef64(
 			f,
 			x + 32,
-			readf32(key, y + 16) * readf64(f, z + 32)
-				+ readf32(key, y + 1040) * readf64(f, z + 2080)
-				+ readf32(key, y + 2064) * readf64(f, z + 4128)
-				+ readf32(key, y + 3088) * readf64(f, z + 6176)
-				+ readf32(key, y + 4112) * readf64(f, z + 8224)
+			readf32(key, y0 + 16) * readf64(f, z0 + 32)
+				+ readf32(key, y1 + 16) * readf64(f, z1 + 32)
+				+ readf32(key, y2 + 16) * readf64(f, z2 + 32)
+				+ readf32(key, y3 + 16) * readf64(f, z3 + 32)
+				+ readf32(key, y4 + 16) * readf64(f, z4 + 32)
 				- readf64(f, u + 32) * readf32(key, v + 16)
 		)
 		writef64(
 			f,
 			x + 40,
-			readf32(key, y + 20) * readf64(f, z + 40)
-				+ readf32(key, y + 1044) * readf64(f, z + 2088)
-				+ readf32(key, y + 2068) * readf64(f, z + 4136)
-				+ readf32(key, y + 3092) * readf64(f, z + 6184)
-				+ readf32(key, y + 4116) * readf64(f, z + 8232)
+			readf32(key, y0 + 20) * readf64(f, z0 + 40)
+				+ readf32(key, y1 + 20) * readf64(f, z1 + 40)
+				+ readf32(key, y2 + 20) * readf64(f, z2 + 40)
+				+ readf32(key, y3 + 20) * readf64(f, z3 + 40)
+				+ readf32(key, y4 + 20) * readf64(f, z4 + 40)
 				- readf64(f, u + 40) * readf32(key, v + 20)
 		)
 		writef64(
 			f,
 			x + 48,
-			readf32(key, y + 24) * readf64(f, z + 48)
-				+ readf32(key, y + 1048) * readf64(f, z + 2096)
-				+ readf32(key, y + 2072) * readf64(f, z + 4144)
-				+ readf32(key, y + 3096) * readf64(f, z + 6192)
-				+ readf32(key, y + 4120) * readf64(f, z + 8240)
+			readf32(key, y0 + 24) * readf64(f, z0 + 48)
+				+ readf32(key, y1 + 24) * readf64(f, z1 + 48)
+				+ readf32(key, y2 + 24) * readf64(f, z2 + 48)
+				+ readf32(key, y3 + 24) * readf64(f, z3 + 48)
+				+ readf32(key, y4 + 24) * readf64(f, z4 + 48)
 				- readf64(f, u + 48) * readf32(key, v + 24)
 		)
 		writef64(
 			f,
 			x + 56,
-			readf32(key, y + 28) * readf64(f, z + 56)
-				+ readf32(key, y + 1052) * readf64(f, z + 2104)
-				+ readf32(key, y + 2076) * readf64(f, z + 4152)
-				+ readf32(key, y + 3100) * readf64(f, z + 6200)
-				+ readf32(key, y + 4124) * readf64(f, z + 8248)
+			readf32(key, y0 + 28) * readf64(f, z0 + 56)
+				+ readf32(key, y1 + 28) * readf64(f, z1 + 56)
+				+ readf32(key, y2 + 28) * readf64(f, z2 + 56)
+				+ readf32(key, y3 + 28) * readf64(f, z3 + 56)
+				+ readf32(key, y4 + 28) * readf64(f, z4 + 56)
 				- readf64(f, u + 56) * readf32(key, v + 28)
 		)
 	end
@@ -1810,101 +1828,111 @@ end
 local function preparedRow7(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)
 	for o = 0, 992, 32 do
 		local w = o * 2
-		local x, y, z, u, v = row + w, a + o, vec + w, c + w, t1 + o
+		local x, u, v = row + w, c + w, t1 + o
+		local y0, y1, y2, y3, y4, y5, y6 =
+			a + 0 + o, a + 1024 + o, a + 2048 + o, a + 3072 + o, a + 4096 + o, a + 5120 + o, a + 6144 + o
+		local z0, z1, z2, z3, z4, z5, z6 =
+			vec + 0 + w,
+			vec + 2048 + w,
+			vec + 4096 + w,
+			vec + 6144 + w,
+			vec + 8192 + w,
+			vec + 10240 + w,
+			vec + 12288 + w
 		writef64(
 			f,
 			x,
-			readf32(key, y) * readf64(f, z)
-				+ readf32(key, y + 1024) * readf64(f, z + 2048)
-				+ readf32(key, y + 2048) * readf64(f, z + 4096)
-				+ readf32(key, y + 3072) * readf64(f, z + 6144)
-				+ readf32(key, y + 4096) * readf64(f, z + 8192)
-				+ readf32(key, y + 5120) * readf64(f, z + 10240)
-				+ readf32(key, y + 6144) * readf64(f, z + 12288)
+			readf32(key, y0) * readf64(f, z0)
+				+ readf32(key, y1) * readf64(f, z1)
+				+ readf32(key, y2) * readf64(f, z2)
+				+ readf32(key, y3) * readf64(f, z3)
+				+ readf32(key, y4) * readf64(f, z4)
+				+ readf32(key, y5) * readf64(f, z5)
+				+ readf32(key, y6) * readf64(f, z6)
 				- readf64(f, u) * readf32(key, v)
 		)
 		writef64(
 			f,
 			x + 8,
-			readf32(key, y + 4) * readf64(f, z + 8)
-				+ readf32(key, y + 1028) * readf64(f, z + 2056)
-				+ readf32(key, y + 2052) * readf64(f, z + 4104)
-				+ readf32(key, y + 3076) * readf64(f, z + 6152)
-				+ readf32(key, y + 4100) * readf64(f, z + 8200)
-				+ readf32(key, y + 5124) * readf64(f, z + 10248)
-				+ readf32(key, y + 6148) * readf64(f, z + 12296)
+			readf32(key, y0 + 4) * readf64(f, z0 + 8)
+				+ readf32(key, y1 + 4) * readf64(f, z1 + 8)
+				+ readf32(key, y2 + 4) * readf64(f, z2 + 8)
+				+ readf32(key, y3 + 4) * readf64(f, z3 + 8)
+				+ readf32(key, y4 + 4) * readf64(f, z4 + 8)
+				+ readf32(key, y5 + 4) * readf64(f, z5 + 8)
+				+ readf32(key, y6 + 4) * readf64(f, z6 + 8)
 				- readf64(f, u + 8) * readf32(key, v + 4)
 		)
 		writef64(
 			f,
 			x + 16,
-			readf32(key, y + 8) * readf64(f, z + 16)
-				+ readf32(key, y + 1032) * readf64(f, z + 2064)
-				+ readf32(key, y + 2056) * readf64(f, z + 4112)
-				+ readf32(key, y + 3080) * readf64(f, z + 6160)
-				+ readf32(key, y + 4104) * readf64(f, z + 8208)
-				+ readf32(key, y + 5128) * readf64(f, z + 10256)
-				+ readf32(key, y + 6152) * readf64(f, z + 12304)
+			readf32(key, y0 + 8) * readf64(f, z0 + 16)
+				+ readf32(key, y1 + 8) * readf64(f, z1 + 16)
+				+ readf32(key, y2 + 8) * readf64(f, z2 + 16)
+				+ readf32(key, y3 + 8) * readf64(f, z3 + 16)
+				+ readf32(key, y4 + 8) * readf64(f, z4 + 16)
+				+ readf32(key, y5 + 8) * readf64(f, z5 + 16)
+				+ readf32(key, y6 + 8) * readf64(f, z6 + 16)
 				- readf64(f, u + 16) * readf32(key, v + 8)
 		)
 		writef64(
 			f,
 			x + 24,
-			readf32(key, y + 12) * readf64(f, z + 24)
-				+ readf32(key, y + 1036) * readf64(f, z + 2072)
-				+ readf32(key, y + 2060) * readf64(f, z + 4120)
-				+ readf32(key, y + 3084) * readf64(f, z + 6168)
-				+ readf32(key, y + 4108) * readf64(f, z + 8216)
-				+ readf32(key, y + 5132) * readf64(f, z + 10264)
-				+ readf32(key, y + 6156) * readf64(f, z + 12312)
+			readf32(key, y0 + 12) * readf64(f, z0 + 24)
+				+ readf32(key, y1 + 12) * readf64(f, z1 + 24)
+				+ readf32(key, y2 + 12) * readf64(f, z2 + 24)
+				+ readf32(key, y3 + 12) * readf64(f, z3 + 24)
+				+ readf32(key, y4 + 12) * readf64(f, z4 + 24)
+				+ readf32(key, y5 + 12) * readf64(f, z5 + 24)
+				+ readf32(key, y6 + 12) * readf64(f, z6 + 24)
 				- readf64(f, u + 24) * readf32(key, v + 12)
 		)
 		writef64(
 			f,
 			x + 32,
-			readf32(key, y + 16) * readf64(f, z + 32)
-				+ readf32(key, y + 1040) * readf64(f, z + 2080)
-				+ readf32(key, y + 2064) * readf64(f, z + 4128)
-				+ readf32(key, y + 3088) * readf64(f, z + 6176)
-				+ readf32(key, y + 4112) * readf64(f, z + 8224)
-				+ readf32(key, y + 5136) * readf64(f, z + 10272)
-				+ readf32(key, y + 6160) * readf64(f, z + 12320)
+			readf32(key, y0 + 16) * readf64(f, z0 + 32)
+				+ readf32(key, y1 + 16) * readf64(f, z1 + 32)
+				+ readf32(key, y2 + 16) * readf64(f, z2 + 32)
+				+ readf32(key, y3 + 16) * readf64(f, z3 + 32)
+				+ readf32(key, y4 + 16) * readf64(f, z4 + 32)
+				+ readf32(key, y5 + 16) * readf64(f, z5 + 32)
+				+ readf32(key, y6 + 16) * readf64(f, z6 + 32)
 				- readf64(f, u + 32) * readf32(key, v + 16)
 		)
 		writef64(
 			f,
 			x + 40,
-			readf32(key, y + 20) * readf64(f, z + 40)
-				+ readf32(key, y + 1044) * readf64(f, z + 2088)
-				+ readf32(key, y + 2068) * readf64(f, z + 4136)
-				+ readf32(key, y + 3092) * readf64(f, z + 6184)
-				+ readf32(key, y + 4116) * readf64(f, z + 8232)
-				+ readf32(key, y + 5140) * readf64(f, z + 10280)
-				+ readf32(key, y + 6164) * readf64(f, z + 12328)
+			readf32(key, y0 + 20) * readf64(f, z0 + 40)
+				+ readf32(key, y1 + 20) * readf64(f, z1 + 40)
+				+ readf32(key, y2 + 20) * readf64(f, z2 + 40)
+				+ readf32(key, y3 + 20) * readf64(f, z3 + 40)
+				+ readf32(key, y4 + 20) * readf64(f, z4 + 40)
+				+ readf32(key, y5 + 20) * readf64(f, z5 + 40)
+				+ readf32(key, y6 + 20) * readf64(f, z6 + 40)
 				- readf64(f, u + 40) * readf32(key, v + 20)
 		)
 		writef64(
 			f,
 			x + 48,
-			readf32(key, y + 24) * readf64(f, z + 48)
-				+ readf32(key, y + 1048) * readf64(f, z + 2096)
-				+ readf32(key, y + 2072) * readf64(f, z + 4144)
-				+ readf32(key, y + 3096) * readf64(f, z + 6192)
-				+ readf32(key, y + 4120) * readf64(f, z + 8240)
-				+ readf32(key, y + 5144) * readf64(f, z + 10288)
-				+ readf32(key, y + 6168) * readf64(f, z + 12336)
+			readf32(key, y0 + 24) * readf64(f, z0 + 48)
+				+ readf32(key, y1 + 24) * readf64(f, z1 + 48)
+				+ readf32(key, y2 + 24) * readf64(f, z2 + 48)
+				+ readf32(key, y3 + 24) * readf64(f, z3 + 48)
+				+ readf32(key, y4 + 24) * readf64(f, z4 + 48)
+				+ readf32(key, y5 + 24) * readf64(f, z5 + 48)
+				+ readf32(key, y6 + 24) * readf64(f, z6 + 48)
 				- readf64(f, u + 48) * readf32(key, v + 24)
 		)
 		writef64(
 			f,
 			x + 56,
-			readf32(key, y + 28) * readf64(f, z + 56)
-				+ readf32(key, y + 1052) * readf64(f, z + 2104)
-				+ readf32(key, y + 2076) * readf64(f, z + 4152)
-				+ readf32(key, y + 3100) * readf64(f, z + 6200)
-				+ readf32(key, y + 4124) * readf64(f, z + 8248)
-				+ readf32(key, y + 5148) * readf64(f, z + 10296)
-				+ readf32(key, y + 6172) * readf64(f, z + 12344)
+			readf32(key, y0 + 28) * readf64(f, z0 + 56)
+				+ readf32(key, y1 + 28) * readf64(f, z1 + 56)
+				+ readf32(key, y2 + 28) * readf64(f, z2 + 56)
+				+ readf32(key, y3 + 28) * readf64(f, z3 + 56)
+				+ readf32(key, y4 + 28) * readf64(f, z4 + 56)
+				+ readf32(key, y5 + 28) * readf64(f, z5 + 56)
+				+ readf32(key, y6 + 28) * readf64(f, z6 + 56)
 				- readf64(f, u + 56) * readf32(key, v + 28)
 		)
 	end
@@ -2285,44 +2313,153 @@ end
 
 -- The accepted nibbles of the 512 bytes, for eta = 2: those below 15. Writes 128 words
 -- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
--- to and including it. An accepted nibble moves down by its count, lowest bit first.
+-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
+-- code stores what one pass hands to the next as doubles, so a pass takes four words.
 local function gatherEta2(f: buffer, base: number, bytes: buffer)
 	local pending, used, flags = 0, 0, 0
-	for at = 0, 508, 4 do
-		local x = readu32(bytes, at)
-		local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
-		local gaps = bor(bad + lshift(bad, 4), 0)
-		gaps = bor(gaps + lshift(gaps, 8), 0)
-		gaps = bor(gaps + lshift(gaps, 16), 0)
-		local kept = 32 - band(rshift(gaps, 26), 60)
-		local live = bnot(bor(lshift(bad, 4) - bad, 0))
-		x = band(x, live)
-		gaps = band(gaps, live)
-		local move = band(gaps, 0x11111111)
-		move = bor(lshift(move, 4) - move, 0)
-		local moved = band(x, move)
-		x = bxor(x, moved, rshift(moved, 4))
-		moved = band(gaps, move)
-		gaps = bxor(gaps, moved, rshift(moved, 4))
-		move = band(rshift(gaps, 1), 0x11111111)
-		move = bor(lshift(move, 4) - move, 0)
-		moved = band(x, move)
-		x = bxor(x, moved, rshift(moved, 8))
-		moved = band(gaps, move)
-		gaps = bxor(gaps, moved, rshift(moved, 8))
-		move = band(rshift(gaps, 2), 0x11111111)
-		move = bor(lshift(move, 4) - move, 0)
-		moved = band(x, move)
-		x = bxor(x, moved, rshift(moved, 16))
-		local grown = bor(used + kept, 0)
-		local low = bor(pending, lshift(x, used))
-		local high = rshift(rshift(x, bxor(used, 31)), 1)
-		local full = arshift(lshift(grown, 26), 31)
-		writeu32(f, base + at, low)
-		pending = bxor(low, band(bxor(low, high), full))
-		used = band(grown, 31)
-		flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		if band(at, 124) == 124 then
+	for at = 0, 511, 16 do
+		local to = base + at
+		do
+			local x = readu32(bytes, at)
+			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 4)
+			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 4, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 8)
+			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 8, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 12)
+			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 12, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		if band(at, 127) == 112 then
 			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
 		end
 	end
@@ -2330,44 +2467,153 @@ end
 
 -- The accepted nibbles of the 512 bytes, for eta = 4: those below 9. Writes 128 words
 -- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
--- to and including it. An accepted nibble moves down by its count, lowest bit first.
+-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
+-- code stores what one pass hands to the next as doubles, so a pass takes four words.
 local function gatherEta4(f: buffer, base: number, bytes: buffer)
 	local pending, used, flags = 0, 0, 0
-	for at = 0, 508, 4 do
-		local x = readu32(bytes, at)
-		local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
-		local gaps = bor(bad + lshift(bad, 4), 0)
-		gaps = bor(gaps + lshift(gaps, 8), 0)
-		gaps = bor(gaps + lshift(gaps, 16), 0)
-		local kept = 32 - band(rshift(gaps, 26), 60)
-		local live = bnot(bor(lshift(bad, 4) - bad, 0))
-		x = band(x, live)
-		gaps = band(gaps, live)
-		local move = band(gaps, 0x11111111)
-		move = bor(lshift(move, 4) - move, 0)
-		local moved = band(x, move)
-		x = bxor(x, moved, rshift(moved, 4))
-		moved = band(gaps, move)
-		gaps = bxor(gaps, moved, rshift(moved, 4))
-		move = band(rshift(gaps, 1), 0x11111111)
-		move = bor(lshift(move, 4) - move, 0)
-		moved = band(x, move)
-		x = bxor(x, moved, rshift(moved, 8))
-		moved = band(gaps, move)
-		gaps = bxor(gaps, moved, rshift(moved, 8))
-		move = band(rshift(gaps, 2), 0x11111111)
-		move = bor(lshift(move, 4) - move, 0)
-		moved = band(x, move)
-		x = bxor(x, moved, rshift(moved, 16))
-		local grown = bor(used + kept, 0)
-		local low = bor(pending, lshift(x, used))
-		local high = rshift(rshift(x, bxor(used, 31)), 1)
-		local full = arshift(lshift(grown, 26), 31)
-		writeu32(f, base + at, low)
-		pending = bxor(low, band(bxor(low, high), full))
-		used = band(grown, 31)
-		flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		if band(at, 124) == 124 then
+	for at = 0, 511, 16 do
+		local to = base + at
+		do
+			local x = readu32(bytes, at)
+			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 4)
+			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 4, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 8)
+			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 8, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 12)
+			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 12, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		if band(at, 127) == 112 then
 			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
 		end
 	end
@@ -2380,51 +2626,281 @@ end
 local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number
 	local limit = 257 - tau
 	local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0
-	for at = 0, 252, 4 do
-		local x, fill = 0, 0
+	for at = 0, 255, 16 do
+		local to, from = base + at, at + 8
 		do
-			local j = readu8(bytes, at + 8)
-			local live = arshift(j - limit, 31)
-			limit = bor(limit - live, 0)
-			x = bor(x, lshift(band(j, live), fill))
-			fill = bor(fill + band(live, 8), 0)
+			local x, fill = 0, 0
+			do
+				local j = readu8(bytes, from)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 1)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 2)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 3)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			local grown = bor(used + fill, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
 		do
-			local j = readu8(bytes, at + 9)
-			local live = arshift(j - limit, 31)
-			limit = bor(limit - live, 0)
-			x = bor(x, lshift(band(j, live), fill))
-			fill = bor(fill + band(live, 8), 0)
+			local x, fill = 0, 0
+			do
+				local j = readu8(bytes, from + 4)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 5)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 6)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 7)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			local grown = bor(used + fill, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 4, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
 		do
-			local j = readu8(bytes, at + 10)
-			local live = arshift(j - limit, 31)
-			limit = bor(limit - live, 0)
-			x = bor(x, lshift(band(j, live), fill))
-			fill = bor(fill + band(live, 8), 0)
+			local x, fill = 0, 0
+			do
+				local j = readu8(bytes, from + 8)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 9)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 10)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 11)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			local grown = bor(used + fill, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 8, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
 		do
-			local j = readu8(bytes, at + 11)
-			local live = arshift(j - limit, 31)
-			limit = bor(limit - live, 0)
-			x = bor(x, lshift(band(j, live), fill))
-			fill = bor(fill + band(live, 8), 0)
+			local x, fill = 0, 0
+			do
+				local j = readu8(bytes, from + 12)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 13)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 14)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 15)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			local grown = bor(used + fill, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 12, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
-		local grown = bor(used + fill, 0)
-		local low = bor(pending, lshift(x, used))
-		local high = rshift(rshift(x, bxor(used, 31)), 1)
-		local full = arshift(lshift(grown, 26), 31)
-		writeu32(f, base + at, low)
-		pending = bxor(low, band(bxor(low, high), full))
-		used = band(grown, 31)
-		flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		if band(at, 124) == 124 then
+		if band(at, 127) == 112 then
 			writeu32(f, base + 256 + rshift(at, 5) - 3, flags)
 		end
 	end
 	writeu32(f, base + 264, 0)
 	writeu32(f, base + 268, 0)
 	return limit
+end
+
+-- The swaps of Algorithm 29 for the positions at f[positions], a byte each, into the polynomial at
+-- f[base], which they may overlap. 256 coefficients of 0, 1 and -1 are held as a bit that says a
+-- coefficient is set, in n0 to n7, and one that says it is negative, in s0 to s7. Step i moves c_j
+-- to c_i and puts the new sign at c_j. Every step reads and writes all 16 words, with a mask that
+-- is empty in all but the pair holding c_j. c_i is still zero then, so what c_j held is just
+-- added to it, and nothing is when i = j. Its word follows from i, which is the loop counter:
+-- the seventh or eighth, as i is at least 196.
+local function place(f: buffer, base: number, positions: number, tau: number, low: number, high: number)
+	local n0, n1, n2, n3, n4, n5, n6, n7 = 0, 0, 0, 0, 0, 0, 0, 0
+	local s0, s1, s2, s3, s4, s5, s6, s7 = 0, 0, 0, 0, 0, 0, 0, 0
+	local signs = low
+	for step = 0, tau - 1 do
+		if step == 32 then
+			signs = high
+		end
+		local negative = arshift(lshift(signs, 31), 31)
+		signs = rshift(signs, 1)
+		local j = readu8(f, positions + step)
+		local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))
+		local m, held, minus = 0, 0, 0
+		m = band(arshift(lshift(sel, 31), 31), spot)
+		held = bor(held, band(n0, m))
+		minus = bor(minus, band(s0, m))
+		n0 = bor(n0, m)
+		s0 = bxor(s0, band(bxor(s0, negative), m))
+		m = band(arshift(lshift(sel, 30), 31), spot)
+		held = bor(held, band(n1, m))
+		minus = bor(minus, band(s1, m))
+		n1 = bor(n1, m)
+		s1 = bxor(s1, band(bxor(s1, negative), m))
+		m = band(arshift(lshift(sel, 29), 31), spot)
+		held = bor(held, band(n2, m))
+		minus = bor(minus, band(s2, m))
+		n2 = bor(n2, m)
+		s2 = bxor(s2, band(bxor(s2, negative), m))
+		m = band(arshift(lshift(sel, 28), 31), spot)
+		held = bor(held, band(n3, m))
+		minus = bor(minus, band(s3, m))
+		n3 = bor(n3, m)
+		s3 = bxor(s3, band(bxor(s3, negative), m))
+		m = band(arshift(lshift(sel, 27), 31), spot)
+		held = bor(held, band(n4, m))
+		minus = bor(minus, band(s4, m))
+		n4 = bor(n4, m)
+		s4 = bxor(s4, band(bxor(s4, negative), m))
+		m = band(arshift(lshift(sel, 26), 31), spot)
+		held = bor(held, band(n5, m))
+		minus = bor(minus, band(s5, m))
+		n5 = bor(n5, m)
+		s5 = bxor(s5, band(bxor(s5, negative), m))
+		m = band(arshift(lshift(sel, 25), 31), spot)
+		held = bor(held, band(n6, m))
+		minus = bor(minus, band(s6, m))
+		n6 = bor(n6, m)
+		s6 = bxor(s6, band(bxor(s6, negative), m))
+		m = band(arshift(lshift(sel, 24), 31), spot)
+		held = bor(held, band(n7, m))
+		minus = bor(minus, band(s7, m))
+		n7 = bor(n7, m)
+		s7 = bxor(s7, band(bxor(s7, negative), m))
+		local i = 256 - tau + step
+		local slot = band(i, 31)
+		held = lshift(rshift(held, band(j, 31)), slot)
+		minus = lshift(rshift(minus, band(j, 31)), slot)
+		if i < 224 then
+			n6, s6 = bor(n6, held), bor(s6, minus)
+		else
+			n7, s7 = bor(n7, held), bor(s7, minus)
+		end
+	end
+	writeu32(f, base, n0)
+	writeu32(f, base + 4, s0)
+	writeu32(f, base + 8, n1)
+	writeu32(f, base + 12, s1)
+	writeu32(f, base + 16, n2)
+	writeu32(f, base + 20, s2)
+	writeu32(f, base + 24, n3)
+	writeu32(f, base + 28, s3)
+	writeu32(f, base + 32, n4)
+	writeu32(f, base + 36, s4)
+	writeu32(f, base + 40, n5)
+	writeu32(f, base + 44, s5)
+	writeu32(f, base + 48, n6)
+	writeu32(f, base + 52, s6)
+	writeu32(f, base + 56, n7)
+	writeu32(f, base + 60, s7)
+	-- Going down, no word is overwritten before it is read: 16 bits become 128 bytes.
+	for w = 15, 0, -1 do
+		local n, s =
+			readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2), readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2 + 4)
+		local o = base + w * 128
+		writef64(f, o, band(n, 1) - 2 * band(s, 1))
+		writef64(f, o + 8, band(rshift(n, 1), 1) - 2 * band(rshift(s, 1), 1))
+		writef64(f, o + 16, band(rshift(n, 2), 1) - 2 * band(rshift(s, 2), 1))
+		writef64(f, o + 24, band(rshift(n, 3), 1) - 2 * band(rshift(s, 3), 1))
+		writef64(f, o + 32, band(rshift(n, 4), 1) - 2 * band(rshift(s, 4), 1))
+		writef64(f, o + 40, band(rshift(n, 5), 1) - 2 * band(rshift(s, 5), 1))
+		writef64(f, o + 48, band(rshift(n, 6), 1) - 2 * band(rshift(s, 6), 1))
+		writef64(f, o + 56, band(rshift(n, 7), 1) - 2 * band(rshift(s, 7), 1))
+		writef64(f, o + 64, band(rshift(n, 8), 1) - 2 * band(rshift(s, 8), 1))
+		writef64(f, o + 72, band(rshift(n, 9), 1) - 2 * band(rshift(s, 9), 1))
+		writef64(f, o + 80, band(rshift(n, 10), 1) - 2 * band(rshift(s, 10), 1))
+		writef64(f, o + 88, band(rshift(n, 11), 1) - 2 * band(rshift(s, 11), 1))
+		writef64(f, o + 96, band(rshift(n, 12), 1) - 2 * band(rshift(s, 12), 1))
+		writef64(f, o + 104, band(rshift(n, 13), 1) - 2 * band(rshift(s, 13), 1))
+		writef64(f, o + 112, band(rshift(n, 14), 1) - 2 * band(rshift(s, 14), 1))
+		writef64(f, o + 120, rshift(n, 15) - 2 * rshift(s, 15))
+	end
 end
 
 -- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64
@@ -2749,29 +3225,29 @@ local function rejNttPoly(f: buffer, base: number, rho: buffer, rhoAt: number, s
 			local w0, w1, w2 = readu32(block, o), readu32(block, o + 4), readu32(block, o + 8)
 			local v = band(w0, 0x7fffff)
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			v = bor(rshift(w0, 24), lshift(band(w1, 0x7fff), 8))
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			v = bor(rshift(w1, 16), lshift(band(w2, 0x7f), 16))
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			v = band(rshift(w2, 8), 0x7fffff)
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			w0, w1, w2 = readu32(block, o + 12), readu32(block, o + 16), readu32(block, o + 20)
 			v = band(w0, 0x7fffff)
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			v = bor(rshift(w0, 24), lshift(band(w1, 0x7fff), 8))
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			v = bor(rshift(w1, 16), lshift(band(w2, 0x7f), 16))
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			v = band(rshift(w2, 8), 0x7fffff)
 			writef64(f, at, v)
-			at += band(arshift(v - Q, 31), 8)
+			at = bor(at + band(arshift(v - Q, 31), 8), 0)
 			if at > last then
 				break
 			end
@@ -2834,11 +3310,9 @@ end
 
 -- Algorithm 29, SampleInBall: tau coefficients of +-1 from SHAKE256(challenge), which gives
 -- eight bytes of sign bits and then 256 candidates. When `private`, as in signing, the accepted
--- positions are gathered as RejBoundedPoly's nibbles are, and the challenge is built as 256
--- signed two-bit fields in 16 local words. Each step reads and writes all 16 with masks instead
--- of indexing by the sampled position, with fixed work. Only the slot i written next is chosen
--- by a branch, and i is the loop counter. Verification has only public data, so it stops at the
--- last position it needs and indexes directly, expecting c[cAt .. cAt + POLY) to be zero.
+-- positions are gathered as RejBoundedPoly's nibbles are and the swaps done with masks, all with
+-- fixed work and offsets. Verification has only public data, so it stops at the last position it
+-- needs and indexes directly, expecting c[cAt .. cAt + POLY) to be zero.
 local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: number, private: boolean): boolean
 	if private then
 		local bytes = shake256(challenge, 264)
@@ -2846,158 +3320,7 @@ local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: numb
 		local limit = gatherPositions(c, cAt, bytes, tau)
 		buffer.fill(bytes, 0, 0)
 		settle(c, cAt, 64, rshift(tau + 3, 2))
-		local positions = cAt + band(-tau, 3)
-		local w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15 =
-			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-		for i = 256 - tau, 255 do
-			local bit = i + tau - 256
-			local j = readu8(c, positions + bit)
-			local sign = 1 - 2 * band(rshift(if bit < 32 then low else high, band(bit, 31)), 1)
-			-- c_j moves to c_i, then c_j becomes the sign. Two-bit fields encode -1 as 3.
-			-- Bit q of `sel` is set for the word holding c_j; shifting it to bit 31 and back
-			-- gives a mask for word q.
-			local signBits = band(sign, 3)
-			local shift = lshift(band(j, 15), 1)
-			local fieldMask = lshift(3, shift)
-			local placed = lshift(signBits, shift)
-			local sel = lshift(1, rshift(j, 4))
-			local picked, m = 0, 0
-			m = band(arshift(lshift(sel, 31), 31), fieldMask)
-			picked = bor(picked, band(w0, m))
-			w0 = bxor(w0, band(bxor(w0, placed), m))
-			m = band(arshift(lshift(sel, 30), 31), fieldMask)
-			picked = bor(picked, band(w1, m))
-			w1 = bxor(w1, band(bxor(w1, placed), m))
-			m = band(arshift(lshift(sel, 29), 31), fieldMask)
-			picked = bor(picked, band(w2, m))
-			w2 = bxor(w2, band(bxor(w2, placed), m))
-			m = band(arshift(lshift(sel, 28), 31), fieldMask)
-			picked = bor(picked, band(w3, m))
-			w3 = bxor(w3, band(bxor(w3, placed), m))
-			m = band(arshift(lshift(sel, 27), 31), fieldMask)
-			picked = bor(picked, band(w4, m))
-			w4 = bxor(w4, band(bxor(w4, placed), m))
-			m = band(arshift(lshift(sel, 26), 31), fieldMask)
-			picked = bor(picked, band(w5, m))
-			w5 = bxor(w5, band(bxor(w5, placed), m))
-			m = band(arshift(lshift(sel, 25), 31), fieldMask)
-			picked = bor(picked, band(w6, m))
-			w6 = bxor(w6, band(bxor(w6, placed), m))
-			m = band(arshift(lshift(sel, 24), 31), fieldMask)
-			picked = bor(picked, band(w7, m))
-			w7 = bxor(w7, band(bxor(w7, placed), m))
-			m = band(arshift(lshift(sel, 23), 31), fieldMask)
-			picked = bor(picked, band(w8, m))
-			w8 = bxor(w8, band(bxor(w8, placed), m))
-			m = band(arshift(lshift(sel, 22), 31), fieldMask)
-			picked = bor(picked, band(w9, m))
-			w9 = bxor(w9, band(bxor(w9, placed), m))
-			m = band(arshift(lshift(sel, 21), 31), fieldMask)
-			picked = bor(picked, band(w10, m))
-			w10 = bxor(w10, band(bxor(w10, placed), m))
-			m = band(arshift(lshift(sel, 20), 31), fieldMask)
-			picked = bor(picked, band(w11, m))
-			w11 = bxor(w11, band(bxor(w11, placed), m))
-			m = band(arshift(lshift(sel, 19), 31), fieldMask)
-			picked = bor(picked, band(w12, m))
-			w12 = bxor(w12, band(bxor(w12, placed), m))
-			m = band(arshift(lshift(sel, 18), 31), fieldMask)
-			picked = bor(picked, band(w13, m))
-			w13 = bxor(w13, band(bxor(w13, placed), m))
-			m = band(arshift(lshift(sel, 17), 31), fieldMask)
-			picked = bor(picked, band(w14, m))
-			w14 = bxor(w14, band(bxor(w14, placed), m))
-			m = band(arshift(lshift(sel, 16), 31), fieldMask)
-			picked = bor(picked, band(w15, m))
-			w15 = bxor(w15, band(bxor(w15, placed), m))
-			picked = rshift(picked, shift)
-			local d = i - j
-			local same = 1 - rshift(bor(d, -d), 31)
-			local value = picked + same * (signBits - picked)
-			local iw, is = rshift(i, 4), lshift(band(i, 15), 1)
-			local keep, put = bnot(lshift(3, is)), lshift(value, is)
-			if iw == 0 then
-				w0 = bor(band(w0, keep), put)
-			elseif iw == 1 then
-				w1 = bor(band(w1, keep), put)
-			elseif iw == 2 then
-				w2 = bor(band(w2, keep), put)
-			elseif iw == 3 then
-				w3 = bor(band(w3, keep), put)
-			elseif iw == 4 then
-				w4 = bor(band(w4, keep), put)
-			elseif iw == 5 then
-				w5 = bor(band(w5, keep), put)
-			elseif iw == 6 then
-				w6 = bor(band(w6, keep), put)
-			elseif iw == 7 then
-				w7 = bor(band(w7, keep), put)
-			elseif iw == 8 then
-				w8 = bor(band(w8, keep), put)
-			elseif iw == 9 then
-				w9 = bor(band(w9, keep), put)
-			elseif iw == 10 then
-				w10 = bor(band(w10, keep), put)
-			elseif iw == 11 then
-				w11 = bor(band(w11, keep), put)
-			elseif iw == 12 then
-				w12 = bor(band(w12, keep), put)
-			elseif iw == 13 then
-				w13 = bor(band(w13, keep), put)
-			elseif iw == 14 then
-				w14 = bor(band(w14, keep), put)
-			elseif iw == 15 then
-				w15 = bor(band(w15, keep), put)
-			end
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 0 + f * 8, bxor(band(rshift(w0, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 128 + f * 8, bxor(band(rshift(w1, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 256 + f * 8, bxor(band(rshift(w2, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 384 + f * 8, bxor(band(rshift(w3, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 512 + f * 8, bxor(band(rshift(w4, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 640 + f * 8, bxor(band(rshift(w5, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 768 + f * 8, bxor(band(rshift(w6, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 896 + f * 8, bxor(band(rshift(w7, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1024 + f * 8, bxor(band(rshift(w8, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1152 + f * 8, bxor(band(rshift(w9, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1280 + f * 8, bxor(band(rshift(w10, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1408 + f * 8, bxor(band(rshift(w11, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1536 + f * 8, bxor(band(rshift(w12, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1664 + f * 8, bxor(band(rshift(w13, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1792 + f * 8, bxor(band(rshift(w14, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1920 + f * 8, bxor(band(rshift(w15, 2 * f), 3), 2) - 2)
-		end
+		place(c, cAt, cAt + band(-tau, 3), tau, low, high)
 		return limit > 256
 	end
 	local state, block = XOF_STATE, BLOCK256

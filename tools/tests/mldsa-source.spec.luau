@@ -61,8 +61,14 @@ local REQUIRED_EXACT = {
 	["bad = bor(bad, band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111))"] = false,
 	["even -= band(rshift(even * 13, 6), 0x03030303) * 5"] = false,
 	["odd -= band(rshift(odd * 13, 6), 0x03030303) * 5"] = false,
-	["m = band(arshift(lshift(sel, 16), 31), fieldMask)"] = false,
-	["m = band(arshift(lshift(sel, 31), 31), fieldMask)"] = false,
+	["m = band(arshift(lshift(sel, 31), 31), spot)"] = false,
+	["m = band(arshift(lshift(sel, 24), 31), spot)"] = false,
+	["s0 = bxor(s0, band(bxor(s0, negative), m))"] = false,
+	["s7 = bxor(s7, band(bxor(s7, negative), m))"] = false,
+	["local negative = arshift(lshift(signs, 31), 31)"] = false,
+	["held = lshift(rshift(held, band(j, 31)), slot)"] = false,
+	["minus = lshift(rshift(minus, band(j, 31)), slot)"] = false,
+	["if i < 224 then"] = false,
 }
 
 local foundAllowed: { [string]: boolean } = {}

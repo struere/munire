@@ -453,9 +453,11 @@ def products():
         yield f"-- One row of A * vec in the NTT domain, for l = {l}. Same 2^49 bound as multiplyAdd."
         yield f"local function matrixRow{l}(f: buffer, row: number, a: number, vec: number)"
         yield from eight()
-        yield "local x, y, z = row + o, a + o, vec + o"
+        yield "local x = row + o"
+        yield "local " + ", ".join(f"y{j}" for j in range(l)) + " = " + ", ".join(f"a + {2048 * j} + o" for j in range(l))
+        yield "local " + ", ".join(f"z{j}" for j in range(l)) + " = " + ", ".join(f"vec + {2048 * j} + o" for j in range(l))
         for i in range(0, 64, 8):
-            terms = " + ".join(f"readf64(f, y + {2048 * j + i}) * readf64(f, z + {2048 * j + i})" for j in range(l))
+            terms = " + ".join(f"readf64(f, y{j} + {i}) * readf64(f, z{j} + {i})" for j in range(l))
             yield f"writef64(f, x + {i}, {terms})"
         yield "end"
         yield "end"
@@ -477,9 +479,11 @@ def products():
         yield f"local function preparedRow{l}(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)"
         yield "for o = 0, 992, 32 do"
         yield "local w = o * 2"
-        yield "local x, y, z, u, v = row + w, a + o, vec + w, c + w, t1 + o"
+        yield "local x, u, v = row + w, c + w, t1 + o"
+        yield "local " + ", ".join(f"y{j}" for j in range(l)) + " = " + ", ".join(f"a + {1024 * j} + o" for j in range(l))
+        yield "local " + ", ".join(f"z{j}" for j in range(l)) + " = " + ", ".join(f"vec + {2048 * j} + w" for j in range(l))
         for i in range(8):
-            terms = " + ".join(f"readf32(key, y + {1024 * j + 4 * i}) * readf64(f, z + {2048 * j + 8 * i})" for j in range(l))
+            terms = " + ".join(f"readf32(key, y{j} + {4 * i}) * readf64(f, z{j} + {8 * i})" for j in range(l))
             yield f"writef64(f, x + {8 * i}, {terms} - readf64(f, u + {8 * i}) * readf32(key, v + {4 * i}))"
         yield "end"
         yield "end"
@@ -645,43 +649,51 @@ def append_step(value: str, grown: str, at: str):
     yield f"local low = bor(pending, lshift({value}, used))"
     yield f"local high = rshift(rshift({value}, bxor(used, 31)), 1)"
     yield "local full = arshift(lshift(grown, 26), 31)"
-    yield f"writeu32(f, base + {at}, low)"
+    yield f"writeu32(f, {at}, low)"
     yield "pending = bxor(low, band(bxor(low, high), full))"
     yield "used = band(grown, 31)"
     yield "flags = bor(rshift(flags, 1), band(full, 0x80000000))"
 
 
+GATHER_UNROLL = 4
+
+
 def gather_nibbles(eta: int):
     yield f"-- The accepted nibbles of the 512 bytes, for eta = {eta}: those below {15 if eta == 2 else 9}. Writes 128 words"
     yield "-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up"
-    yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first."
+    yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native"
+    yield "-- code stores what one pass hands to the next as doubles, so a pass takes four words."
     yield f"local function gatherEta{eta}(f: buffer, base: number, bytes: buffer)"
     yield "local pending, used, flags = 0, 0, 0"
-    yield "for at = 0, 508, 4 do"
-    yield "local x = readu32(bytes, at)"
-    if eta == 2:
-        yield "local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)"
-    else:
-        yield "local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)"
-    yield "local gaps = bor(bad + lshift(bad, 4), 0)"
-    yield "gaps = bor(gaps + lshift(gaps, 8), 0)"
-    yield "gaps = bor(gaps + lshift(gaps, 16), 0)"
-    yield "local kept = 32 - band(rshift(gaps, 26), 60)"
-    yield f"local live = bnot({nibble_fill('bad')})"
-    yield "x = band(x, live)"
-    yield "gaps = band(gaps, live)"
-    for stage, distance in enumerate((4, 8, 16)):
-        prefix = "local " if stage == 0 else ""
-        source = "gaps" if stage == 0 else f"rshift(gaps, {stage})"
-        yield f"{prefix}move = band({source}, 0x11111111)"
-        yield f"move = {nibble_fill('move')}"
-        yield f"{prefix}moved = band(x, move)"
-        yield f"x = bxor(x, moved, rshift(moved, {distance}))"
-        if stage < 2:
-            yield "moved = band(gaps, move)"
-            yield f"gaps = bxor(gaps, moved, rshift(moved, {distance}))"
-    yield from append_step("x", "used + kept", "at")
-    yield "if band(at, 124) == 124 then"
+    yield f"for at = 0, 511, {4 * GATHER_UNROLL} do"
+    yield "local to = base + at"
+    for word in range(0, 4 * GATHER_UNROLL, 4):
+        yield "do"
+        yield f"local x = readu32(bytes, at + {word})"
+        if eta == 2:
+            yield "local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)"
+        else:
+            yield "local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)"
+        yield "local gaps = bor(bad + lshift(bad, 4), 0)"
+        yield "gaps = bor(gaps + lshift(gaps, 8), 0)"
+        yield "gaps = bor(gaps + lshift(gaps, 16), 0)"
+        yield "local kept = bor(32 - band(rshift(gaps, 26), 60), 0)"
+        yield f"local live = bnot({nibble_fill('bad')})"
+        yield "x = band(x, live)"
+        yield "gaps = band(gaps, live)"
+        for stage, distance in enumerate((4, 8, 16)):
+            prefix = "local " if stage == 0 else ""
+            source = "gaps" if stage == 0 else f"rshift(gaps, {stage})"
+            yield f"{prefix}move = band({source}, 0x11111111)"
+            yield f"move = {nibble_fill('move')}"
+            yield f"{prefix}moved = band(x, move)"
+            yield f"x = bxor(x, moved, rshift(moved, {distance}))"
+            if stage < 2:
+                yield "moved = band(gaps, move)"
+                yield f"gaps = bxor(gaps, moved, rshift(moved, {distance}))"
+        yield from append_step("x", "used + kept", f"to + {word}")
+        yield "end"
+    yield "if band(at, 127) == 112 then"
     yield "writeu32(f, base + 512 + rshift(at, 5) - 3, flags)"
     yield "end"
     yield "end"
@@ -696,24 +708,80 @@ def gather_positions():
     yield "local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number"
     yield "local limit = 257 - tau"
     yield "local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0"
-    yield "for at = 0, 252, 4 do"
-    yield "local x, fill = 0, 0"
-    for i in range(4):
+    yield f"for at = 0, 255, {4 * GATHER_UNROLL} do"
+    yield "local to, from = base + at, at + 8"
+    for word in range(0, 4 * GATHER_UNROLL, 4):
         yield "do"
-        yield f"local j = readu8(bytes, at + {8 + i})"
-        yield "local live = arshift(j - limit, 31)"
-        yield "limit = bor(limit - live, 0)"
-        yield "x = bor(x, lshift(band(j, live), fill))"
-        yield "fill = bor(fill + band(live, 8), 0)"
+        yield "local x, fill = 0, 0"
+        for i in range(4):
+            yield "do"
+            yield f"local j = readu8(bytes, from + {word + i})"
+            yield "local live = arshift(j - limit, 31)"
+            yield "limit = bor(limit - live, 0)"
+            yield "x = bor(x, lshift(band(j, live), fill))"
+            yield "fill = bor(fill + band(live, 8), 0)"
+            yield "end"
+        yield from append_step("x", "used + fill", f"to + {word}")
         yield "end"
-    yield from append_step("x", "used + fill", "at")
-    yield "if band(at, 124) == 124 then"
+    yield "if band(at, 127) == 112 then"
     yield "writeu32(f, base + 256 + rshift(at, 5) - 3, flags)"
     yield "end"
     yield "end"
     yield "writeu32(f, base + 264, 0)"
     yield "writeu32(f, base + 268, 0)"
     yield "return limit"
+    yield "end"
+
+
+def place():
+    planes = range(8)
+    yield "-- The swaps of Algorithm 29 for the positions at f[positions], a byte each, into the polynomial at"
+    yield "-- f[base], which they may overlap. 256 coefficients of 0, 1 and -1 are held as a bit that says a"
+    yield "-- coefficient is set, in n0 to n7, and one that says it is negative, in s0 to s7. Step i moves c_j"
+    yield "-- to c_i and puts the new sign at c_j. Every step reads and writes all 16 words, with a mask that"
+    yield "-- is empty in all but the pair holding c_j. c_i is still zero then, so what c_j held is just"
+    yield "-- added to it, and nothing is when i = j. Its word follows from i, which is the loop counter:"
+    yield "-- the seventh or eighth, as i is at least 196."
+    yield "local function place(f: buffer, base: number, positions: number, tau: number, low: number, high: number)"
+    for name in "ns":
+        yield "local " + ", ".join(f"{name}{q}" for q in planes) + " = 0, 0, 0, 0, 0, 0, 0, 0"
+    yield "local signs = low"
+    yield "for step = 0, tau - 1 do"
+    yield "if step == 32 then"
+    yield "signs = high"
+    yield "end"
+    yield "local negative = arshift(lshift(signs, 31), 31)"
+    yield "signs = rshift(signs, 1)"
+    yield "local j = readu8(f, positions + step)"
+    yield "local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))"
+    yield "local m, held, minus = 0, 0, 0"
+    for q in planes:
+        yield f"m = band(arshift(lshift(sel, {31 - q}), 31), spot)"
+        yield f"held = bor(held, band(n{q}, m))"
+        yield f"minus = bor(minus, band(s{q}, m))"
+        yield f"n{q} = bor(n{q}, m)"
+        yield f"s{q} = bxor(s{q}, band(bxor(s{q}, negative), m))"
+    yield "local i = 256 - tau + step"
+    yield "local slot = band(i, 31)"
+    yield "held = lshift(rshift(held, band(j, 31)), slot)"
+    yield "minus = lshift(rshift(minus, band(j, 31)), slot)"
+    yield "if i < 224 then"
+    yield "n6, s6 = bor(n6, held), bor(s6, minus)"
+    yield "else"
+    yield "n7, s7 = bor(n7, held), bor(s7, minus)"
+    yield "end"
+    yield "end"
+    for q in planes:
+        yield f"writeu32(f, base + {8 * q}, n{q})"
+        yield f"writeu32(f, base + {8 * q + 4}, s{q})"
+    yield "-- Going down, no word is overwritten before it is read: 16 bits become 128 bytes."
+    yield "for w = 15, 0, -1 do"
+    yield "local n, s = readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2), readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2 + 4)"
+    yield "local o = base + w * 128"
+    for i in range(16):
+        bit = lambda x: f"band({x}, 1)" if i == 0 else f"rshift({x}, 15)" if i == 15 else f"band(rshift({x}, {i}), 1)"
+        yield f"writef64(f, o + {8 * i}, {bit('n')} - 2 * {bit('s')})"
+    yield "end"
     yield "end"
 
 
@@ -836,7 +904,7 @@ def generate():
         yield ""
         yield from unpack(d)
     check_settle_bounds()
-    for kernel in (products(), exceeds(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), settle(), spread(2), spread(4)):
+    for kernel in (products(), exceeds(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), place(), settle(), spread(2), spread(4)):
         yield ""
         yield from kernel
     yield ""

@@ -211,44 +211,42 @@ for _, params in { { 95232, 78 }, { 261888, 196 }, { 261888, 120 } } do
 	end
 end
 
--- Branchless SampleInBall against direct indexing: 256 signed two-bit fields in 16 words,
--- each step masking every word by shifting bit q of `sel` to bit 31 and back, as signing
--- does. 400 full challenges of weight 60 with random positions, and one where every j = i.
+-- Branchless SampleInBall against direct indexing: 256 coefficients as a bit for "set" and a bit
+-- for "negative" in 8 words each, every step masking every word by shifting bit q of `sel` to bit
+-- 31 and back, as signing does. 400 full challenges of weight 60 with random positions, and one
+-- where every j = i.
 do
 	for trial = 0, 400 do
-		local words: { number } = table.create(16, 0)
+		local n: { number }, s: { number } = table.create(8, 0), table.create(8, 0)
 		local direct: { [number]: number } = {}
 		for p = 0, 255 do
 			direct[p] = 0
 		end
 		for i = 196, 255 do
 			local j = if trial == 0 then i else next32() % (i + 1)
-			local sign = if band(next32(), 1) == 0 then 1 else -1
+			local bit = band(next32(), 1)
 			direct[i] = direct[j]
-			direct[j] = sign
+			direct[j] = 1 - 2 * bit
 
-			local signBits = band(sign, 3)
-			local shift = lshift(band(j, 15), 1)
-			local fieldMask = lshift(3, shift)
-			local placed = lshift(signBits, shift)
-			local sel = lshift(1, rshift(j, 4))
-			local picked = 0
-			for q = 0, 15 do
-				local m = band(arshift(lshift(sel, 31 - q), 31), fieldMask)
-				picked = bor(picked, band(words[q + 1], m))
-				words[q + 1] = bxor(words[q + 1], band(bxor(words[q + 1], placed), m))
+			local negative = arshift(lshift(bit, 31), 31)
+			local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))
+			local held, minus = 0, 0
+			for q = 0, 7 do
+				local m = band(arshift(lshift(sel, 31 - q), 31), spot)
+				held = bor(held, band(n[q + 1], m))
+				minus = bor(minus, band(s[q + 1], m))
+				n[q + 1] = bor(n[q + 1], m)
+				s[q + 1] = bxor(s[q + 1], band(bxor(s[q + 1], negative), m))
 				checked += 1
 			end
-			picked = rshift(picked, shift)
-			local d = i - j
-			local same = 1 - rshift(bor(d, -d), 31)
-			local value = picked + same * (signBits - picked)
-			local iw, is = rshift(i, 4), lshift(band(i, 15), 1)
-			words[iw + 1] = bor(band(words[iw + 1], bnot(lshift(3, is))), lshift(value, is))
+			local slot, word = band(i, 31), if i < 224 then 7 else 8
+			n[word] = bor(n[word], lshift(rshift(held, band(j, 31)), slot))
+			s[word] = bor(s[word], lshift(rshift(minus, band(j, 31)), slot))
 		end
 		for p = 0, 255 do
-			local q, f = rshift(p, 4), band(p, 15)
-			assert(bxor(band(rshift(words[q + 1], 2 * f), 3), 2) - 2 == direct[p], `challenge {trial} slot {p}`)
+			local q, f = rshift(p, 5) + 1, band(p, 31)
+			local value = band(rshift(n[q], f), 1) - 2 * band(rshift(s[q], f), 1)
+			assert(value == direct[p], `challenge {trial} slot {p}`)
 		end
 	end
 end
