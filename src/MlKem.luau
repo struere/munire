@@ -789,7 +789,7 @@ end
 -- Compress_4, then ByteEncode_4, for one polynomial. Inputs below 2^46 in magnitude.
 local function compress4(out: buffer, at: number, f: buffer, base: number)
 	for g = 0, 31 do
-		local j = base + g * 64
+		local j, o = base + g * 64, at + g * 4
 		local c0 = band(readf64(f, j + 0) * COMPRESS4 + ROUND - ROUND, 15)
 		local c1 = band(readf64(f, j + 8) * COMPRESS4 + ROUND - ROUND, 15)
 		local c2 = band(readf64(f, j + 16) * COMPRESS4 + ROUND - ROUND, 15)
@@ -798,38 +798,42 @@ local function compress4(out: buffer, at: number, f: buffer, base: number)
 		local c5 = band(readf64(f, j + 40) * COMPRESS4 + ROUND - ROUND, 15)
 		local c6 = band(readf64(f, j + 48) * COMPRESS4 + ROUND - ROUND, 15)
 		local c7 = band(readf64(f, j + 56) * COMPRESS4 + ROUND - ROUND, 15)
-		local o = at + g * 4
-		writeu8(out, o + 0, bor(c0, lshift(c1, 4)))
-		writeu8(out, o + 1, bor(c2, lshift(c3, 4)))
-		writeu8(out, o + 2, bor(c4, lshift(c5, 4)))
-		writeu8(out, o + 3, bor(c6, lshift(c7, 4)))
+		writeu32(
+			out,
+			o + 0,
+			bor(
+				c0,
+				lshift(c1, 4),
+				lshift(c2, 8),
+				lshift(c3, 12),
+				lshift(c4, 16),
+				lshift(c5, 20),
+				lshift(c6, 24),
+				lshift(c7, 28)
+			)
+		)
 	end
 end
 
 -- ByteDecode_4, then Decompress_4, for one polynomial. Outputs in [0, 3329].
 local function decompress4(f: buffer, base: number, data: buffer, at: number)
 	for g = 0, 31 do
-		local o = at + g * 4
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		writef64(f, j + 0, rshift(3329 * band(b0, 15) + 8, 4))
-		writef64(f, j + 8, rshift(3329 * rshift(b0, 4) + 8, 4))
-		writef64(f, j + 16, rshift(3329 * band(b1, 15) + 8, 4))
-		writef64(f, j + 24, rshift(3329 * rshift(b1, 4) + 8, 4))
-		writef64(f, j + 32, rshift(3329 * band(b2, 15) + 8, 4))
-		writef64(f, j + 40, rshift(3329 * rshift(b2, 4) + 8, 4))
-		writef64(f, j + 48, rshift(3329 * band(b3, 15) + 8, 4))
-		writef64(f, j + 56, rshift(3329 * rshift(b3, 4) + 8, 4))
+		local j, o = base + g * 64, at + g * 4
+		writef64(f, j + 0, rshift(3329 * band(readu8(data, o + 0), 15) + 8, 4))
+		writef64(f, j + 8, rshift(3329 * rshift(readu8(data, o + 0), 4) + 8, 4))
+		writef64(f, j + 16, rshift(3329 * band(readu8(data, o + 1), 15) + 8, 4))
+		writef64(f, j + 24, rshift(3329 * rshift(readu8(data, o + 1), 4) + 8, 4))
+		writef64(f, j + 32, rshift(3329 * band(readu8(data, o + 2), 15) + 8, 4))
+		writef64(f, j + 40, rshift(3329 * rshift(readu8(data, o + 2), 4) + 8, 4))
+		writef64(f, j + 48, rshift(3329 * band(readu8(data, o + 3), 15) + 8, 4))
+		writef64(f, j + 56, rshift(3329 * rshift(readu8(data, o + 3), 4) + 8, 4))
 	end
 end
 
 -- Compress_5, then ByteEncode_5, for one polynomial. Inputs below 2^45 in magnitude.
 local function compress5(out: buffer, at: number, f: buffer, base: number)
-	for g = 0, 31 do
-		local j = base + g * 64
+	for g = 0, 15 do
+		local j, o = base + g * 128, at + g * 10
 		local c0 = band(readf64(f, j + 0) * COMPRESS5 + ROUND - ROUND, 31)
 		local c1 = band(readf64(f, j + 8) * COMPRESS5 + ROUND - ROUND, 31)
 		local c2 = band(readf64(f, j + 16) * COMPRESS5 + ROUND - ROUND, 31)
@@ -837,140 +841,136 @@ local function compress5(out: buffer, at: number, f: buffer, base: number)
 		local c4 = band(readf64(f, j + 32) * COMPRESS5 + ROUND - ROUND, 31)
 		local c5 = band(readf64(f, j + 40) * COMPRESS5 + ROUND - ROUND, 31)
 		local c6 = band(readf64(f, j + 48) * COMPRESS5 + ROUND - ROUND, 31)
+		writeu32(
+			out,
+			o + 0,
+			bor(c0, lshift(c1, 5), lshift(c2, 10), lshift(c3, 15), lshift(c4, 20), lshift(c5, 25), lshift(c6, 30))
+		)
 		local c7 = band(readf64(f, j + 56) * COMPRESS5 + ROUND - ROUND, 31)
-		local o = at + g * 5
-		writeu8(out, o + 0, bor(c0, lshift(band(c1, 7), 5)))
-		writeu8(out, o + 1, bor(rshift(c1, 3), lshift(c2, 2), lshift(band(c3, 1), 7)))
-		writeu8(out, o + 2, bor(rshift(c3, 1), lshift(band(c4, 15), 4)))
-		writeu8(out, o + 3, bor(rshift(c4, 4), lshift(c5, 1), lshift(band(c6, 3), 6)))
-		writeu8(out, o + 4, bor(rshift(c6, 2), lshift(c7, 3)))
+		local c8 = band(readf64(f, j + 64) * COMPRESS5 + ROUND - ROUND, 31)
+		local c9 = band(readf64(f, j + 72) * COMPRESS5 + ROUND - ROUND, 31)
+		local c10 = band(readf64(f, j + 80) * COMPRESS5 + ROUND - ROUND, 31)
+		local c11 = band(readf64(f, j + 88) * COMPRESS5 + ROUND - ROUND, 31)
+		local c12 = band(readf64(f, j + 96) * COMPRESS5 + ROUND - ROUND, 31)
+		writeu32(
+			out,
+			o + 4,
+			bor(
+				rshift(c6, 2),
+				lshift(c7, 3),
+				lshift(c8, 8),
+				lshift(c9, 13),
+				lshift(c10, 18),
+				lshift(c11, 23),
+				lshift(c12, 28)
+			)
+		)
+		local c13 = band(readf64(f, j + 104) * COMPRESS5 + ROUND - ROUND, 31)
+		local c14 = band(readf64(f, j + 112) * COMPRESS5 + ROUND - ROUND, 31)
+		local c15 = band(readf64(f, j + 120) * COMPRESS5 + ROUND - ROUND, 31)
+		writeu16(out, o + 8, bor(rshift(c12, 4), lshift(c13, 1), lshift(c14, 6), lshift(c15, 11)))
 	end
 end
 
 -- ByteDecode_5, then Decompress_5, for one polynomial. Outputs in [0, 3329].
 local function decompress5(f: buffer, base: number, data: buffer, at: number)
 	for g = 0, 31 do
-		local o = at + g * 5
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		writef64(f, j + 0, rshift(3329 * band(b0, 31) + 16, 5))
-		writef64(f, j + 8, rshift(3329 * bor(rshift(b0, 5), lshift(band(b1, 3), 3)) + 16, 5))
-		writef64(f, j + 16, rshift(3329 * band(rshift(b1, 2), 31) + 16, 5))
-		writef64(f, j + 24, rshift(3329 * bor(rshift(b1, 7), lshift(band(b2, 15), 1)) + 16, 5))
-		writef64(f, j + 32, rshift(3329 * bor(rshift(b2, 4), lshift(band(b3, 1), 4)) + 16, 5))
-		writef64(f, j + 40, rshift(3329 * band(rshift(b3, 1), 31) + 16, 5))
-		writef64(f, j + 48, rshift(3329 * bor(rshift(b3, 6), lshift(band(b4, 7), 2)) + 16, 5))
-		writef64(f, j + 56, rshift(3329 * rshift(b4, 3) + 16, 5))
+		local j, o = base + g * 64, at + g * 5
+		writef64(f, j + 0, rshift(3329 * band(readu8(data, o + 0), 31) + 16, 5))
+		writef64(f, j + 8, rshift(3329 * band(rshift(readu16(data, o + 0), 5), 31) + 16, 5))
+		writef64(f, j + 16, rshift(3329 * band(rshift(readu8(data, o + 1), 2), 31) + 16, 5))
+		writef64(f, j + 24, rshift(3329 * band(rshift(readu16(data, o + 1), 7), 31) + 16, 5))
+		writef64(f, j + 32, rshift(3329 * band(rshift(readu16(data, o + 2), 4), 31) + 16, 5))
+		writef64(f, j + 40, rshift(3329 * band(rshift(readu8(data, o + 3), 1), 31) + 16, 5))
+		writef64(f, j + 48, rshift(3329 * band(rshift(readu16(data, o + 3), 6), 31) + 16, 5))
+		writef64(f, j + 56, rshift(3329 * rshift(readu8(data, o + 4), 3) + 16, 5))
 	end
 end
 
 -- Compress_10, then ByteEncode_10, for one polynomial. Inputs below 2^40 in magnitude.
 local function compress10(out: buffer, at: number, f: buffer, base: number)
-	for g = 0, 31 do
-		local j = base + g * 64
+	for g = 0, 15 do
+		local j, o = base + g * 128, at + g * 20
 		local c0 = band(readf64(f, j + 0) * COMPRESS10 + ROUND - ROUND, 1023)
 		local c1 = band(readf64(f, j + 8) * COMPRESS10 + ROUND - ROUND, 1023)
 		local c2 = band(readf64(f, j + 16) * COMPRESS10 + ROUND - ROUND, 1023)
 		local c3 = band(readf64(f, j + 24) * COMPRESS10 + ROUND - ROUND, 1023)
+		writeu32(out, o + 0, bor(c0, lshift(c1, 10), lshift(c2, 20), lshift(c3, 30)))
 		local c4 = band(readf64(f, j + 32) * COMPRESS10 + ROUND - ROUND, 1023)
 		local c5 = band(readf64(f, j + 40) * COMPRESS10 + ROUND - ROUND, 1023)
 		local c6 = band(readf64(f, j + 48) * COMPRESS10 + ROUND - ROUND, 1023)
+		writeu32(out, o + 4, bor(rshift(c3, 2), lshift(c4, 8), lshift(c5, 18), lshift(c6, 28)))
 		local c7 = band(readf64(f, j + 56) * COMPRESS10 + ROUND - ROUND, 1023)
-		local o = at + g * 10
-		writeu8(out, o + 0, band(c0, 255))
-		writeu8(out, o + 1, bor(rshift(c0, 8), lshift(band(c1, 63), 2)))
-		writeu8(out, o + 2, bor(rshift(c1, 6), lshift(band(c2, 15), 4)))
-		writeu8(out, o + 3, bor(rshift(c2, 4), lshift(band(c3, 3), 6)))
-		writeu8(out, o + 4, rshift(c3, 2))
-		writeu8(out, o + 5, band(c4, 255))
-		writeu8(out, o + 6, bor(rshift(c4, 8), lshift(band(c5, 63), 2)))
-		writeu8(out, o + 7, bor(rshift(c5, 6), lshift(band(c6, 15), 4)))
-		writeu8(out, o + 8, bor(rshift(c6, 4), lshift(band(c7, 3), 6)))
-		writeu8(out, o + 9, rshift(c7, 2))
+		local c8 = band(readf64(f, j + 64) * COMPRESS10 + ROUND - ROUND, 1023)
+		local c9 = band(readf64(f, j + 72) * COMPRESS10 + ROUND - ROUND, 1023)
+		writeu32(out, o + 8, bor(rshift(c6, 4), lshift(c7, 6), lshift(c8, 16), lshift(c9, 26)))
+		local c10 = band(readf64(f, j + 80) * COMPRESS10 + ROUND - ROUND, 1023)
+		local c11 = band(readf64(f, j + 88) * COMPRESS10 + ROUND - ROUND, 1023)
+		local c12 = band(readf64(f, j + 96) * COMPRESS10 + ROUND - ROUND, 1023)
+		writeu32(out, o + 12, bor(rshift(c9, 6), lshift(c10, 4), lshift(c11, 14), lshift(c12, 24)))
+		local c13 = band(readf64(f, j + 104) * COMPRESS10 + ROUND - ROUND, 1023)
+		local c14 = band(readf64(f, j + 112) * COMPRESS10 + ROUND - ROUND, 1023)
+		local c15 = band(readf64(f, j + 120) * COMPRESS10 + ROUND - ROUND, 1023)
+		writeu32(out, o + 16, bor(rshift(c12, 8), lshift(c13, 2), lshift(c14, 12), lshift(c15, 22)))
 	end
 end
 
 -- ByteDecode_10, then Decompress_10, for one polynomial. Outputs in [0, 3329].
 local function decompress10(f: buffer, base: number, data: buffer, at: number)
 	for g = 0, 31 do
-		local o = at + g * 10
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		local b6 = readu8(data, o + 6)
-		local b7 = readu8(data, o + 7)
-		local b8 = readu8(data, o + 8)
-		local b9 = readu8(data, o + 9)
-		writef64(f, j + 0, rshift(3329 * bor(b0, lshift(band(b1, 3), 8)) + 512, 10))
-		writef64(f, j + 8, rshift(3329 * bor(rshift(b1, 2), lshift(band(b2, 15), 6)) + 512, 10))
-		writef64(f, j + 16, rshift(3329 * bor(rshift(b2, 4), lshift(band(b3, 63), 4)) + 512, 10))
-		writef64(f, j + 24, rshift(3329 * bor(rshift(b3, 6), lshift(b4, 2)) + 512, 10))
-		writef64(f, j + 32, rshift(3329 * bor(b5, lshift(band(b6, 3), 8)) + 512, 10))
-		writef64(f, j + 40, rshift(3329 * bor(rshift(b6, 2), lshift(band(b7, 15), 6)) + 512, 10))
-		writef64(f, j + 48, rshift(3329 * bor(rshift(b7, 4), lshift(band(b8, 63), 4)) + 512, 10))
-		writef64(f, j + 56, rshift(3329 * bor(rshift(b8, 6), lshift(b9, 2)) + 512, 10))
+		local j, o = base + g * 64, at + g * 10
+		writef64(f, j + 0, rshift(3329 * band(readu16(data, o + 0), 1023) + 512, 10))
+		writef64(f, j + 8, rshift(3329 * band(rshift(readu16(data, o + 1), 2), 1023) + 512, 10))
+		writef64(f, j + 16, rshift(3329 * band(rshift(readu16(data, o + 2), 4), 1023) + 512, 10))
+		writef64(f, j + 24, rshift(3329 * rshift(readu16(data, o + 3), 6) + 512, 10))
+		writef64(f, j + 32, rshift(3329 * band(readu16(data, o + 5), 1023) + 512, 10))
+		writef64(f, j + 40, rshift(3329 * band(rshift(readu16(data, o + 6), 2), 1023) + 512, 10))
+		writef64(f, j + 48, rshift(3329 * band(rshift(readu16(data, o + 7), 4), 1023) + 512, 10))
+		writef64(f, j + 56, rshift(3329 * rshift(readu16(data, o + 8), 6) + 512, 10))
 	end
 end
 
 -- Compress_11, then ByteEncode_11, for one polynomial. Inputs below 2^39 in magnitude.
 local function compress11(out: buffer, at: number, f: buffer, base: number)
-	for g = 0, 31 do
-		local j = base + g * 64
+	for g = 0, 15 do
+		local j, o = base + g * 128, at + g * 22
 		local c0 = band(readf64(f, j + 0) * COMPRESS11 + ROUND - ROUND, 2047)
 		local c1 = band(readf64(f, j + 8) * COMPRESS11 + ROUND - ROUND, 2047)
 		local c2 = band(readf64(f, j + 16) * COMPRESS11 + ROUND - ROUND, 2047)
+		writeu32(out, o + 0, bor(c0, lshift(c1, 11), lshift(c2, 22)))
 		local c3 = band(readf64(f, j + 24) * COMPRESS11 + ROUND - ROUND, 2047)
 		local c4 = band(readf64(f, j + 32) * COMPRESS11 + ROUND - ROUND, 2047)
 		local c5 = band(readf64(f, j + 40) * COMPRESS11 + ROUND - ROUND, 2047)
+		writeu32(out, o + 4, bor(rshift(c2, 10), lshift(c3, 1), lshift(c4, 12), lshift(c5, 23)))
 		local c6 = band(readf64(f, j + 48) * COMPRESS11 + ROUND - ROUND, 2047)
 		local c7 = band(readf64(f, j + 56) * COMPRESS11 + ROUND - ROUND, 2047)
-		local o = at + g * 11
-		writeu8(out, o + 0, band(c0, 255))
-		writeu8(out, o + 1, bor(rshift(c0, 8), lshift(band(c1, 31), 3)))
-		writeu8(out, o + 2, bor(rshift(c1, 5), lshift(band(c2, 3), 6)))
-		writeu8(out, o + 3, band(rshift(c2, 2), 255))
-		writeu8(out, o + 4, bor(rshift(c2, 10), lshift(band(c3, 127), 1)))
-		writeu8(out, o + 5, bor(rshift(c3, 7), lshift(band(c4, 15), 4)))
-		writeu8(out, o + 6, bor(rshift(c4, 4), lshift(band(c5, 1), 7)))
-		writeu8(out, o + 7, band(rshift(c5, 1), 255))
-		writeu8(out, o + 8, bor(rshift(c5, 9), lshift(band(c6, 63), 2)))
-		writeu8(out, o + 9, bor(rshift(c6, 6), lshift(band(c7, 7), 5)))
-		writeu8(out, o + 10, rshift(c7, 3))
+		local c8 = band(readf64(f, j + 64) * COMPRESS11 + ROUND - ROUND, 2047)
+		writeu32(out, o + 8, bor(rshift(c5, 9), lshift(c6, 2), lshift(c7, 13), lshift(c8, 24)))
+		local c9 = band(readf64(f, j + 72) * COMPRESS11 + ROUND - ROUND, 2047)
+		local c10 = band(readf64(f, j + 80) * COMPRESS11 + ROUND - ROUND, 2047)
+		local c11 = band(readf64(f, j + 88) * COMPRESS11 + ROUND - ROUND, 2047)
+		writeu32(out, o + 12, bor(rshift(c8, 8), lshift(c9, 3), lshift(c10, 14), lshift(c11, 25)))
+		local c12 = band(readf64(f, j + 96) * COMPRESS11 + ROUND - ROUND, 2047)
+		local c13 = band(readf64(f, j + 104) * COMPRESS11 + ROUND - ROUND, 2047)
+		local c14 = band(readf64(f, j + 112) * COMPRESS11 + ROUND - ROUND, 2047)
+		writeu32(out, o + 16, bor(rshift(c11, 7), lshift(c12, 4), lshift(c13, 15), lshift(c14, 26)))
+		local c15 = band(readf64(f, j + 120) * COMPRESS11 + ROUND - ROUND, 2047)
+		writeu16(out, o + 20, bor(rshift(c14, 6), lshift(c15, 5)))
 	end
 end
 
 -- ByteDecode_11, then Decompress_11, for one polynomial. Outputs in [0, 3329].
 local function decompress11(f: buffer, base: number, data: buffer, at: number)
 	for g = 0, 31 do
-		local o = at + g * 11
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		local b6 = readu8(data, o + 6)
-		local b7 = readu8(data, o + 7)
-		local b8 = readu8(data, o + 8)
-		local b9 = readu8(data, o + 9)
-		local b10 = readu8(data, o + 10)
-		writef64(f, j + 0, rshift(3329 * bor(b0, lshift(band(b1, 7), 8)) + 1024, 11))
-		writef64(f, j + 8, rshift(3329 * bor(rshift(b1, 3), lshift(band(b2, 63), 5)) + 1024, 11))
-		writef64(f, j + 16, rshift(3329 * bor(rshift(b2, 6), lshift(b3, 2), lshift(band(b4, 1), 10)) + 1024, 11))
-		writef64(f, j + 24, rshift(3329 * bor(rshift(b4, 1), lshift(band(b5, 15), 7)) + 1024, 11))
-		writef64(f, j + 32, rshift(3329 * bor(rshift(b5, 4), lshift(band(b6, 127), 4)) + 1024, 11))
-		writef64(f, j + 40, rshift(3329 * bor(rshift(b6, 7), lshift(b7, 1), lshift(band(b8, 3), 9)) + 1024, 11))
-		writef64(f, j + 48, rshift(3329 * bor(rshift(b8, 2), lshift(band(b9, 31), 6)) + 1024, 11))
-		writef64(f, j + 56, rshift(3329 * bor(rshift(b9, 5), lshift(b10, 3)) + 1024, 11))
+		local j, o = base + g * 64, at + g * 11
+		writef64(f, j + 0, rshift(3329 * band(readu16(data, o + 0), 2047) + 1024, 11))
+		writef64(f, j + 8, rshift(3329 * band(rshift(readu16(data, o + 1), 3), 2047) + 1024, 11))
+		writef64(f, j + 16, rshift(3329 * band(rshift(readu32(data, o + 2), 6), 2047) + 1024, 11))
+		writef64(f, j + 24, rshift(3329 * band(rshift(readu16(data, o + 4), 1), 2047) + 1024, 11))
+		writef64(f, j + 32, rshift(3329 * band(rshift(readu16(data, o + 5), 4), 2047) + 1024, 11))
+		writef64(f, j + 40, rshift(3329 * band(rshift(readu32(data, o + 6), 7), 2047) + 1024, 11))
+		writef64(f, j + 48, rshift(3329 * band(rshift(readu16(data, o + 8), 2), 2047) + 1024, 11))
+		writef64(f, j + 56, rshift(3329 * rshift(readu16(data, o + 9), 5) + 1024, 11))
 	end
 end
 -- END GENERATED

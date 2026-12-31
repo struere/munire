@@ -261,68 +261,61 @@ def intt():
 # Compression and byte packing -------------------------------------------------------------
 
 
-def pieces(d: int):
-    """For 8 coefficients of d bits, the bits each output byte takes from each coefficient."""
-    for byte in range(d):
-        parts = []
-        for bit in range(8 * byte, 8 * byte + 8):
-            coefficient, offset = divmod(bit, d)
-            if parts and parts[-1][0] == coefficient:
-                parts[-1][2] += 1
-            else:
-                parts.append([coefficient, offset, 1, bit - 8 * byte])
-        yield byte, parts
+def packed_group(d: int):
+    # 16 coefficients end on a 16-bit boundary even at odd widths. The final
+    # halfword is accessed at its true width, including at the end of a buffer.
+    count = 8 if d == 4 else 16
+    bits = count * d
+    words = [(at, min(32, bits - at)) for at in range(0, bits, 32)]
+    assert sum(width for _, width in words) == bits
+    assert all(width in (16, 32) for _, width in words)
+    return count, words
 
 
 def compress(d: int):
+    count, words = packed_group(d)
     mask = (1 << d) - 1
     yield f"-- Compress_{d}, then ByteEncode_{d}, for one polynomial. Inputs below 2^{50 - d} in magnitude."
     yield f"local function compress{d}(out: buffer, at: number, f: buffer, base: number)"
-    yield f"for g = 0, 31 do"
-    yield "local j = base + g * 64"
-    for i in range(8):
-        yield f"local c{i} = band(readf64(f, j + {8 * i}) * COMPRESS{d} + ROUND - ROUND, {mask})"
-    yield f"local o = at + g * {d}"
-    for byte, parts in pieces(d):
+    yield f"for g = 0, {256 // count - 1} do"
+    yield f"local j, o = base + g * {count * 8}, at + g * {count * d // 8}"
+    for start, width in words:
         terms = []
-        for coefficient, offset, length, position in parts:
-            term = f"c{coefficient}"
-            if offset:
-                term = f"rshift({term}, {offset})"
-            if offset + length < d:
-                term = f"band({term}, {(1 << length) - 1})"
-            if position:
-                term = f"lshift({term}, {position})"
-            terms.append(term)
-        value = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
-        yield f"writeu8(out, o + {byte}, {value})"
+        for i in range(start // d, (start + width - 1) // d + 1):
+            shift = i * d - start
+            if shift >= 0:
+                yield f"local c{i} = band(readf64(f, j + {8 * i}) * COMPRESS{d} + ROUND - ROUND, {mask})"
+            if shift < 0:
+                terms.append(f"rshift(c{i}, {-shift})")
+            elif shift > 0:
+                terms.append(f"lshift(c{i}, {shift})")
+            else:
+                terms.append(f"c{i}")
+        yield f"writeu{width}(out, o + {start // 8}, bor({', '.join(terms)}))"
     yield "end"
     yield "end"
 
 
 def decompress(d: int):
     half = 1 << (d - 1)
+    check(Q * ((1 << d) - 1) + half, 2**32, "decompression numerator")
     yield f"-- ByteDecode_{d}, then Decompress_{d}, for one polynomial. Outputs in [0, {Q}]."
     yield f"local function decompress{d}(f: buffer, base: number, data: buffer, at: number)"
     yield "for g = 0, 31 do"
-    yield f"local o = at + g * {d}"
-    yield "local j = base + g * 64"
-    contributions: dict[int, list[str]] = {i: [] for i in range(8)}
-    for byte, parts in pieces(d):
-        for coefficient, offset, length, position in parts:
-            term = f"b{byte}"
-            if position:
-                term = f"rshift({term}, {position})"
-            if position + length < 8:
-                term = f"band({term}, {(1 << length) - 1})"
-            if offset:
-                term = f"lshift({term}, {offset})"
-            contributions[coefficient].append(term)
-    for byte in range(d):
-        yield f"local b{byte} = readu8(data, o + {byte})"
+    yield f"local j, o = base + g * 64, at + g * {d}"
     for i in range(8):
-        terms = contributions[i]
-        value = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
+        # Use the narrowest load that covers this field. Move a final load
+        # back if necessary so it never reaches into the next group.
+        byte, shift = divmod(i * d, 8)
+        width = next(w for w in (8, 16, 32) if shift + d <= w)
+        byte = min(byte, d - width // 8)
+        shift = i * d - 8 * byte
+        assert 0 <= shift <= width - d
+        value = f"readu{width}(data, o + {byte})"
+        if shift:
+            value = f"rshift({value}, {shift})"
+        if shift + d < width:
+            value = f"band({value}, {(1 << d) - 1})"
         yield f"writef64(f, j + {8 * i}, rshift({Q} * {value} + {half}, {d}))"
     yield "end"
     yield "end"
