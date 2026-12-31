@@ -211,6 +211,86 @@ for _, params in { { 95232, 78 }, { 261888, 196 }, { 261888, 120 } } do
 	end
 end
 
+-- Signing's two decisions against FIPS 204 itself, on both sides of every boundary. For w and
+-- c * s2 with |c s2| <= beta, Algorithm 7 rejects when |LowBits(w - c s2)| >= gamma2 - beta. The
+-- kernels keep s = 4 LowBits(w) - (HighBits(w) ~= 0) and test s - 4 c s2. For an accepted pair
+-- that is 4 LowBits(w - c s2) - (HighBits(w - c s2) ~= 0), which the hints rest on, and adding
+-- 4 c t0 to it must decide as MakeHint(-c t0, w - c s2 + c t0) does.
+--
+-- w runs over beta + 4 values on both sides of the low parts 0, +-(gamma2 - beta) and +-gamma2 of
+-- every multiple of 2 gamma2 from 0 to q - 1, taken modulo q, so across the wrap from both ends.
+-- c s2 takes every value beside 0, the last multiple and the one where the centered residue
+-- changes sign, and the extreme ones elsewhere. An offline run covered every pair.
+for _, params in { { 95232, 78, INV88, 44 }, { 261888, 196, INV32, 16 }, { 261888, 120, INV32, 16 } } do
+	local gamma2, beta, inverse, m = params[1], params[2], params[3], params[4]
+	local bound = gamma2 - beta
+	-- Algorithm 36 on a canonical residue, with exact division.
+	local function decompose(r: number): (number, number)
+		local r0 = r % (2 * gamma2)
+		r0 = if r0 > gamma2 then r0 - 2 * gamma2 else r0
+		if r - r0 == Q - 1 then
+			return 0, r0 - 1
+		end
+		return (r - r0) // (2 * gamma2), r0
+	end
+	local wTop, limit = 4 * (gamma2 - beta) - 2, 4 * gamma2
+	local rejected, accepted, hints = 0, 0, 0
+	for top = 0, m do
+		local dense = top == 0 or top == m // 2 or top == m
+		for _, edge in { -gamma2, -bound, 0, bound, gamma2 } do
+			local middle = top * 2 * gamma2 + edge
+			local reach = 2 * beta + 4
+			local highs, lows, kept = {}, {}, {}
+			for at = -reach, reach do
+				local r = (middle + at) % Q
+				highs[at], lows[at] = decompose(r)
+				-- What `decompose` leaves for the centered residue.
+				local x = if r > HALF then r - Q else r
+				local k = x * inverse + ROUND - ROUND
+				local n = bor(k, 0)
+				kept[at] = x * 4 - k * (8 * gamma2) + band(rshift(n, 29), 4) - rshift(bor(n, -k), 31)
+			end
+			for at = -beta - 4, beta + 4 do
+				local s = kept[at]
+				for cs2 = -beta, beta, if dense then 1 else beta do
+					local second = s - 4 * cs2
+					local flag = rshift(wTop - math.abs(second), 31)
+					local high, low = highs[at - cs2], lows[at - cs2]
+					if math.abs(low) >= bound then
+						assert(flag == 1, `w = {middle + at}, c s2 = {cs2}: accepted`)
+						rejected += 1
+					else
+						assert(flag == 0, `w = {middle + at}, c s2 = {cs2}: rejected`)
+						assert(highs[at] == high, `w = {middle + at}, c s2 = {cs2}: w1 differs`)
+						assert(second == 4 * low - (if high ~= 0 then 1 else 0))
+						accepted += 1
+					end
+				end
+			end
+			-- Every accepted w - c s2 seen above now stands for all its pairs. c t0 takes it to both
+			-- edges of its interval, two values to each side, and to the ends of its own range.
+			for at = -reach, reach do
+				local high, low, second = highs[at], lows[at], kept[at]
+				if math.abs(low) >= bound then
+					continue
+				end
+				for _, target in { -gamma2, gamma2, -math.huge, 0, math.huge } do
+					for near = -2, 2 do
+						local ct0 = math.clamp(target - low + near, 1 - gamma2, gamma2 - 1)
+						local hint = rshift(limit - math.abs(second + 4 * ct0), 31)
+						local moved = decompose((middle + at + ct0) % Q)
+						assert((hint == 1) == (moved ~= high), `r = {middle + at}, c t0 = {ct0}: hint {hint}`)
+						hints += hint
+						checked += 1
+					end
+				end
+			end
+		end
+	end
+	assert(rejected > 0 and accepted > 0 and hints > 0)
+	checked += rejected + accepted
+end
+
 -- Branchless SampleInBall against direct indexing: 256 coefficients as a bit for "set" and a bit
 -- for "negative" in 8 words each, every step masking every word by shifting bit q of `sel` to bit
 -- 31 and back, as signing does. 400 full challenges of weight 60 with random positions, and one

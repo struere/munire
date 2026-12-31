@@ -4,8 +4,10 @@
 --   * nothing divides, takes a remainder or floors except QINV, INV88, INV32 and the load-time
 --     parameter table definitions;
 --   * every use of QINV is the reduction `x -= (x * QINV + ROUND - ROUND) * Q`;
+--   * the constants of those forms are defined once, as the arithmetic spec defines them;
 --   * the Decompose, Power2Round, product splitting, norm, hint, key range and eta = 2 bounded-noise
---     expressions, and the challenge word masks, appear verbatim as the arithmetic spec tests them.
+--     expressions, the challenge word masks, and the selections of the private samplers appear
+--     verbatim as the arithmetic spec tests them, in the kernel they belong to and in all eight lanes.
 
 local fs = require("@lune/fs")
 
@@ -27,49 +29,179 @@ local ALLOWED_DIVISIONS = {
 	['local ML_DSA_87 = parameters("mldsa87", 8, 7, 2, 60, 2 ^ 19, (Q - 1) / 32, 75, 256)'] = true,
 }
 
+-- Lines that must each appear at least once.
 local REQUIRED_EXACT = {
-	["local n0 = bor(k0, 0)"] = false,
-	["local n7 = bor(k7, 0)"] = false,
-	["local k0 = x0 * INV88 + ROUND - ROUND"] = false,
-	["local k7 = x7 * INV88 + ROUND - ROUND"] = false,
-	["local k0 = x0 * INV32 + ROUND - ROUND"] = false,
-	["local k7 = x7 * INV32 + ROUND - ROUND"] = false,
-	["local h0 = bor(n0 + band(arshift(n0, 31), 44), 0)"] = false,
-	["local h7 = bor(n7 + band(arshift(n7, 31), 44), 0)"] = false,
-	["local h0 = band(n0, 15)"] = false,
-	["local h7 = band(n7, 15)"] = false,
-	["writef64(f, j, x0 * 4 - k0 * 761856 + band(rshift(n0, 29), 4) - rshift(bor(n0, -k0), 31))"] = false,
-	["writef64(f, j + 56, x7 * 4 - k7 * 761856 + band(rshift(n7, 29), 4) - rshift(bor(n7, -k7), 31))"] = false,
-	["writef64(f, j, x0 * 4 - k0 * 2095104 + band(rshift(n0, 29), 4) - rshift(bor(n0, -k0), 31))"] = false,
-	["writef64(f, j + 56, x7 * 4 - k7 * 2095104 + band(rshift(n7, 29), 4) - rshift(bor(n7, -k7), 31))"] = false,
-	["local r0 = bor(t0 + band(arshift(t0, 31), Q), 0)"] = false,
-	["local r7 = bor(t7 + band(arshift(t7, 31), Q), 0)"] = false,
-	["local h0 = rshift(r0 + 4095, 13)"] = false,
-	["local h7 = rshift(r7 + 4095, 13)"] = false,
-	["local l0 = bor(4096 + lshift(h0, 13) - r0, 0)"] = false,
-	["local l7 = bor(4096 + lshift(h7, 13) - r7, 0)"] = false,
-	["local high = v * 0.00390625 + ROUND4 - ROUND4"] = false,
-	["flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))"] = false,
-	["flag = bor(flag, wTop - math.abs(second))"] = false,
-	["local flag, top, limit = 0, gamma2 - 1, 4 * gamma2"] = false,
-	["local h0 = rshift(limit - math.abs(readf64(f, e) + 4 * t0), 31)"] = false,
-	["local h7 = rshift(limit - math.abs(readf64(f, e + 56) + 4 * t7), 31)"] = false,
 	["local zTop = gamma1 - beta - 1"] = false,
 	["local wTop = 4 * (gamma2 - beta) - 2"] = false,
 	["if readf64(work, acc + j * 8) > 0 then"] = false,
+	["return limit > 256"] = false,
 	["bad = bor(bad, band(rshift(x, 2), bor(x, rshift(x, 1)), 0x249249))"] = false,
 	["bad = bor(bad, band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111))"] = false,
-	["even -= band(rshift(even * 13, 6), 0x03030303) * 5"] = false,
-	["odd -= band(rshift(odd * 13, 6), 0x03030303) * 5"] = false,
-	["m = band(arshift(lshift(sel, 31), 31), spot)"] = false,
-	["m = band(arshift(lshift(sel, 24), 31), spot)"] = false,
-	["s0 = bxor(s0, band(bxor(s0, negative), m))"] = false,
-	["s7 = bxor(s7, band(bxor(s7, negative), m))"] = false,
-	["local negative = arshift(lshift(signs, 31), 31)"] = false,
-	["held = lshift(rshift(held, band(j, 31)), slot)"] = false,
-	["minus = lshift(rshift(minus, band(j, 31)), slot)"] = false,
-	["if i < 224 then"] = false,
 }
+
+-- The kernels take eight coefficients, words or planes a pass, so each expression is written out
+-- eight times. For each kernel, the lines it must hold for every lane. {i} is the lane, 0 to 7,
+-- {+i}, {+4i} and {+8i} its offset (nothing for lane 0), and {31-i} the shift that takes its bit to
+-- the top. A line without a lane in it must be there eight times, once a lane.
+type Lanes = { [string]: { string } }
+local LANES: Lanes = {
+	decompose88 = {
+		"local x{i} = readf64(f, j{+8i})",
+		"local k{i} = x{i} * INV88 + ROUND - ROUND",
+		"local n{i} = bor(k{i}, 0)",
+		"local h{i} = bor(n{i} + band(arshift(n{i}, 31), 44), 0)",
+		"writef64(f, j{+8i}, x{i} * 4 - k{i} * 761856 + band(rshift(n{i}, 29), 4) - rshift(bor(n{i}, -k{i}), 31))",
+	},
+	decompose32 = {
+		"local x{i} = readf64(f, j{+8i})",
+		"local k{i} = x{i} * INV32 + ROUND - ROUND",
+		"local n{i} = bor(k{i}, 0)",
+		"local h{i} = band(n{i}, 15)",
+		"writef64(f, j{+8i}, x{i} * 4 - k{i} * 2095104 + band(rshift(n{i}, 29), 4) - rshift(bor(n{i}, -k{i}), 31))",
+	},
+	power2Round = {
+		"local t{i} = readf64(f, x{+8i}) + readf64(f, y{+8i})",
+		"local r{i} = bor(t{i} + band(arshift(t{i}, 31), Q), 0)",
+		"local h{i} = rshift(r{i} + 4095, 13)",
+		"local l{i} = bor(4096 + lshift(h{i}, 13) - r{i}, 0)",
+	},
+	exceeds = { "top - math.abs(readf64(f, o{+8i})){,}" },
+	splitRow = {
+		"local v = readf64(f, a{+8i})",
+		"local high = v * 0.00390625 + ROUND4 - ROUND4",
+		"local first = readf64(f, b{+8i}) + (v - high * 256)",
+		"local second = readf64(f, e{+8i}) - high",
+		"writef64(f, d{+8i}, first)",
+		"writef64(f, e{+8i}, second)",
+		"flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))",
+	},
+	subtractRow = {
+		"local second = readf64(f, e{+8i}) - 4 * readf64(f, a{+8i})",
+		"writef64(f, e{+8i}, second)",
+		"flag = bor(flag, wTop - math.abs(second))",
+	},
+	hintRow = {
+		"local t{i} = readf64(f, a{+8i})",
+		"local h{i} = rshift(limit - math.abs(readf64(f, e{+8i}) + 4 * t{i}), 31)",
+		"top - math.abs(t{i}){,}",
+	},
+	gatherPositions = {
+		"local j = readu8(bytes, from{+i})",
+		"local live = arshift(j - limit, 31)",
+		"limit = bor(limit - live, 0)",
+		"x = bor(x, lshift(band(j, live), fill))",
+		"fill = bor(fill + band(live, 8), 0)",
+	},
+	settle = {
+		"local here = readu32(f, to{+4i})",
+		"local take = arshift(lshift(d, {31-i}), 31)",
+		"writeu32(f, to{+4i}, bxor(here, band(bxor(here, readu32(f, from{+4i})), take)))",
+	},
+	place = {
+		"m = band(arshift(lshift(sel, {31-i}), 31), spot)",
+		"held = bor(held, band(n{i}, m))",
+		"minus = bor(minus, band(s{i}, m))",
+		"n{i} = bor(n{i}, m)",
+		"s{i} = bxor(s{i}, band(bxor(s{i}, negative), m))",
+	},
+}
+-- Lines a kernel must hold exactly once.
+local ONCE: Lanes = {
+	hintRow = { "local flag, top, limit = 0, gamma2 - 1, 4 * gamma2" },
+	gatherPositions = { "local limit = 257 - tau" },
+	spreadEta2 = {
+		"even -= band(rshift(even * 13, 6), 0x03030303) * 5",
+		"odd -= band(rshift(odd * 13, 6), 0x03030303) * 5",
+	},
+	place = {
+		"local negative = arshift(lshift(signs, 31), 31)",
+		"held = lshift(rshift(held, band(j, 31)), slot)",
+		"minus = lshift(rshift(minus, band(j, 31)), slot)",
+		"if i < 224 then",
+	},
+}
+-- Module constants, each defined once and nowhere assigned again.
+local CONSTANTS = {
+	Q = "8380417",
+	QINV = "1 / Q",
+	ROUND = "6755399441055744",
+	ROUND4 = "4 * ROUND",
+	INV88 = "(1 - 2 ^ -30) / 190464",
+	INV32 = "(1 - 2 ^ -30) / 523776",
+}
+
+-- How often each line stands in each top-level function, without comments and indentation.
+local bodies: { [string]: { [string]: number } } = {}
+local definitions: { [string]: { string } } = {}
+do
+	local inside: { [string]: number }? = nil
+	for _, line in lines do
+		local text = string.match(string.gsub(line, "%-%-.*$", ""), "^%s*(.-)%s*$") :: string
+		local name = string.match(line, "^local function ([%w_]+)%(")
+		if name then
+			assert(bodies[name] == nil, `{PATH} defines {name} twice`)
+			inside = {}
+			bodies[name] = inside :: any
+		elseif line == "end" then
+			inside = nil
+		elseif inside then
+			inside[text] = (inside[text] or 0) + 1
+		end
+		for constant in CONSTANTS do
+			local value = string.match(text, `^local {constant} = (.+)$`)
+				or string.match(text, `^{constant} %p?= (.+)$`)
+			if value then
+				definitions[constant] = definitions[constant] or {}
+				table.insert(definitions[constant], value)
+			end
+		end
+	end
+end
+for constant, value in CONSTANTS do
+	local found = definitions[constant] or {}
+	assert(#found == 1 and found[1] == value, `{PATH} must define {constant} once, as {value}`)
+end
+
+local pinned = 0
+local function count(kernel: string, line: string, times: number)
+	local body = assert(bodies[kernel], `{PATH} no longer has the function {kernel}`)
+	local found = body[line] or 0
+	assert(found == times, `{kernel} in {PATH} has the line "{line}" {found} times, not {times}`)
+	pinned += times
+end
+for kernel, templates in LANES do
+	for _, template in templates do
+		local expected: { [string]: number } = {}
+		for i = 0, 7 do
+			local function offset(size: number): string
+				return if i == 0 then "" else ` + {i * size}`
+			end
+			local line = template
+			for token, value in
+				{
+					["{i}"] = tostring(i),
+					["{+i}"] = offset(1),
+					["{+4i}"] = offset(4),
+					["{+8i}"] = offset(8),
+					["{31-i}"] = tostring(31 - i),
+					-- Lanes that are arguments on lines of their own: a comma after all but the last.
+					["{,}"] = if i == 7 then "" else ",",
+				}
+			do
+				line = string.gsub(line, (string.gsub(token, "%p", "%%%0")), value)
+			end
+			expected[line] = (expected[line] or 0) + 1
+		end
+		for line, times in expected do
+			count(kernel, line, times)
+		end
+	end
+end
+for kernel, required in ONCE do
+	for _, line in required do
+		count(kernel, line, 1)
+	end
+end
 
 local foundAllowed: { [string]: boolean } = {}
 local reductions = 0
@@ -104,4 +236,6 @@ for line, seen in REQUIRED_EXACT do
 	assert(seen, `{PATH} no longer has the exact expression "{line}"`)
 end
 assert(reductions >= 170, `found only {reductions} reductions`)
-print(`mldsa source spec passed ({reductions} reductions, exact decompose/round forms, no division of a variable)`)
+print(
+	`mldsa source spec passed ({reductions} reductions, {pinned} kernel lines pinned in every lane, no division of a variable)`
+)
