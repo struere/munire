@@ -66,9 +66,9 @@ local function exhaustion(src: { [string]: string }, kernel: string?): { string 
 	-- No word of accepted nibbles ever fills up, for either value of eta, and no position of a
 	-- challenge is accepted, by the private sampler or the public one.
 	local code, n = string.gsub(src.MlDsa, "local full = arshift[^\n]+", "local full = 0")
-	assert(n == 12)
+	assert(n == 6)
 	code, n = string.gsub(code, "local live = arshift[^\n]+", "local live = 0")
-	assert(n == 16)
+	assert(n == 8)
 	code, n = string.gsub(code, "if j <= i then", "if false then")
 	assert(n == 1)
 	local load = MlDsaScratch.load("src", { MlDsa = code, Sha3 = src.Sha3 }, kernel)

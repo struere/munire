@@ -41,6 +41,21 @@ local BLOCK256 = buffer.create(136)
 local MATRIX_INPUT = buffer.create(34)
 local SEED_INPUT = buffer.create(66)
 
+-- The polynomials an operation works on, 2 to 193 KiB, in one buffer that the next operation may
+-- use again: making a new one each time costs more than all of a key's transforms. Only this
+-- weak table holds it between calls, so the garbage collector frees it. Every operation clears
+-- what it used before it returns, and may rely on finding zeros.
+local HELD: { buffer } = setmetatable({}, { __mode = "v" }) :: any
+local function workspace(size: number): buffer
+	local held = HELD[1]
+	if held and buffer.len(held) >= size then
+		return held
+	end
+	local made = buffer.create(size)
+	HELD[1] = made
+	return made
+end
+
 -- BEGIN GENERATED: tools/gen_mldsa.py
 local FORWARD_ZETAS = buffer.fromstring(
 	"\0\0\0\128\182\182\73\193\0\0\0\0\149\123\75\65\0\0\0\128\248\113\71\65\0\0\0\128\154\173\67\193\0\0\0\0\185\126\51\65\0\0\0\0\39\72\59\193\0\0\0\0\0\100\155\64\0\0\0\0\44\162\79\193\0\0\0\0\58\197\56\193\0\0\0\128\23\122\78\65\0\0\0\0\60\136\61\193\0\0\0\0\44\12\59\193\0\0\0\0\227\15\64\193\0\0\0\0\128\51\199\64\0\0\0\128\98\74\68\193\0\0\0\0\21\187\64\193\0\0\0\0\143\8\63\193\0\0\0\128\52\11\71\193\0\0\0\0\18\55\54\193\0\0\0\0\112\90\58\65\0\0\0\0\129\29\66\193\0\0\0\0\149\233\52\65\0\0\0\0\143\72\72\65\0\0\0\128\104\27\68\193\0\0\0\128\195\51\65\193\0\0\0\128\119\99\77\65\0\0\0\128\24\62\66\193\0\0\0\0\28\76\68\65\0\0\0\0\51\142\75\193\0\0\0\0\218\28\32\65\0\0\0\0\18\131\39\193\0\0\0\0\3\42\59\193\0\0\0\128\28\55\66\193\0\0\0\128\57\238\68\65\0\0\0\0\192\164\32\65\0\0\0\0\128\225\236\192\0\0\0\0\212\67\72\65\0\0\0\0\2\228\33\193\0\0\0\0\0\59\10\65\0\0\0\0\60\39\69\65\0\0\0\0\160\98\16\193\0\0\0\0\221\255\49\193\0\0\0\0\107\169\73\65\0\0\0\128\166\255\78\193\0\0\0\128\159\232\68\65\0\0\0\0\166\234\79\65\0\0\0\0\48\214\51\193\0\0\0\128\139\150\72\193\0\0\0\128\103\5\66\65\0\0\0\0\35\10\50\65\0\0\0\0\103\235\50\65\0\0\0\0\92\0\31\65\0\0\0\0\160\30\1\65\0\0\0\0\128\74\245\64\0\0\0\128\7\73\77\193\0\0\0\0\45\32\50\65\0\0\0\0\168\26\55\65\0\0\0\0\254\111\35\65\0\0\0\128\145\132\65\193\0\0\0\0\30\254\59\193\0\0\0\0\224\63\42\65\0\0\0\0\189\64\78\193\0\0\0\0\217\150\76\65\0\0\0\0\136\30\38\193\0\0\0\0\18\44\74\193\0\0\0\0\199\92\75\193\0\0\0\0\144\208\71\193\0\0\0\0\47\145\74\193\0\0\0\0\48\186\16\193\0\0\0\128\193\233\79\193\0\0\0\128\4\48\78\193\0\0\0\0\128\64\200\192\0\0\0\0\62\109\62\65\0\0\0\0\196\3\31\193\0\0\0\128\38\133\65\193\0\0\0\0\46\35\51\193\0\0\0\0\121\137\54\193\0\0\0\0\236\229\32\193\0\0\0\128\217\15\73\193\0\0\0\0\142\97\72\65\0\0\0\128\222\1\67\193\0\0\0\0\139\177\71\193\0\0\0\0\169\91\76\193\0\0\0\0\18\42\68\65\0\0\0\0\7\66\53\193\0\0\0\0\240\213\48\193\0\0\0\0\233\81\68\65\0\0\0\0\209\187\71\193\0\0\0\0\90\36\67\65\0\0\0\0\16\196\77\65\0\0\0\0\86\242\62\65\0\0\0\0\165\183\50\65\0\0\0\0\0\41\219\192\0\0\0\0\140\172\52\193\0\0\0\128\155\94\78\65\0\0\0\0\20\254\60\65\0\0\0\0\26\26\41\65\0\0\0\0\236\182\34\65\0\0\0\128\153\153\67\193\0\0\0\0\102\220\39\65\0\0\0\0\170\205\46\65\0\0\0\0\53\254\51\65\0\0\0\0\93\75\58\65\0\0\0\0\84\82\38\65\0\0\0\128\64\185\66\193\0\0\0\128\241\236\64\65\0\0\0\0\170\166\56\193\0\0\0\0\14\23\48\193\0\0\0\0\81\8\64\65\0\0\0\0\162\144\61\65\0\0\0\0\85\190\73\65\0\0\0\128\150\28\77\193\0\0\0\0\124\82\70\65\0\0\0\0\105\52\62\193\0\0\0\0\61\44\67\65\0\0\0\0\78\193\49\65\0\0\0\0\116\126\18\65\0\0\0\0\150\93\56\65\0\0\0\0\80\205\245\64\0\0\0\128\156\180\73\65\0\0\0\128\238\240\74\65\0\0\0\0\104\48\78\193\0\0\0\128\229\223\70\65\0\0\0\0\38\105\57\193\0\0\0\128\145\202\76\193\0\0\0\128\180\174\76\193\0\0\0\0\88\80\1\65\0\0\0\0\6\242\62\65\0\0\0\128\170\82\78\193\0\0\0\0\119\141\57\193\0\0\0\128\251\67\76\65\0\0\0\128\205\114\69\65\0\0\0\128\101\199\66\65\0\0\0\128\178\195\70\193\0\0\0\0\46\27\52\193\0\0\0\0\161\182\57\193\0\0\0\0\146\252\40\193\0\0\0\0\221\51\68\65\0\0\0\0\78\50\58\193\0\0\0\0\68\5\74\193\0\0\0\128\202\159\64\193\0\0\0\0\106\246\70\193\0\0\0\0\138\255\70\193\0\0\0\0\3\111\68\65\0\0\0\0\70\175\60\65\0\0\0\0\71\37\71\65\0\0\0\0\243\82\70\65\0\0\0\0\58\193\76\193\0\0\0\0\104\29\63\65\0\0\0\0\208\167\20\193\0\0\0\0\12\248\23\65\0\0\0\0\195\178\49\65\0\0\0\0\12\238\48\193\0\0\0\0\166\41\71\193\0\0\0\0\68\185\79\65\0\0\0\0\216\244\34\65\0\0\0\0\143\23\75\193\0\0\0\0\208\255\27\65\0\0\0\128\122\166\79\65\0\0\0\0\25\213\71\193\0\0\0\0\104\104\35\65\0\0\0\0\202\83\61\65\0\0\0\128\58\239\67\193\0\0\0\0\190\171\64\65\0\0\0\0\112\146\14\193\0\0\0\0\2\211\78\65\0\0\0\0\18\224\38\193\0\0\0\128\50\254\65\193\0\0\0\128\168\187\66\193\0\0\0\128\98\125\74\193\0\0\0\0\239\176\78\193\0\0\0\128\95\187\64\193\0\0\0\0\173\227\74\193\0\0\0\0\144\14\24\65\0\0\0\0\2\81\55\65\0\0\0\0\48\74\21\65\0\0\0\0\100\117\29\65\0\0\0\0\160\2\20\65\0\0\0\0\44\162\79\193\0\0\0\0\161\182\57\193\0\0\0\0\190\171\64\193\0\0\0\0\2\228\33\65\0\0\0\0\44\12\59\193\0\0\0\0\68\5\74\193\0\0\0\0\25\213\71\193\0\0\0\0\221\255\49\65\0\0\0\0\21\187\64\65\0\0\0\0\3\111\68\193\0\0\0\128\95\187\64\193\0\0\0\128\57\238\68\65\0\0\0\0\112\90\58\193\0\0\0\0\58\193\76\65\0\0\0\128\50\254\65\65\0\0\0\0\218\28\32\193\0\0\0\0\218\87\44\65\0\0\0\0\186\135\49\65\0\0\0\128\19\246\65\193\0\0\0\0\172\153\70\193\0\0\0\0\46\220\46\65\0\0\0\128\28\55\66\65\0\0\0\0\104\104\35\65\0\0\0\0\243\82\70\65\0\0\0\0\58\197\56\65\0\0\0\0\51\142\75\193\0\0\0\0\143\23\75\65\0\0\0\0\12\248\23\65\0\0\0\0\227\15\64\65\0\0\0\0\160\98\16\193\0\0\0\128\168\187\66\65\0\0\0\0\138\255\70\65\0\0\0\0\143\8\63\193\0\0\0\0\212\67\72\193\0\0\0\0\112\146\14\193\0\0\0\0\78\50\58\193\0\0\0\0\129\29\66\193\0\0\0\0\52\127\26\193\0\0\0\0\44\183\48\65\0\0\0\0\198\66\33\193\0\0\0\0\155\16\65\193\0\0\0\0\192\182\4\65\0\0\0\0\123\158\58\193\0\0\0\0\217\150\76\65\0\0\0\0\104\48\78\193\0\0\0\0\20\254\60\65\0\0\0\0\62\109\62\65\0\0\0\128\145\132\65\65\0\0\0\128\180\174\76\193\0\0\0\0\102\220\39\65\0\0\0\0\121\137\54\193\0\0\0\0\103\235\50\65\0\0\0\0\150\93\56\193\0\0\0\0\84\82\38\193\0\0\0\128\222\1\67\65\0\0\0\128\7\73\77\193\0\0\0\0\105\52\62\193\0\0\0\0\14\23\48\65\0\0\0\0\7\66\53\65\0\0\0\0\102\192\74\193\0\0\0\0\118\201\66\65\0\0\0\128\65\34\77\65\0\0\0\128\119\112\73\193\0\0\0\0\205\84\61\193\0\0\0\0\142\97\72\65\0\0\0\0\0\41\219\64\0\0\0\128\238\240\74\65\0\0\0\0\136\30\38\65\0\0\0\0\18\42\68\65\0\0\0\0\26\26\41\193\0\0\0\0\116\126\18\193\0\0\0\0\30\254\59\193\0\0\0\0\46\35\51\65\0\0\0\0\170\205\46\65\0\0\0\128\170\82\78\65\0\0\0\0\92\0\31\193\0\0\0\0\128\64\200\192\0\0\0\128\64\185\66\193\0\0\0\128\145\202\76\193\0\0\0\0\45\32\50\193\0\0\0\0\220\165\36\65\0\0\0\0\21\157\63\65\0\0\0\128\140\201\79\193\0\0\0\0\195\120\68\65\0\0\0\128\63\157\74\193\0\0\0\0\82\51\69\65\0\0\0\128\229\223\70\65\0\0\0\128\98\74\68\193\0\0\0\0\107\169\73\65\0\0\0\0\170\166\56\193\0\0\0\0\88\80\1\65\0\0\0\0\18\55\54\193\0\0\0\0\0\59\10\193\0\0\0\0\93\75\58\193\0\0\0\0\80\205\245\192\0\0\0\0\60\136\61\65\0\0\0\0\18\131\39\193\0\0\0\128\155\94\78\65\0\0\0\0\61\44\67\65\0\0\0\0\0\100\155\64\0\0\0\0\192\164\32\65\0\0\0\128\153\153\67\193\0\0\0\128\150\169\78\193\0\0\0\0\230\84\62\65\0\0\0\0\160\178\52\193\0\0\0\0\160\100\72\193\0\0\0\128\101\45\69\193\0\0\0\0\140\172\52\193\0\0\0\0\60\39\69\65\0\0\0\0\128\51\199\192\0\0\0\0\38\105\57\193\0\0\0\0\236\182\34\65\0\0\0\0\128\225\236\64\0\0\0\128\23\122\78\65\0\0\0\0\6\242\62\65\0\0\0\0\53\254\51\193\0\0\0\0\28\76\68\65\0\0\0\0\149\233\52\65\0\0\0\128\156\180\73\193\0\0\0\128\241\236\64\193\0\0\0\0\3\42\59\193\0\0\0\128\52\11\71\65\0\0\0\0\78\193\49\65\0\0\0\0\128\98\52\193\0\0\0\0\250\187\72\65\0\0\0\0\121\126\58\65\0\0\0\0\67\165\65\65\0\0\0\0\120\188\12\65\0\0\0\128\200\116\74\193\0\0\0\0\208\255\27\193\0\0\0\0\128\74\245\64\0\0\0\0\196\3\31\65\0\0\0\0\106\246\70\65\0\0\0\0\202\83\61\193\0\0\0\0\35\10\50\193\0\0\0\0\236\229\32\65\0\0\0\0\221\51\68\65\0\0\0\0\2\211\78\65\0\0\0\0\189\64\78\65\0\0\0\0\139\177\71\193\0\0\0\0\208\167\20\193\0\0\0\128\98\125\74\193\0\0\0\0\254\111\35\65\0\0\0\0\240\213\48\193\0\0\0\0\71\37\71\193\0\0\0\0\9\115\64\65\0\0\0\0\245\203\72\193\0\0\0\0\182\239\35\65\0\0\0\128\44\220\72\65\0\0\0\0\108\6\28\193\0\0\0\0\104\29\63\65\0\0\0\128\4\48\78\65\0\0\0\0\18\44\74\65\0\0\0\128\122\166\79\193\0\0\0\0\70\175\60\193\0\0\0\128\38\133\65\65\0\0\0\0\224\63\42\65\0\0\0\128\58\239\67\65\0\0\0\0\146\252\40\193\0\0\0\128\217\15\73\193\0\0\0\0\160\30\1\193\0\0\0\0\18\224\38\193\0\0\0\128\202\159\64\193\0\0\0\0\169\91\76\193\0\0\0\0\168\26\55\193\0\0\0\0\239\176\78\193\0\0\0\0\114\160\72\193\0\0\0\128\14\14\74\65\0\0\0\128\154\173\67\193\0\0\0\0\90\36\67\65\0\0\0\0\39\72\59\65\0\0\0\0\86\242\62\193\0\0\0\0\58\197\56\193\0\0\0\0\190\171\64\193\0\0\0\0\0\41\219\192\0\0\0\0\217\150\76\65\0\0\0\0\227\15\64\65\0\0\0\0\25\213\71\65\0\0\0\0\26\26\41\193\0\0\0\128\145\132\65\193\0\0\0\0\129\29\66\193\0\0\0\128\50\254\65\193\0\0\0\128\64\185\66\193\0\0\0\128\7\73\77\65\0\0\0\0\143\8\63\193\0\0\0\128\95\187\64\65\0\0\0\0\170\205\46\65\0\0\0\0\103\235\50\193\0\0\0\0\115\216\58\65\0\0\0\128\24\62\66\193\0\0\0\128\150\28\77\193\0\0\0\128\195\51\65\193\0\0\0\0\162\144\61\65\0\0\0\0\2\228\33\65\0\0\0\0\78\50\58\193\0\0\0\0\104\48\78\193\0\0\0\0\128\64\200\192\0\0\0\0\221\255\49\193\0\0\0\0\138\255\70\65\0\0\0\128\180\174\76\65\0\0\0\0\46\35\51\65\0\0\0\0\218\28\32\65\0\0\0\0\12\248\23\65\0\0\0\0\105\52\62\65\0\0\0\0\18\42\68\65\0\0\0\128\57\238\68\193\0\0\0\0\243\82\70\65\0\0\0\0\150\93\56\65\0\0\0\0\142\97\72\65\0\0\0\0\119\40\58\65\0\0\0\0\0\243\40\193\0\0\0\0\47\145\74\65\0\0\0\0\12\238\48\193\0\0\0\128\193\233\79\193\0\0\0\0\68\185\79\193\0\0\0\0\121\137\54\193\0\0\0\128\170\82\78\193\0\0\0\0\143\23\75\193\0\0\0\0\44\12\59\193\0\0\0\0\62\109\62\65\0\0\0\128\145\202\76\193\0\0\0\0\104\104\35\193\0\0\0\0\44\162\79\193\0\0\0\128\222\1\67\65\0\0\0\128\238\240\74\193\0\0\0\128\168\187\66\193\0\0\0\0\21\187\64\65\0\0\0\0\7\66\53\193\0\0\0\0\116\126\18\193\0\0\0\0\112\146\14\193\0\0\0\0\112\90\58\65\0\0\0\0\97\69\75\193\0\0\0\0\48\214\51\193\0\0\0\128\205\114\69\193\0\0\0\128\103\5\66\193\0\0\0\128\178\195\70\193\0\0\0\0\92\0\31\65\0\0\0\0\84\82\38\193\0\0\0\0\68\5\74\193\0\0\0\0\160\98\16\65\0\0\0\0\45\32\50\193\0\0\0\0\14\23\48\193\0\0\0\0\161\182\57\193\0\0\0\0\212\67\72\193\0\0\0\0\136\30\38\193\0\0\0\0\20\254\60\65\0\0\0\0\3\111\68\193\0\0\0\128\28\55\66\193\0\0\0\0\30\254\59\193\0\0\0\0\102\220\39\193\0\0\0\0\58\193\76\193\0\0\0\0\51\142\75\193\0\0\0\128\239\184\66\65\0\0\0\0\123\169\76\65\0\0\0\0\46\27\52\193\0\0\0\128\104\27\68\193\0\0\0\128\101\199\66\65\0\0\0\128\119\99\77\193\0\0\0\0\71\37\71\193\0\0\0\0\224\63\42\65\0\0\0\0\28\76\68\65\0\0\0\0\80\205\245\192\0\0\0\0\208\167\20\193\0\0\0\0\18\44\74\65\0\0\0\0\3\42\59\65\0\0\0\0\61\44\67\193\0\0\0\0\221\51\68\65\0\0\0\0\160\30\1\193\0\0\0\0\60\39\69\65\0\0\0\128\229\223\70\65\0\0\0\0\106\246\70\65\0\0\0\0\168\26\55\65\0\0\0\0\128\225\236\192\0\0\0\0\88\80\1\193\0\0\0\0\183\137\61\193\0\0\0\0\166\41\71\65\0\0\0\128\248\113\71\193\0\0\0\0\216\244\34\65\0\0\0\0\185\126\51\65\0\0\0\128\58\239\67\193\0\0\0\0\236\229\32\193\0\0\0\0\60\136\61\193\0\0\0\0\140\172\52\65\0\0\0\128\122\166\79\65\0\0\0\0\196\3\31\193\0\0\0\0\0\100\155\64\0\0\0\0\236\182\34\65\0\0\0\0\18\224\38\65\0\0\0\0\139\177\71\65\0\0\0\128\98\74\68\65\0\0\0\128\241\236\64\193\0\0\0\0\239\176\78\193\0\0\0\0\240\213\48\193\0\0\0\0\18\55\54\193\0\0\0\0\53\254\51\193\0\0\0\0\238\73\54\65\0\0\0\0\252\50\58\193\0\0\0\0\16\196\77\65\0\0\0\128\139\150\72\193\0\0\0\0\165\183\50\193\0\0\0\0\166\234\79\65\0\0\0\128\155\94\78\65\0\0\0\0\128\51\199\192\0\0\0\0\254\111\35\65\0\0\0\0\70\175\60\193\0\0\0\128\153\153\67\65\0\0\0\128\23\122\78\193\0\0\0\0\189\64\78\65\0\0\0\0\104\29\63\65\0\0\0\0\170\166\56\193\0\0\0\128\52\11\71\193\0\0\0\0\35\10\50\193\0\0\0\0\146\252\40\193\0\0\0\0\93\75\58\65\0\0\0\0\149\233\52\193\0\0\0\0\128\74\245\64\0\0\0\128\202\159\64\65\0\0\0\128\242\34\78\193\0\0\0\0\124\82\70\65\0\0\0\0\144\208\71\65\0\0\0\0\85\190\73\65\0\0\0\0\48\186\16\193\0\0\0\0\38\105\57\65\0\0\0\0\107\169\73\193\0\0\0\128\38\133\65\193\0\0\0\0\202\83\61\65\0\0\0\0\6\242\62\65\0\0\0\0\0\59\10\193\0\0\0\128\4\48\78\193\0\0\0\0\208\255\27\65\0\0\0\0\78\193\49\65\0\0\0\0\192\164\32\65\0\0\0\128\217\15\73\65\0\0\0\0\2\211\78\193\0\0\0\128\156\180\73\193\0\0\0\0\18\131\39\193\0\0\0\0\169\91\76\193\0\0\0\128\98\125\74\193\0\0\0\0\136\156\35\193\0\0\0\0\209\26\70\193\0\0\0\0\160\178\52\65\0\0\0\0\198\66\33\193\0\0\0\128\101\45\69\193\0\0\0\0\192\182\4\193\0\0\0\128\23\122\78\65\0\0\0\0\2\228\33\65\0\0\0\0\217\150\76\65\0\0\0\128\4\48\78\193\0\0\0\0\128\51\199\192\0\0\0\0\221\255\49\193\0\0\0\128\145\132\65\193\0\0\0\128\38\133\65\65\0\0\0\0\149\233\52\193\0\0\0\0\218\28\32\193\0\0\0\128\7\73\77\193\0\0\0\0\169\91\76\65\0\0\0\128\52\11\71\65\0\0\0\128\57\238\68\65\0\0\0\0\103\235\50\65\0\0\0\128\217\15\73\65\0\0\0\0\17\91\72\65\0\0\0\0\195\120\68\65\0\0\0\128\119\112\73\193\0\0\0\0\82\51\69\193\0\0\0\0\118\201\66\65\0\0\0\0\107\169\73\65\0\0\0\0\143\8\63\193\0\0\0\0\46\35\51\65\0\0\0\0\35\10\50\193\0\0\0\0\0\59\10\65\0\0\0\0\129\29\66\65\0\0\0\0\128\64\200\64\0\0\0\0\128\74\245\64\0\0\0\0\192\164\32\65\0\0\0\0\58\197\56\193\0\0\0\0\142\97\72\193\0\0\0\0\189\64\78\193\0\0\0\0\18\131\39\193\0\0\0\0\227\15\64\65\0\0\0\0\18\42\68\65\0\0\0\0\254\111\35\65\0\0\0\0\37\90\75\193\0\0\0\0\112\254\32\65\0\0\0\128\200\116\74\193\0\0\0\0\100\117\29\65\0\0\0\0\67\165\65\65\0\0\0\0\2\81\55\65\0\0\0\0\139\177\71\65\0\0\0\0\136\30\38\193\0\0\0\0\21\187\64\65\0\0\0\0\3\42\59\193\0\0\0\0\240\213\48\193\0\0\0\0\30\254\59\193\0\0\0\0\112\90\58\65\0\0\0\0\28\76\68\65\0\0\0\0\196\3\31\65\0\0\0\0\45\32\50\65\0\0\0\0\44\162\79\65\0\0\0\0\128\225\236\192\0\0\0\0\236\229\32\193\0\0\0\0\92\0\31\65\0\0\0\0\44\12\59\193\0\0\0\0\60\39\69\193\0\0\0\128\54\135\77\65\0\0\0\0\182\239\35\193\0\0\0\0\186\135\49\193\0\0\0\0\108\6\28\193\0\0\0\0\172\153\70\193\0\0\0\0\224\63\42\65\0\0\0\0\121\137\54\65\0\0\0\0\51\142\75\193\0\0\0\0\60\136\61\65\0\0\0\0\18\44\74\65\0\0\0\0\62\109\62\193\0\0\0\128\28\55\66\65\0\0\0\0\0\100\155\192\0\0\0\0\160\30\1\65\0\0\0\128\222\1\67\65\0\0\0\0\160\98\16\65\0\0\0\128\98\74\68\65\0\0\0\0\168\26\55\193\0\0\0\0\7\66\53\193\0\0\0\0\212\67\72\193\0\0\0\0\18\55\54\193\0\0\0\128\75\123\69\65\0\0\0\0\237\65\70\65\0\0\0\0\48\74\21\65\0\0\0\0\230\84\62\65\0\0\0\0\160\2\20\193\0\0\0\0\160\100\72\65\0\0\0\0\190\171\64\193\0\0\0\0\221\51\68\65\0\0\0\0\140\172\52\193\0\0\0\0\104\48\78\193\0\0\0\0\25\213\71\65\0\0\0\0\106\246\70\65\0\0\0\0\236\182\34\193\0\0\0\128\180\174\76\65\0\0\0\128\50\254\65\65\0\0\0\0\208\167\20\65\0\0\0\128\241\236\64\193\0\0\0\0\105\52\62\193\0\0\0\128\95\187\64\193\0\0\0\0\71\37\71\193\0\0\0\0\53\254\51\193\0\0\0\0\150\93\56\193\0\0\0\0\110\73\60\65\0\0\0\0\46\220\46\65\0\0\0\128\140\201\79\65\0\0\0\128\19\246\65\193\0\0\0\128\63\157\74\193\0\0\0\0\138\255\70\193\0\0\0\0\239\176\78\193\0\0\0\0\88\80\1\65\0\0\0\0\170\205\46\193\0\0\0\0\78\50\58\193\0\0\0\0\18\224\38\193\0\0\0\128\229\223\70\65\0\0\0\128\64\185\66\193\0\0\0\0\243\82\70\65\0\0\0\128\58\239\67\193\0\0\0\0\80\205\245\64\0\0\0\0\0\41\219\64\0\0\0\0\12\248\23\193\0\0\0\128\122\166\79\65\0\0\0\0\61\44\67\65\0\0\0\0\26\26\41\65\0\0\0\128\106\108\65\65\0\0\0\128\21\135\73\65\0\0\0\128\65\34\77\193\0\0\0\0\120\188\12\65\0\0\0\0\205\84\61\193\0\0\0\0\121\126\58\65\0\0\0\0\116\126\18\193\0\0\0\128\153\153\67\65\0\0\0\0\2\211\78\65\0\0\0\0\58\193\76\193\0\0\0\128\238\240\74\65\0\0\0\128\155\94\78\193\0\0\0\128\98\125\74\65\0\0\0\0\3\111\68\65\0\0\0\128\170\82\78\193\0\0\0\0\93\75\58\193\0\0\0\0\208\255\27\65\0\0\0\0\68\5\74\193\0\0\0\128\145\202\76\193\0\0\0\0\170\166\56\193\0\0\0\0\202\83\61\193\0\0\0\0\161\182\57\193\0\0\0\0\112\91\60\65\0\0\0\0\155\16\65\193\0\0\0\0\245\203\72\65\0\0\0\0\123\158\58\65\0\0\0\128\44\220\72\65\0\0\0\0\20\254\60\65\0\0\0\0\38\105\57\193\0\0\0\0\70\175\60\193\0\0\0\0\104\104\35\193\0\0\0\0\102\220\39\193\0\0\0\0\6\242\62\193\0\0\0\0\104\29\63\65\0\0\0\0\143\23\75\65\0\0\0\0\14\23\48\65\0\0\0\0\78\193\49\65\0\0\0\0\146\252\40\65\0\0\0\0\112\146\14\65\0\0\0\0\84\82\38\193\0\0\0\128\156\180\73\193\0\0\0\128\202\159\64\193\0\0\0\128\168\187\66\193"
@@ -2314,10 +2329,11 @@ end
 -- The accepted nibbles of the 512 bytes, for eta = 2: those below 15. Writes 128 words
 -- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
--- code stores what one pass hands to the next as doubles, so a pass takes four words.
+-- code stores what one pass hands to the next as doubles, so a pass takes two words. For the
+-- same reason the two values of eta have a function each: a branch would do the same to `bad`.
 local function gatherEta2(f: buffer, base: number, bytes: buffer)
 	local pending, used, flags = 0, 0, 0
-	for at = 0, 511, 16 do
+	for at = 0, 511, 8 do
 		local to = base + at
 		do
 			local x = readu32(bytes, at)
@@ -2389,77 +2405,7 @@ local function gatherEta2(f: buffer, base: number, bytes: buffer)
 			used = band(grown, 31)
 			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
-		do
-			local x = readu32(bytes, at + 8)
-			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
-			local gaps = bor(bad + lshift(bad, 4), 0)
-			gaps = bor(gaps + lshift(gaps, 8), 0)
-			gaps = bor(gaps + lshift(gaps, 16), 0)
-			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
-			local live = bnot(bor(lshift(bad, 4) - bad, 0))
-			x = band(x, live)
-			gaps = band(gaps, live)
-			local move = band(gaps, 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			local moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 4))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 4))
-			move = band(rshift(gaps, 1), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 8))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 8))
-			move = band(rshift(gaps, 2), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 16))
-			local grown = bor(used + kept, 0)
-			local low = bor(pending, lshift(x, used))
-			local high = rshift(rshift(x, bxor(used, 31)), 1)
-			local full = arshift(lshift(grown, 26), 31)
-			writeu32(f, to + 8, low)
-			pending = bxor(low, band(bxor(low, high), full))
-			used = band(grown, 31)
-			flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		end
-		do
-			local x = readu32(bytes, at + 12)
-			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
-			local gaps = bor(bad + lshift(bad, 4), 0)
-			gaps = bor(gaps + lshift(gaps, 8), 0)
-			gaps = bor(gaps + lshift(gaps, 16), 0)
-			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
-			local live = bnot(bor(lshift(bad, 4) - bad, 0))
-			x = band(x, live)
-			gaps = band(gaps, live)
-			local move = band(gaps, 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			local moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 4))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 4))
-			move = band(rshift(gaps, 1), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 8))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 8))
-			move = band(rshift(gaps, 2), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 16))
-			local grown = bor(used + kept, 0)
-			local low = bor(pending, lshift(x, used))
-			local high = rshift(rshift(x, bxor(used, 31)), 1)
-			local full = arshift(lshift(grown, 26), 31)
-			writeu32(f, to + 12, low)
-			pending = bxor(low, band(bxor(low, high), full))
-			used = band(grown, 31)
-			flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		end
-		if band(at, 127) == 112 then
+		if band(at, 127) == 120 then
 			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
 		end
 	end
@@ -2468,10 +2414,11 @@ end
 -- The accepted nibbles of the 512 bytes, for eta = 4: those below 9. Writes 128 words
 -- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
--- code stores what one pass hands to the next as doubles, so a pass takes four words.
+-- code stores what one pass hands to the next as doubles, so a pass takes two words. For the
+-- same reason the two values of eta have a function each: a branch would do the same to `bad`.
 local function gatherEta4(f: buffer, base: number, bytes: buffer)
 	local pending, used, flags = 0, 0, 0
-	for at = 0, 511, 16 do
+	for at = 0, 511, 8 do
 		local to = base + at
 		do
 			local x = readu32(bytes, at)
@@ -2543,77 +2490,7 @@ local function gatherEta4(f: buffer, base: number, bytes: buffer)
 			used = band(grown, 31)
 			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
-		do
-			local x = readu32(bytes, at + 8)
-			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
-			local gaps = bor(bad + lshift(bad, 4), 0)
-			gaps = bor(gaps + lshift(gaps, 8), 0)
-			gaps = bor(gaps + lshift(gaps, 16), 0)
-			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
-			local live = bnot(bor(lshift(bad, 4) - bad, 0))
-			x = band(x, live)
-			gaps = band(gaps, live)
-			local move = band(gaps, 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			local moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 4))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 4))
-			move = band(rshift(gaps, 1), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 8))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 8))
-			move = band(rshift(gaps, 2), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 16))
-			local grown = bor(used + kept, 0)
-			local low = bor(pending, lshift(x, used))
-			local high = rshift(rshift(x, bxor(used, 31)), 1)
-			local full = arshift(lshift(grown, 26), 31)
-			writeu32(f, to + 8, low)
-			pending = bxor(low, band(bxor(low, high), full))
-			used = band(grown, 31)
-			flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		end
-		do
-			local x = readu32(bytes, at + 12)
-			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
-			local gaps = bor(bad + lshift(bad, 4), 0)
-			gaps = bor(gaps + lshift(gaps, 8), 0)
-			gaps = bor(gaps + lshift(gaps, 16), 0)
-			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
-			local live = bnot(bor(lshift(bad, 4) - bad, 0))
-			x = band(x, live)
-			gaps = band(gaps, live)
-			local move = band(gaps, 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			local moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 4))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 4))
-			move = band(rshift(gaps, 1), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 8))
-			moved = band(gaps, move)
-			gaps = bxor(gaps, moved, rshift(moved, 8))
-			move = band(rshift(gaps, 2), 0x11111111)
-			move = bor(lshift(move, 4) - move, 0)
-			moved = band(x, move)
-			x = bxor(x, moved, rshift(moved, 16))
-			local grown = bor(used + kept, 0)
-			local low = bor(pending, lshift(x, used))
-			local high = rshift(rshift(x, bxor(used, 31)), 1)
-			local full = arshift(lshift(grown, 26), 31)
-			writeu32(f, to + 12, low)
-			pending = bxor(low, band(bxor(low, high), full))
-			used = band(grown, 31)
-			flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		end
-		if band(at, 127) == 112 then
+		if band(at, 127) == 120 then
 			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
 		end
 	end
@@ -2626,7 +2503,7 @@ end
 local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number
 	local limit = 257 - tau
 	local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0
-	for at = 0, 255, 16 do
+	for at = 0, 255, 8 do
 		local to, from = base + at, at + 8
 		do
 			local x, fill = 0, 0
@@ -2706,85 +2583,7 @@ local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: numb
 			used = band(grown, 31)
 			flags = bor(rshift(flags, 1), band(full, 0x80000000))
 		end
-		do
-			local x, fill = 0, 0
-			do
-				local j = readu8(bytes, from + 8)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			do
-				local j = readu8(bytes, from + 9)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			do
-				local j = readu8(bytes, from + 10)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			do
-				local j = readu8(bytes, from + 11)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			local grown = bor(used + fill, 0)
-			local low = bor(pending, lshift(x, used))
-			local high = rshift(rshift(x, bxor(used, 31)), 1)
-			local full = arshift(lshift(grown, 26), 31)
-			writeu32(f, to + 8, low)
-			pending = bxor(low, band(bxor(low, high), full))
-			used = band(grown, 31)
-			flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		end
-		do
-			local x, fill = 0, 0
-			do
-				local j = readu8(bytes, from + 12)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			do
-				local j = readu8(bytes, from + 13)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			do
-				local j = readu8(bytes, from + 14)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			do
-				local j = readu8(bytes, from + 15)
-				local live = arshift(j - limit, 31)
-				limit = bor(limit - live, 0)
-				x = bor(x, lshift(band(j, live), fill))
-				fill = bor(fill + band(live, 8), 0)
-			end
-			local grown = bor(used + fill, 0)
-			local low = bor(pending, lshift(x, used))
-			local high = rshift(rshift(x, bxor(used, 31)), 1)
-			local full = arshift(lshift(grown, 26), 31)
-			writeu32(f, to + 12, low)
-			pending = bxor(low, band(bxor(low, high), full))
-			used = band(grown, 31)
-			flags = bor(rshift(flags, 1), band(full, 0x80000000))
-		end
-		if band(at, 127) == 112 then
+		if band(at, 127) == 120 then
 			writeu32(f, base + 256 + rshift(at, 5) - 3, flags)
 		end
 	end
@@ -3204,15 +3003,15 @@ end
 
 -- Sampling -----------------------------------------------------------------------------------
 
--- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r). Public data only. Each group of
+-- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r), with rho already in MATRIX_INPUT. Public
+-- data only. Each group of
 -- 24 bytes gives eight 23-bit candidates from six words. Every candidate is written, and
 -- the output advances only past one below q, so a rejected one is overwritten. The count is
 -- tested once per group, so up to seven coefficients land past the polynomial: callers leave
 -- SAMPLE_SLACK bytes after it, which they overwrite or wipe later.
 local SAMPLE_SLACK = 7 * 8
-local function rejNttPoly(f: buffer, base: number, rho: buffer, rhoAt: number, s: number, r: number)
+local function rejNttPoly(f: buffer, base: number, s: number, r: number)
 	local input, state, block = MATRIX_INPUT, XOF_STATE, BLOCK128
-	buffer.copy(input, 0, rho, rhoAt, 32)
 	writeu8(input, 32, s)
 	writeu8(input, 33, r)
 	xofStart(state, input, 168, 0x1f)
@@ -3225,37 +3024,41 @@ local function rejNttPoly(f: buffer, base: number, rho: buffer, rhoAt: number, s
 			local w0, w1, w2 = readu32(block, o), readu32(block, o + 4), readu32(block, o + 8)
 			local v = band(w0, 0x7fffff)
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			v = bor(rshift(w0, 24), lshift(band(w1, 0x7fff), 8))
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			v = bor(rshift(w1, 16), lshift(band(w2, 0x7f), 16))
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			v = band(rshift(w2, 8), 0x7fffff)
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			w0, w1, w2 = readu32(block, o + 12), readu32(block, o + 16), readu32(block, o + 20)
 			v = band(w0, 0x7fffff)
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			v = bor(rshift(w0, 24), lshift(band(w1, 0x7fff), 8))
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			v = bor(rshift(w1, 16), lshift(band(w2, 0x7f), 16))
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			v = band(rshift(w2, 8), 0x7fffff)
 			writef64(f, at, v)
-			at = bor(at + band(arshift(v - Q, 31), 8), 0)
+			at += band(arshift(v - Q, 31), 8)
 			if at > last then
 				break
 			end
 		end
 	end
-	xofWipe(state)
-	buffer.fill(block, 0, 0)
-	buffer.fill(input, 0, 0)
+end
+
+-- Clears what `rejNttPoly` leaves behind, once an operation has sampled its last entry.
+local function wipeMatrixScratch()
+	xofWipe(XOF_STATE)
+	buffer.fill(BLOCK128, 0, 0)
+	buffer.fill(MATRIX_INPUT, 0, 0)
 end
 
 -- Algorithm 31, RejBoundedPoly: 256 coefficients at f[base], and BitPack of them at out[at].
@@ -3451,7 +3254,8 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	-- s1 (l), NTT(s1) (l), s2 (k), the accumulator and one matrix entry.
 	local s1, s1Hat, s2 = 0, l * POLY, 2 * l * POLY
 	local acc, entry = (2 * l + k) * POLY, (2 * l + k + 1) * POLY
-	local work = buffer.create((2 * l + k + 2) * POLY + SAMPLE_SLACK)
+	local workSize = (2 * l + k + 2) * POLY + SAMPLE_SLACK
+	local work = workspace(workSize)
 	local pk = buffer.create(set.publicKeySize)
 	local sk = buffer.create(set.secretKeySize)
 	local etaSize = 32 * set.etaBits
@@ -3468,7 +3272,7 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	if failed ~= 0 then
 		buffer.fill(sk, 0, 0)
 		buffer.fill(expanded, 0, 0)
-		buffer.fill(work, 0, 0)
+		buffer.fill(work, 0, 0, workSize)
 		return EMPTY, EMPTY
 	end
 	buffer.copy(work, s1Hat, work, s1, l * POLY)
@@ -3481,17 +3285,19 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	buffer.copy(sk, 32, expanded, 96, 32)
 
 	-- t = NTT^-1(A s1) + s2, one row at a time, then Power2Round into t1 and t0.
+	buffer.copy(MATRIX_INPUT, 0, expanded, 0, 32)
 	for i = 0, k - 1 do
-		rejNttPoly(work, entry, expanded, 0, 0, i)
+		rejNttPoly(work, entry, 0, i)
 		multiply(work, acc, entry, s1Hat)
 		for j = 1, l - 1 do
-			rejNttPoly(work, entry, expanded, 0, j, i)
+			rejNttPoly(work, entry, j, i)
 			multiplyAdd(work, acc, entry, s1Hat + j * POLY)
 		end
 		intt(work, acc)
 		power2Round(work, acc, s2 + i * POLY, pk, 32 + i * 320, sk, t0At + i * 416)
 	end
-	buffer.fill(work, 0, 0)
+	wipeMatrixScratch()
+	buffer.fill(work, 0, 0, workSize)
 
 	local tr = shake256(pk, 64)
 	buffer.copy(sk, 64, tr)
@@ -3547,14 +3353,17 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 	local product = c + POLY
 	local hints = product + POLY
 	local z = yHat
-	local work = buffer.create(hints + k * 32)
+	local workSize = hints + k * 32
+	local work = workspace(workSize)
 
 	-- The matrix first: sampling its last entry runs into sHat, which is written next.
+	buffer.copy(MATRIX_INPUT, 0, sk, 0, 32)
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPoly(work, matrix + (i * l + j) * POLY, sk, 0, j, i)
+			rejNttPoly(work, matrix + (i * l + j) * POLY, j, i)
 		end
 	end
+	wipeMatrixScratch()
 	-- Row r of sHat is NTT(s1[r] + 1024 s2[r]), or NTT(s2[r]) when s1 has no such row.
 	for r = 0, k - 1 do
 		local row = sHat + r * POLY
@@ -3641,7 +3450,7 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 		end
 		kappa += l
 	end
-	buffer.fill(work, 0, 0)
+	buffer.fill(work, 0, 0, workSize)
 	buffer.fill(seed, 0, 0)
 	buffer.fill(mu, 0, 0)
 	buffer.fill(challengeInput, 0, 0)
@@ -3672,7 +3481,8 @@ local function verify(
 	local t1 = c + POLY
 	local acc = t1 + POLY
 	local entry = acc + POLY
-	local work = buffer.create(entry + POLY + SAMPLE_SLACK)
+	local workSize = entry + POLY + SAMPLE_SLACK
+	local work = workspace(workSize)
 	local ok = false
 	if validHints(set, signature, hintAt) then
 		for r = 0, l - 1 do
@@ -3702,14 +3512,17 @@ local function verify(
 			buffer.fill(mu, 0, 0)
 			local gamma2, m = set.gamma2, set.m
 			local hintIndex = 0
+			if not prepared then
+				buffer.copy(MATRIX_INPUT, 0, pk, 0, 32)
+			end
 			for i = 0, k - 1 do
 				if prepared then
 					preparedRow(work, acc, z, c, prepared, i * l * 1024, (k * l + i) * 1024, l)
 				else
-					rejNttPoly(work, entry, pk, 0, 0, i)
+					rejNttPoly(work, entry, 0, i)
 					multiply(work, acc, entry, z)
 					for j = 1, l - 1 do
-						rejNttPoly(work, entry, pk, 0, j, i)
+						rejNttPoly(work, entry, j, i)
 						multiplyAdd(work, acc, entry, z + j * POLY)
 					end
 					unpack(10, work, t1, pk, 32 + i * 320, 0, 8192)
@@ -3735,6 +3548,9 @@ local function verify(
 					hintIndex += 1
 				end
 			end
+			if not prepared then
+				wipeMatrixScratch()
+			end
 			local expected = shake256(challengeInput, challengeSize)
 			buffer.fill(challengeInput, 0, 0)
 			local difference = 0
@@ -3745,7 +3561,7 @@ local function verify(
 			ok = sampled and difference == 0
 		end
 	end
-	buffer.fill(work, 0, 0)
+	buffer.fill(work, 0, 0, workSize)
 	return ok
 end
 
@@ -3756,7 +3572,9 @@ end
 local function prepare(set: Set, pk: buffer): buffer
 	local k, l = set.k, set.l
 	local prepared = buffer.create((k * l + k) * 1024 + 64)
-	local work = buffer.create(POLY + SAMPLE_SLACK)
+	local workSize = POLY + SAMPLE_SLACK
+	local work = workspace(workSize)
+	buffer.copy(MATRIX_INPUT, 0, pk, 0, 32)
 	local function store(at: number)
 		for i = 0, 255 do
 			writef32(prepared, at + i * 4, readf64(work, i * 8))
@@ -3764,16 +3582,17 @@ local function prepare(set: Set, pk: buffer): buffer
 	end
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPoly(work, 0, pk, 0, j, i)
+			rejNttPoly(work, 0, j, i)
 			store((i * l + j) * 1024)
 		end
 	end
+	wipeMatrixScratch()
 	for i = 0, k - 1 do
 		unpack(10, work, 0, pk, 32 + i * 320, 0, 8192)
 		ntt(work, 0)
 		store((k * l + i) * 1024)
 	end
-	buffer.fill(work, 0, 0)
+	buffer.fill(work, 0, 0, workSize)
 	local tr = shake256(pk, 64)
 	buffer.copy(prepared, (k * l + k) * 1024, tr)
 	buffer.fill(tr, 0, 0)

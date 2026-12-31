@@ -8,6 +8,8 @@
 --     scratch (Sha3's state and padding, ML-DSA's sampling state and inputs)
 --     all zero;
 --   * each buffer made during the call is either one the call returned or all zero;
+--   * each buffer an earlier call made and did not return is still all zero, since the module
+--     may work in one again;
 --   * each buffer the random source handed out is all zero again.
 -- Buffers are found by when they were made, not by name, so the same check runs on the
 -- minified source, whose locals Darklua renames.
@@ -111,13 +113,21 @@ function MlDsaScratch.load(folder: string, sources: { [string]: string }?, kerne
 	end
 
 	local function zero(data: buffer): boolean
-		for offset = 0, buffer.len(data) - 1 do
+		local size = buffer.len(data)
+		for offset = 0, size - 8, 8 do
+			if buffer.readu32(data, offset) ~= 0 or buffer.readu32(data, offset + 4) ~= 0 then
+				return false
+			end
+		end
+		for offset = size - size % 8, size - 1 do
 			if buffer.readu8(data, offset) ~= 0 then
 				return false
 			end
 		end
 		return true
 	end
+	-- Large buffers from earlier calls, held here so that the module keeps using them.
+	local earlier: { buffer } = {}
 
 	local function check(label: string, call: () -> ...any, keep: { number }?): { string }
 		table.clear(during)
@@ -135,6 +145,14 @@ function MlDsaScratch.load(folder: string, sources: { [string]: string }?, kerne
 				table.insert(problems, `{label}: {MlDsaScratch.LAYOUT[index][1]} differs from its state after load`)
 			end
 		end
+		for index, made in earlier do
+			if not zero(made) then
+				table.insert(
+					problems,
+					`{label}: large buffer {index} of an earlier call ({buffer.len(made)} bytes) is not zero`
+				)
+			end
+		end
 		local kept = if keep then table.clone(keep) else {}
 		for index, made in during do
 			local at = if returned[made] then nil else table.find(kept, buffer.len(made))
@@ -145,6 +163,8 @@ function MlDsaScratch.load(folder: string, sources: { [string]: string }?, kerne
 					problems,
 					`{label}: buffer {index} made during the call ({buffer.len(made)} bytes) is not zero`
 				)
+			elseif not returned[made] and buffer.len(made) >= 2048 then
+				table.insert(earlier, made)
 			end
 		end
 		for _, size in kept do

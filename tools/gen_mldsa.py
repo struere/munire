@@ -655,14 +655,16 @@ def append_step(value: str, grown: str, at: str):
     yield "flags = bor(rshift(flags, 1), band(full, 0x80000000))"
 
 
-GATHER_UNROLL = 4
+GATHER_UNROLL = 2
+GATHER_WORDS = {2: "two", 4: "four"}
 
 
 def gather_nibbles(eta: int):
     yield f"-- The accepted nibbles of the 512 bytes, for eta = {eta}: those below {15 if eta == 2 else 9}. Writes 128 words"
     yield "-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up"
     yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native"
-    yield "-- code stores what one pass hands to the next as doubles, so a pass takes four words."
+    yield f"-- code stores what one pass hands to the next as doubles, so a pass takes {GATHER_WORDS[GATHER_UNROLL]} words. For the"
+    yield "-- same reason the two values of eta have a function each: a branch would do the same to `bad`."
     yield f"local function gatherEta{eta}(f: buffer, base: number, bytes: buffer)"
     yield "local pending, used, flags = 0, 0, 0"
     yield f"for at = 0, 511, {4 * GATHER_UNROLL} do"
@@ -693,7 +695,7 @@ def gather_nibbles(eta: int):
                 yield f"gaps = bxor(gaps, moved, rshift(moved, {distance}))"
         yield from append_step("x", "used + kept", f"to + {word}")
         yield "end"
-    yield "if band(at, 127) == 112 then"
+    yield f"if band(at, 127) == {128 - 4 * GATHER_UNROLL} then"
     yield "writeu32(f, base + 512 + rshift(at, 5) - 3, flags)"
     yield "end"
     yield "end"
@@ -723,7 +725,7 @@ def gather_positions():
             yield "end"
         yield from append_step("x", "used + fill", f"to + {word}")
         yield "end"
-    yield "if band(at, 127) == 112 then"
+    yield f"if band(at, 127) == {128 - 4 * GATHER_UNROLL} then"
     yield "writeu32(f, base + 256 + rshift(at, 5) - 3, flags)"
     yield "end"
     yield "end"
