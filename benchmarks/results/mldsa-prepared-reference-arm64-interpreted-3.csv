@@ -1,0 +1,37 @@
+set,operation,library,median_us,q1_us,q3_us
+ML-DSA-44,key generation,munire,5716.83,5707.10,5728.27
+ML-DSA-44,key generation,reference,6131.54,6109.50,6184.35
+ML-DSA-44,signing,munire,8522.13,8413.35,8712.71
+ML-DSA-44,signing,reference,11110.33,11011.25,11600.25
+ML-DSA-44,verification,munire,3632.50,3618.19,3642.04
+ML-DSA-44,verification,reference,6220.58,6205.15,6370.29
+ML-DSA-44,signing with kept key,munire,8451.04,8415.67,8565.96
+ML-DSA-44,signing with kept key,reference,6368.63,6302.69,6419.58
+ML-DSA-44,key preparation,munire,2611.75,2605.92,2625.79
+ML-DSA-44,key preparation,reference,4889.54,4872.48,4910.96
+ML-DSA-44,verification with kept key,munire,816.00,811.08,823.10
+ML-DSA-44,verification with kept key,reference,933.12,930.13,935.67
+ML-DSA-65,key generation,munire,8982.58,8943.40,9076.52
+ML-DSA-65,key generation,reference,10911.42,10871.33,10974.77
+ML-DSA-65,signing,munire,19485.37,19441.12,19568.56
+ML-DSA-65,signing,reference,24022.71,23894.60,24104.81
+ML-DSA-65,verification,munire,5721.58,5662.52,5765.56
+ML-DSA-65,verification,reference,10142.00,9995.62,10159.96
+ML-DSA-65,signing with kept key,munire,19455.71,19443.48,19521.21
+ML-DSA-65,signing with kept key,reference,15253.67,15216.87,15319.60
+ML-DSA-65,key preparation,munire,4766.33,4726.69,4843.35
+ML-DSA-65,key preparation,reference,8962.37,8938.23,9015.69
+ML-DSA-65,verification with kept key,munire,955.08,952.46,962.37
+ML-DSA-65,verification with kept key,reference,1063.88,1061.75,1073.75
+ML-DSA-87,key generation,munire,14386.75,14348.54,14444.98
+ML-DSA-87,key generation,reference,18851.21,18723.79,19065.42
+ML-DSA-87,signing,munire,18441.87,18422.50,18505.65
+ML-DSA-87,signing,reference,26661.75,26588.81,26810.06
+ML-DSA-87,verification,munire,9765.12,9702.77,9826.17
+ML-DSA-87,verification,reference,17630.21,17555.04,17716.17
+ML-DSA-87,signing with kept key,munire,18472.63,18404.94,18613.71
+ML-DSA-87,signing with kept key,reference,10839.50,10820.54,10884.88
+ML-DSA-87,key preparation,munire,8539.38,8509.42,8603.42
+ML-DSA-87,key preparation,reference,16254.33,16193.50,16283.38
+ML-DSA-87,verification with kept key,munire,1234.54,1232.29,1242.25
+ML-DSA-87,verification with kept key,reference,1367.83,1360.08,1385.48

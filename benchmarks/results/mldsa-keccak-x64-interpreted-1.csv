@@ -1,0 +1,19 @@
+set,operation,library,median_us,q1_us,q3_us
+ML-DSA-44,key generation,munire,5996.00,5939.75,6094.85
+ML-DSA-44,key generation,previous,7699.20,7633.95,7767.80
+ML-DSA-44,signing,munire,8460.90,8346.55,8554.60
+ML-DSA-44,signing,previous,11074.50,10903.30,11242.85
+ML-DSA-44,verification,munire,3825.00,3797.75,3870.20
+ML-DSA-44,verification,previous,5267.70,5231.30,5330.30
+ML-DSA-65,key generation,munire,9618.30,9535.90,9678.15
+ML-DSA-65,key generation,previous,12562.10,12440.80,12652.05
+ML-DSA-65,signing,munire,18942.50,18774.75,19046.70
+ML-DSA-65,signing,previous,24296.90,24078.55,24444.10
+ML-DSA-65,verification,munire,6453.80,6366.10,6569.35
+ML-DSA-65,verification,previous,8978.20,8857.35,9072.65
+ML-DSA-87,key generation,munire,15589.80,15530.85,15668.55
+ML-DSA-87,key generation,previous,20456.00,20290.00,20738.10
+ML-DSA-87,signing,munire,19320.30,19004.20,19454.05
+ML-DSA-87,signing,previous,25109.80,24908.55,25602.70
+ML-DSA-87,verification,munire,11141.40,11121.85,11248.95
+ML-DSA-87,verification,previous,15581.40,15465.55,15811.75

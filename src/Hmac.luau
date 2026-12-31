@@ -2,12 +2,14 @@
 --!native
 --!optimize 2
 
--- HMAC (RFC 2104) with SHA-256 and SHA-512, HKDF-SHA256 (RFC 5869), and PBKDF2 (RFC 8018).
+-- HMAC (RFC 2104) with SHA-256, SHA-384 and SHA-512, HKDF-SHA256 and HKDF-SHA512 (RFC 5869),
+-- and PBKDF2 (RFC 8018).
 
 local Sha256 = require("./Sha256")
 local Sha512 = require("./Sha512")
 
 local HKDF_LIMIT = 255 * 32
+local HKDF512_LIMIT = 255 * 64
 local PBKDF2_MAX_ITERATIONS = 0x7fffffff
 local PBKDF2_MAX_LENGTH = 0x40000000
 
@@ -199,6 +201,70 @@ end
 -- Returns the 64-byte HMAC-SHA512 tag of `message`.
 local function sha512(key: buffer, message: buffer): buffer
 	return mac(Sha512, 128, 64, key, message)
+end
+
+-- SHA-384 for `start`: SHA-512's compression from SHA-384's initial values. A key longer than
+-- a block is hashed to 48 bytes, as RFC 2104 requires.
+local SHA384: Hash = {
+	compress = Sha512.compress,
+	reset = Sha512.reset384,
+	finish = Sha512.finish,
+	hash = Sha512.hash384,
+}
+
+-- Returns the 48-byte HMAC-SHA384 tag of `message`. The inner digest is the first 48 bytes of
+-- the inner state, and so is the tag.
+local function sha384(key: buffer, message: buffer): buffer
+	local inner, outer = buffer.create(64), buffer.create(64)
+	start(SHA384, 128, key, inner, outer)
+	Sha512.finish(inner, message, 0, 128)
+	local digest = buffer.create(48)
+	buffer.copy(digest, 0, inner, 0, 48)
+	buffer.fill(inner, 0, 0)
+	Sha512.finish(outer, digest, 0, 128)
+	buffer.fill(digest, 0, 0)
+	local tag = buffer.create(48)
+	buffer.copy(tag, 0, outer, 0, 48)
+	buffer.fill(outer, 0, 0)
+	return tag
+end
+
+-- RFC 5869 with HMAC-SHA512. `length` must be an integer from 0 to HKDF512_LIMIT. The key
+-- states of the pseudorandom key are set up once, then each block hashes T(i - 1), info and i.
+local function hkdfSha512(ikm: buffer, salt: buffer, info: buffer, length: number): buffer
+	local output = buffer.create(length)
+	if length == 0 then
+		return output
+	end
+	local prk = mac(Sha512, 128, 64, salt, ikm)
+	local inner, outer = buffer.create(64), buffer.create(64)
+	start(Sha512, 128, prk, inner, outer)
+	buffer.fill(prk, 0, 0)
+	local infoLength = buffer.len(info)
+	-- T(i - 1) || info || i, where the first block starts after the empty T(0).
+	local input = buffer.create(64 + infoLength + 1)
+	buffer.copy(input, 64, info)
+	local state, digest = buffer.create(64), buffer.create(64)
+	local offset, block = 0, 1
+	while offset < length do
+		buffer.writeu8(input, 64 + infoLength, block)
+		buffer.copy(state, 0, inner)
+		Sha512.finish(state, input, if block == 1 then 64 else 0, 128)
+		buffer.copy(digest, 0, state)
+		buffer.copy(state, 0, outer)
+		Sha512.finish(state, digest, 0, 128)
+		buffer.copy(input, 0, state)
+		local take = math.min(64, length - offset)
+		buffer.copy(output, offset, state, 0, take)
+		offset += take
+		block += 1
+	end
+	buffer.fill(input, 0, 0)
+	buffer.fill(state, 0, 0)
+	buffer.fill(digest, 0, 0)
+	buffer.fill(inner, 0, 0)
+	buffer.fill(outer, 0, 0)
+	return output
 end
 
 -- Returns the HMAC-SHA256 tag of the joined parts without joining them.
@@ -590,12 +656,15 @@ end
 
 return table.freeze({
 	HKDF_LIMIT = HKDF_LIMIT,
+	HKDF512_LIMIT = HKDF512_LIMIT,
 	PBKDF2_MAX_ITERATIONS = PBKDF2_MAX_ITERATIONS,
 	PBKDF2_MAX_LENGTH = PBKDF2_MAX_LENGTH,
 	sha256 = sha256,
+	sha384 = sha384,
 	sha512 = sha512,
 	sha256Parts = sha256Parts,
 	hkdfSha256 = hkdfSha256,
+	hkdfSha512 = hkdfSha512,
 	pbkdf2Sha256 = pbkdf2Sha256,
 	pbkdf2Sha512 = pbkdf2Sha512,
 })

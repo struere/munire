@@ -93,14 +93,15 @@ const ecosystem = [
 			<div>
 				<h3>Modern primitives &amp; strict decoding</h3>
 				<p>
-					Includes HMAC, Chaskey-12, HKDF, PBKDF2, SHA-256/512, SHA-3/SHAKE, BLAKE2s/BLAKE3, Ascon, Xoodyak,
-					SPARKLE, and strict hex/Base64/Base64url decoders that reject malformed input.
+					Includes ML-DSA signatures, ML-KEM key encapsulation, HMAC, KMAC, Chaskey-12, HKDF, PBKDF2, SHA-2, SHA-3/SHAKE,
+					BLAKE2b/BLAKE2s/BLAKE3, Ascon, Xoodyak, SPARKLE, and strict hex/Base64/Base64url decoders that reject
+					malformed input.
 				</p>
 			</div>
 			<div>
-				<h3>Checked Curve25519 operations</h3>
+				<h3>Curve25519 compatibility</h3>
 				<p>
-					Secret scalars in Ed25519 and X25519 select table entries without branching. Ed25519 verification
+					Ed25519 and X25519 are legacy choices for sensitive applications. Secret scalars in Ed25519 and X25519 select table entries without branching. Ed25519 verification
 					also requires canonical public keys and commitments of prime order.
 				</p>
 			</div>

@@ -1,0 +1,31 @@
+set,operation,library,median_us,q1_us,q3_us
+ML-DSA-44,key generation,munire,301.50,296.10,310.50
+ML-DSA-44,key generation,reference,91.00,90.60,93.00
+ML-DSA-44,signing,munire,390.40,386.60,407.00
+ML-DSA-44,signing,reference,216.00,209.80,220.80
+ML-DSA-44,verification,munire,139.90,137.90,143.30
+ML-DSA-44,verification,reference,101.90,100.10,105.20
+ML-DSA-44,signing with kept key,munire,393.40,387.50,406.00
+ML-DSA-44,signing with kept key,reference,128.80,127.10,130.40
+ML-DSA-44,verification with kept key,munire,142.20,140.50,145.90
+ML-DSA-44,verification with kept key,reference,23.30,23.10,23.90
+ML-DSA-65,key generation,munire,448.80,437.40,462.00
+ML-DSA-65,key generation,reference,159.20,157.50,161.30
+ML-DSA-65,signing,munire,946.40,914.70,964.10
+ML-DSA-65,signing,reference,451.30,446.80,458.70
+ML-DSA-65,verification,munire,224.90,221.80,232.50
+ML-DSA-65,verification,reference,174.70,169.30,183.10
+ML-DSA-65,signing with kept key,munire,922.30,910.20,956.00
+ML-DSA-65,signing with kept key,reference,300.10,294.70,307.40
+ML-DSA-65,verification with kept key,munire,229.00,227.40,236.20
+ML-DSA-65,verification with kept key,reference,27.20,26.90,27.90
+ML-DSA-87,key generation,munire,708.10,699.30,719.80
+ML-DSA-87,key generation,reference,269.10,265.90,271.30
+ML-DSA-87,signing,munire,854.80,840.10,886.00
+ML-DSA-87,signing,reference,485.90,482.20,496.30
+ML-DSA-87,verification,munire,390.10,385.10,396.20
+ML-DSA-87,verification,reference,299.10,293.80,305.00
+ML-DSA-87,signing with kept key,munire,840.20,832.30,852.70
+ML-DSA-87,signing with kept key,reference,214.40,211.80,217.60
+ML-DSA-87,verification with kept key,munire,393.90,390.10,397.10
+ML-DSA-87,verification with kept key,reference,36.80,36.50,37.70

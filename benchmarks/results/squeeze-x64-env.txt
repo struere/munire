@@ -1,0 +1,24 @@
+date: 2026-12-31T06:30:04Z to 2026-12-31T06:32:36Z
+cpu: 12th Gen Intel(R) Core(TM) i7-12700F, pinned to the eight performance cores (mask 0x5555)
+windows: Microsoft Windows 11 Home 10.0.26300
+power plan: High performance
+source: uncommitted tree on 087810e (ML-KEM, ML-DSA, phase 2 hashes, public squeeze, prepare)
+luau: 0.751.0 (rokit.toml), -O2, native runs with --codegen
+settings: 3 processes per mode through benchmarks/pinned.ps1 (invoked with -Command, since -File rejects a bare "-" argument). Each pass ran mlkem-squeeze, mldsa-squeeze, mlkem-prepared-reference and mldsa-prepared-reference, native then interpreted, and the three passes ran one after another
+apps: closed every windowed app except T3 Code and Microsoft PC Manager; stopped the myHP DesktopExtension helper, which used about two thirds of a core. Discord refused to close (access denied) and stayed idle
+load: whole-machine processor load in percent, sampled just before and after each process
+previous: build/squeeze-before (src with Sha3, MlKem, MlDsa and KeccakInterpreted as before the public squeeze, from the pre-squeeze source)
+mlkem-squeeze load:
+native 1: 11 -> 20
+interpreted 1: 8 -> 3
+native 2: 8 -> 6
+interpreted 2: 2 -> 0
+native 3: 3 -> 7
+interpreted 3: 10 -> 4
+mldsa-squeeze load:
+native 1: 8 -> 10
+interpreted 1: 2 -> 2
+native 2: 0 -> 2
+interpreted 2: 2 -> 5
+native 3: 5 -> 6
+interpreted 3: 7 -> 2

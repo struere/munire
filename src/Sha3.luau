@@ -5,6 +5,8 @@
 -- SHA-3 and SHAKE (FIPS 202). Each lane stores its even bits first, then its odd bits.
 -- All 24 rounds use that representation. Only absorption and squeezing convert bytes.
 local Input = require("./Input")
+local Interpreted = require("./KeccakInterpreted")
+local permuteInterpreted, unpackPublic = Interpreted.permute, Interpreted.unpackPublic
 local band, bor, bxor, bnot = bit32.band, bit32.bor, bit32.bxor, bit32.bnot
 local lshift, rshift, lrotate = bit32.lshift, bit32.rshift, bit32.lrotate
 local readu32, writeu32 = buffer.readu32, buffer.writeu32
@@ -14,6 +16,9 @@ local STATE_SIZE = 200
 local WORK = buffer.create(STATE_SIZE)
 local OTHER = buffer.create(STATE_SIZE)
 local TAIL = buffer.create(168) -- largest rate
+
+-- The permutation in use: `pick` on first use, then whichever kernel it chose.
+local permute: (state: buffer) -> ()
 
 -- BEGIN GENERATED: tools/gen_keccak.py
 -- Theta scratch (40 bytes), then 24 constants each preceded by a spare byte.
@@ -118,58 +123,38 @@ local function complement(state: buffer)
 	writeu32(state, 164, bnot(readu32(state, 164)))
 end
 
-local function permute(state: buffer)
+local function permuteBuffer(state: buffer)
 	local other, rc = OTHER, RC
 	for round = 40, 247, 9 do
 		-- Theta column parities and corrections.
-		local c00 = bxor(
-			bxor(bxor(bxor(readu32(state, 0), readu32(state, 40)), readu32(state, 80)), readu32(state, 120)),
-			readu32(state, 160)
-		)
-		local c10 = bxor(
-			bxor(bxor(bxor(readu32(state, 8), readu32(state, 48)), readu32(state, 88)), readu32(state, 128)),
-			readu32(state, 168)
-		)
-		local c20 = bxor(
-			bxor(bxor(bxor(readu32(state, 16), readu32(state, 56)), readu32(state, 96)), readu32(state, 136)),
-			readu32(state, 176)
-		)
-		local c30 = bxor(
-			bxor(bxor(bxor(readu32(state, 24), readu32(state, 64)), readu32(state, 104)), readu32(state, 144)),
-			readu32(state, 184)
-		)
-		local c40 = bxor(
-			bxor(bxor(bxor(readu32(state, 32), readu32(state, 72)), readu32(state, 112)), readu32(state, 152)),
-			readu32(state, 192)
-		)
-		local c01 = bxor(
-			bxor(bxor(bxor(readu32(state, 4), readu32(state, 44)), readu32(state, 84)), readu32(state, 124)),
-			readu32(state, 164)
-		)
-		writeu32(rc, 32, bxor(c30, lrotate(c01, 1)))
+		local c00 =
+			bxor(readu32(state, 0), readu32(state, 40), readu32(state, 80), readu32(state, 120), readu32(state, 160))
+		local c10 =
+			bxor(readu32(state, 8), readu32(state, 48), readu32(state, 88), readu32(state, 128), readu32(state, 168))
+		local c20 =
+			bxor(readu32(state, 16), readu32(state, 56), readu32(state, 96), readu32(state, 136), readu32(state, 176))
+		local c30 =
+			bxor(readu32(state, 24), readu32(state, 64), readu32(state, 104), readu32(state, 144), readu32(state, 184))
+		local c40 =
+			bxor(readu32(state, 32), readu32(state, 72), readu32(state, 112), readu32(state, 152), readu32(state, 192))
+		local c01 =
+			bxor(readu32(state, 4), readu32(state, 44), readu32(state, 84), readu32(state, 124), readu32(state, 164))
+		local d40 = bxor(c30, lrotate(c01, 1))
 		writeu32(rc, 12, bxor(c01, c20))
-		local c11 = bxor(
-			bxor(bxor(bxor(readu32(state, 12), readu32(state, 52)), readu32(state, 92)), readu32(state, 132)),
-			readu32(state, 172)
-		)
+		local c11 =
+			bxor(readu32(state, 12), readu32(state, 52), readu32(state, 92), readu32(state, 132), readu32(state, 172))
 		writeu32(rc, 0, bxor(c40, lrotate(c11, 1)))
 		writeu32(rc, 20, bxor(c11, c30))
-		local c21 = bxor(
-			bxor(bxor(bxor(readu32(state, 20), readu32(state, 60)), readu32(state, 100)), readu32(state, 140)),
-			readu32(state, 180)
-		)
+		local c21 =
+			bxor(readu32(state, 20), readu32(state, 60), readu32(state, 100), readu32(state, 140), readu32(state, 180))
 		writeu32(rc, 8, bxor(c00, lrotate(c21, 1)))
 		writeu32(rc, 28, bxor(c21, c40))
-		local c31 = bxor(
-			bxor(bxor(bxor(readu32(state, 28), readu32(state, 68)), readu32(state, 108)), readu32(state, 148)),
-			readu32(state, 188)
-		)
+		local c31 =
+			bxor(readu32(state, 28), readu32(state, 68), readu32(state, 108), readu32(state, 148), readu32(state, 188))
 		writeu32(rc, 16, bxor(c10, lrotate(c31, 1)))
-		writeu32(rc, 36, bxor(c31, c00))
-		local c41 = bxor(
-			bxor(bxor(bxor(readu32(state, 36), readu32(state, 76)), readu32(state, 116)), readu32(state, 156)),
-			readu32(state, 196)
-		)
+		local d41 = bxor(c31, c00)
+		local c41 =
+			bxor(readu32(state, 36), readu32(state, 76), readu32(state, 116), readu32(state, 156), readu32(state, 196))
 		writeu32(rc, 24, bxor(c20, lrotate(c41, 1)))
 		writeu32(rc, 4, bxor(c41, c10))
 		-- A write at a variable offset drops cached buffer loads between rows.
@@ -180,7 +165,7 @@ local function permute(state: buffer)
 			local b1 = lrotate(bxor(readu32(state, 48), readu32(rc, 8)), 22)
 			local b2 = lrotate(bxor(readu32(state, 100), readu32(rc, 20)), 22)
 			local b3 = lrotate(bxor(readu32(state, 148), readu32(rc, 28)), 11)
-			local b4 = lrotate(bxor(readu32(state, 192), readu32(rc, 32)), 7)
+			local b4 = lrotate(bxor(readu32(state, 192), d40), 7)
 			writeu32(other, 0, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 1)))
 			writeu32(other, 8, bxor(b1, bor(bnot(b2), b3)))
 			writeu32(other, 16, bxor(b2, band(b3, b4)))
@@ -192,7 +177,7 @@ local function permute(state: buffer)
 			local b1 = lrotate(bxor(readu32(state, 52), readu32(rc, 12)), 22)
 			local b2 = lrotate(bxor(readu32(state, 96), readu32(rc, 16)), 21)
 			local b3 = lrotate(bxor(readu32(state, 144), readu32(rc, 24)), 10)
-			local b4 = lrotate(bxor(readu32(state, 196), readu32(rc, 36)), 7)
+			local b4 = lrotate(bxor(readu32(state, 196), d41), 7)
 			writeu32(other, 4, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 5)))
 			writeu32(other, 12, bxor(b1, bor(bnot(b2), b3)))
 			writeu32(other, 20, bxor(b2, band(b3, b4)))
@@ -202,7 +187,7 @@ local function permute(state: buffer)
 		buffer.writeu8(rc, round, 0)
 		do
 			local b0 = lrotate(bxor(readu32(state, 24), readu32(rc, 24)), 14)
-			local b1 = lrotate(bxor(readu32(state, 72), readu32(rc, 32)), 10)
+			local b1 = lrotate(bxor(readu32(state, 72), d40), 10)
 			local b2 = lrotate(bxor(readu32(state, 84), readu32(rc, 4)), 2)
 			local b3 = lrotate(bxor(readu32(state, 132), readu32(rc, 12)), 23)
 			local b4 = lrotate(bxor(readu32(state, 180), readu32(rc, 20)), 31)
@@ -214,7 +199,7 @@ local function permute(state: buffer)
 		end
 		do
 			local b0 = lrotate(bxor(readu32(state, 28), readu32(rc, 28)), 14)
-			local b1 = lrotate(bxor(readu32(state, 76), readu32(rc, 36)), 10)
+			local b1 = lrotate(bxor(readu32(state, 76), d41), 10)
 			local b2 = lrotate(bxor(readu32(state, 80), readu32(rc, 0)), 1)
 			local b3 = lrotate(bxor(readu32(state, 128), readu32(rc, 8)), 22)
 			local b4 = lrotate(bxor(readu32(state, 176), readu32(rc, 16)), 30)
@@ -229,7 +214,7 @@ local function permute(state: buffer)
 			local b0 = lrotate(bxor(readu32(state, 12), readu32(rc, 12)), 1)
 			local b1 = lrotate(bxor(readu32(state, 56), readu32(rc, 16)), 3)
 			local b2 = lrotate(bxor(readu32(state, 108), readu32(rc, 28)), 13)
-			local b3 = lrotate(bxor(readu32(state, 152), readu32(rc, 32)), 4)
+			local b3 = lrotate(bxor(readu32(state, 152), d40), 4)
 			local b4 = lrotate(bxor(readu32(state, 160), readu32(rc, 0)), 9)
 			writeu32(other, 80, bxor(b0, bor(b1, b2)))
 			writeu32(other, 88, bxor(b1, band(b2, b3)))
@@ -241,7 +226,7 @@ local function permute(state: buffer)
 			local b0 = bxor(readu32(state, 8), readu32(rc, 8))
 			local b1 = lrotate(bxor(readu32(state, 60), readu32(rc, 20)), 3)
 			local b2 = lrotate(bxor(readu32(state, 104), readu32(rc, 24)), 12)
-			local b3 = lrotate(bxor(readu32(state, 156), readu32(rc, 36)), 4)
+			local b3 = lrotate(bxor(readu32(state, 156), d41), 4)
 			local b4 = lrotate(bxor(readu32(state, 164), readu32(rc, 4)), 9)
 			writeu32(other, 84, bxor(b0, bor(b1, b2)))
 			writeu32(other, 92, bxor(b1, band(b2, b3)))
@@ -251,7 +236,7 @@ local function permute(state: buffer)
 		end
 		buffer.writeu8(rc, round, 0)
 		do
-			local b0 = lrotate(bxor(readu32(state, 36), readu32(rc, 36)), 14)
+			local b0 = lrotate(bxor(readu32(state, 36), d41), 14)
 			local b1 = lrotate(bxor(readu32(state, 40), readu32(rc, 0)), 18)
 			local b2 = lrotate(bxor(readu32(state, 88), readu32(rc, 8)), 5)
 			local b3 = lrotate(bxor(readu32(state, 140), readu32(rc, 20)), 8)
@@ -263,7 +248,7 @@ local function permute(state: buffer)
 			writeu32(other, 152, bxor(b4, bor(b0, b1)))
 		end
 		do
-			local b0 = lrotate(bxor(readu32(state, 32), readu32(rc, 32)), 13)
+			local b0 = lrotate(bxor(readu32(state, 32), d40), 13)
 			local b1 = lrotate(bxor(readu32(state, 44), readu32(rc, 4)), 18)
 			local b2 = lrotate(bxor(readu32(state, 92), readu32(rc, 12)), 5)
 			local b3 = lrotate(bxor(readu32(state, 136), readu32(rc, 16)), 7)
@@ -278,7 +263,7 @@ local function permute(state: buffer)
 		do
 			local b0 = lrotate(bxor(readu32(state, 16), readu32(rc, 16)), 31)
 			local b1 = lrotate(bxor(readu32(state, 68), readu32(rc, 28)), 28)
-			local b2 = lrotate(bxor(readu32(state, 116), readu32(rc, 36)), 20)
+			local b2 = lrotate(bxor(readu32(state, 116), d41), 20)
 			local b3 = lrotate(bxor(readu32(state, 124), readu32(rc, 4)), 21)
 			local b4 = lrotate(bxor(readu32(state, 168), readu32(rc, 8)), 1)
 			writeu32(other, 160, bxor(b0, band(bnot(b1), b2)))
@@ -290,7 +275,7 @@ local function permute(state: buffer)
 		do
 			local b0 = lrotate(bxor(readu32(state, 20), readu32(rc, 20)), 31)
 			local b1 = lrotate(bxor(readu32(state, 64), readu32(rc, 24)), 27)
-			local b2 = lrotate(bxor(readu32(state, 112), readu32(rc, 32)), 19)
+			local b2 = lrotate(bxor(readu32(state, 112), d40), 19)
 			local b3 = lrotate(bxor(readu32(state, 120), readu32(rc, 0)), 20)
 			local b4 = lrotate(bxor(readu32(state, 172), readu32(rc, 12)), 1)
 			writeu32(other, 164, bxor(b0, band(bnot(b1), b2)))
@@ -368,6 +353,47 @@ local function squeeze(state: buffer, out: buffer, rate: number)
 end
 -- END GENERATED
 
+-- The same permutation with the state in locals. The interpreter runs it about 1.6 times as
+-- fast as `permuteBuffer`, and native code about 2.7 times as slow. Neither kernel branches on
+-- or indexes by the state, and the choice changes only the speed, never a result.
+local function permuteLocals(state: buffer)
+	permuteInterpreted(state, RC)
+end
+
+local kernel: string? = nil
+
+-- Seconds taken by two permutations of `probe`.
+local function elapsed(run: (buffer) -> (), probe: buffer): number
+	local start = os.clock()
+	run(probe)
+	run(probe)
+	return os.clock() - start
+end
+
+-- Times both kernels on a scratch state, keeps the faster, and then permutes `state`. Roblox
+-- compiles only servers' and some clients' code natively, and code over its native memory
+-- limit runs interpreted, so the choice is measured rather than assumed. A tie keeps the
+-- buffer kernel.
+local function pick(state: buffer)
+	local probe = buffer.create(STATE_SIZE)
+	local bufferTime, localsTime = math.huge, math.huge
+	for _ = 1, 3 do
+		bufferTime = math.min(bufferTime, elapsed(permuteBuffer, probe))
+		localsTime = math.min(localsTime, elapsed(permuteLocals, probe))
+	end
+	-- The probe never held a secret, but is cleared like any other. Every caller clears OTHER
+	-- and the scratch in RC after permuting.
+	buffer.fill(probe, 0, 0)
+	if localsTime < bufferTime then
+		kernel, permute = "locals", permuteLocals
+	else
+		kernel, permute = "buffer", permuteBuffer
+	end
+	permute(state)
+end
+
+permute = pick
+
 local function finish(data: buffer, offset: number, count: number, rate: number, suffix: number, out: buffer): buffer
 	-- Absorb through the lane containing the suffix. Later zero lanes have no effect.
 	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
@@ -395,6 +421,111 @@ local function sponge(data: buffer, rate: number, suffix: number, length: number
 		absorb(WORK, data, offset, rate)
 	end
 	return finish(data, size - count, count, rate, suffix, out)
+end
+
+-- Incremental squeezing, for ML-KEM's matrix sampling. `xofStart` absorbs and pads all of
+-- `data` into a caller-owned 200-byte `state`. Each `xofSqueeze` then writes the next rate
+-- block into `block`, which must be one rate long. `xofWipe` clears the state and the shared
+-- scratch afterwards.
+local function xofStart(state: buffer, data: buffer, rate: number, suffix: number)
+	local size = buffer.len(data)
+	local count = size % rate
+	initialize(state)
+	for offset = 0, size - rate, rate do
+		absorb(state, data, offset, rate)
+	end
+	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
+	buffer.copy(TAIL, 0, data, size - count, count)
+	buffer.writeu8(TAIL, count, suffix)
+	local last = rate - 4
+	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
+	absorb(state, TAIL, 0, count + 1)
+end
+
+local function xofSqueeze(state: buffer, block: buffer, first: boolean)
+	if not first then
+		complement(state)
+		permute(state)
+	end
+	squeeze(state, block, buffer.len(block))
+end
+
+-- `xofSqueeze` for output that is public, as matrix sampling from a public seed is. With the
+-- locals kernel, so in the interpreter, the bytes come from `unpackPublic`, which indexes a
+-- table by them and takes about a quarter of the time. Never use it on output that is secret.
+local function xofSqueezePublic(state: buffer, block: buffer, first: boolean)
+	if not first then
+		complement(state)
+		permute(state)
+	end
+	if kernel == "locals" then
+		complement(state)
+		unpackPublic(state, block)
+	else
+		squeeze(state, block, buffer.len(block))
+	end
+end
+
+local function xofWipe(state: buffer)
+	buffer.fill(state, 0, 0)
+	buffer.fill(OTHER, 0, 0)
+	buffer.fill(RC, 0, 0, 40)
+	buffer.fill(TAIL, 0, 0)
+end
+
+-- KMAC (NIST SP 800-185, section 4): cSHAKE with N = "KMAC" over
+-- bytepad(encode_string(K), rate) || X || right_encode(L). cSHAKE is Keccak over
+-- bytepad(encode_string(N) || encode_string(S), rate) followed by its input, with the domain
+-- bits 00, which make the suffix 0x04. Lengths are public, and are encoded in bits.
+
+-- The size of left_encode(value) or right_encode(value).
+local function encodedLength(value: number): number
+	local count = 1
+	while value >= 256 ^ count do
+		count += 1
+	end
+	return count + 1
+end
+
+-- Writes left_encode(value), or right_encode(value), at `at`. Returns the next offset.
+local function encode(out: buffer, at: number, value: number, right: boolean): number
+	local count = encodedLength(value) - 1
+	local first = if right then at else at + 1
+	for i = 0, count - 1 do
+		buffer.writeu8(out, first + i, (value // 256 ^ (count - 1 - i)) % 256)
+	end
+	buffer.writeu8(out, if right then at + count else at, count)
+	return at + count + 1
+end
+
+-- Writes encode_string(data) at `at`. Returns the next offset.
+local function encodeString(out: buffer, at: number, data: buffer): number
+	at = encode(out, at, buffer.len(data) * 8, false)
+	buffer.copy(out, at, data)
+	return at + buffer.len(data)
+end
+
+local function stringLength(data: buffer): number
+	return encodedLength(buffer.len(data) * 8) + buffer.len(data)
+end
+
+local KMAC_NAME = buffer.fromstring("KMAC")
+
+-- KMAC128 (rate 168) or KMAC256 (rate 136) of `data` under `key` with customization `custom`,
+-- for `length` output bytes. A different length gives an unrelated tag, not a truncation.
+local function kmac(rate: number, key: buffer, data: buffer, length: number, custom: buffer): buffer
+	local size = buffer.len(data)
+	local prefix = encodedLength(rate)
+	local header = math.ceil((prefix + stringLength(KMAC_NAME) + stringLength(custom)) / rate) * rate
+	local keyBlock = math.ceil((prefix + stringLength(key)) / rate) * rate
+	local message = buffer.create(header + keyBlock + size + encodedLength(length * 8))
+	encodeString(message, encodeString(message, encode(message, 0, rate, false), KMAC_NAME), custom)
+	encodeString(message, encode(message, header, rate, false), key)
+	buffer.copy(message, header + keyBlock, data)
+	encode(message, header + keyBlock + size, length * 8, true)
+	local out = sponge(message, rate, 0x04, length)
+	buffer.fill(message, 0, 0)
+	return out
 end
 
 local Hasher = {}
@@ -465,9 +596,29 @@ local function new512(): Hasher
 	return new(72, 64)
 end
 
+-- Only for the specs: forces "buffer" or "locals", or with nil picks again on next use.
+local function useKernel(name: string?)
+	assert(name == nil or name == "buffer" or name == "locals", "unknown Keccak kernel")
+	kernel = name
+	permute = if name == "buffer" then permuteBuffer elseif name == "locals" then permuteLocals else pick
+end
+
 return table.freeze({
 	XOF_LENGTH_LIMIT = 2 ^ 30,
 	sponge = sponge,
+	xofStart = xofStart,
+	xofSqueeze = xofSqueeze,
+	xofSqueezePublic = xofSqueezePublic,
+	xofWipe = xofWipe,
+	kmac = kmac,
 	new256 = new256,
 	new512 = new512,
+	-- Only for the specs.
+	useKernel = useKernel,
+	kernel = function(): string?
+		return kernel
+	end,
+	permute = function(state: buffer)
+		permute(state)
+	end,
 })

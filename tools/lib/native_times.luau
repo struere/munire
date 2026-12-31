@@ -1,6 +1,8 @@
 --!strict
 -- Prints the best time of each hot operation, for tools/lib/native.luau.
 local Munire = require("../../src")
+local MlDsa = require("../../src/MlDsa")
+local MlKem = require("../../src/MlKem")
 local Sparkle = require("../../src/Sparkle")
 local Xoodyak = require("../../src/Xoodyak")
 
@@ -17,7 +19,7 @@ local operations: { { name: string, run: () -> () } } = {}
 local function add(name: string, run: () -> ())
 	table.insert(operations, { name = name, run = run })
 end
-for _, name in { "sha256", "sha512", "blake2s", "blake3" } do
+for _, name in { "sha224", "sha256", "sha384", "sha512", "blake2b", "blake2s", "blake3" } do
 	local hash = (Munire :: any)[name]
 	add(name, function()
 		hash(data)
@@ -28,6 +30,12 @@ add("sha3-256", function()
 end)
 add("sha3-512", function()
 	Munire.sha3_512(data)
+end)
+add("kmac128", function()
+	Munire.kmac128(key, data, 32)
+end)
+add("hmacSha384", function()
+	Munire.hmacSha384(key, data)
 end)
 add("shake128", function()
 	Munire.shake128(empty, 4096)
@@ -76,6 +84,67 @@ add("ed25519-sign", function()
 end)
 add("ed25519-verify", function()
 	Munire.ed25519.verify(publicKey, "message", signature)
+end)
+-- ML-KEM-768 whole operations, and the transforms on their own: Keccak dominates the whole
+-- operations, so they alone would hide one transform left interpreted.
+local mlkemSeed, mlkemMessage = buffer.create(64), buffer.create(32)
+local mlkemPublic, mlkemSecret = MlKem.keyPair(MlKem.ML_KEM_768, mlkemSeed)
+local mlkemCiphertext = MlKem.encapsulate(MlKem.ML_KEM_768, mlkemPublic, mlkemMessage)
+local polynomial = buffer.create(2048)
+add("mlkem768-keygen", function()
+	MlKem.keyPair(MlKem.ML_KEM_768, mlkemSeed)
+end)
+add("mlkem768-encaps", function()
+	MlKem.encapsulate(MlKem.ML_KEM_768, mlkemPublic, mlkemMessage)
+end)
+local mlkemPrepared = MlKem.prepare(MlKem.ML_KEM_768, mlkemPublic)
+add("mlkem768-encaps-prepared", function()
+	MlKem.encapsulatePrepared(MlKem.ML_KEM_768, mlkemPrepared, mlkemMessage)
+end)
+add("mlkem768-decaps", function()
+	MlKem.decapsulate(MlKem.ML_KEM_768, mlkemSecret, mlkemCiphertext)
+end)
+add("mlkem-ntt", function()
+	for _ = 1, 16 do
+		MlKem.ntt(polynomial, 0)
+	end
+end)
+add("mlkem-intt", function()
+	for _ = 1, 16 do
+		MlKem.intt(polynomial, 0)
+	end
+end)
+local mldsaSeed, mldsaRandom = buffer.create(32), buffer.create(32)
+local mldsaPublic, mldsaSecret = MlDsa.keyPair(MlDsa.ML_DSA_65, mldsaSeed)
+local mldsaSignature = MlDsa.sign(MlDsa.ML_DSA_65, mldsaSecret, empty, empty, mldsaRandom)
+add("mldsa65-keygen", function()
+	MlDsa.keyPair(MlDsa.ML_DSA_65, mldsaSeed)
+end)
+add("mldsa65-sign", function()
+	MlDsa.sign(MlDsa.ML_DSA_65, mldsaSecret, empty, empty, mldsaRandom)
+end)
+add("mldsa65-verify", function()
+	MlDsa.verify(MlDsa.ML_DSA_65, mldsaPublic, empty, empty, mldsaSignature)
+end)
+local mldsaPrepared = MlDsa.prepare(MlDsa.ML_DSA_65, mldsaPublic)
+add("mldsa65-verify-prepared", function()
+	MlDsa.verify(MlDsa.ML_DSA_65, mldsaPrepared, empty, empty, mldsaSignature, mldsaPrepared)
+end)
+add("mldsa-ntt", function()
+	for _ = 1, 16 do
+		MlDsa.ntt(polynomial, 0)
+	end
+end)
+add("mldsa-intt", function()
+	for _ = 1, 16 do
+		MlDsa.intt(polynomial, 0)
+	end
+end)
+local mldsaProducts = buffer.create(3 * 2048)
+add("mldsa-intt-product", function()
+	for _ = 1, 16 do
+		MlDsa.inttProduct(mldsaProducts, 0, 2048, 4096)
+	end
 end)
 add("xoodyak-seal", function()
 	Xoodyak.seal(key16, nonce16, data, empty)

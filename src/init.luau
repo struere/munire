@@ -7,6 +7,7 @@
 
 local AesGcm = require("@self/AesGcm")
 local Ascon = require("@self/Ascon")
+local Blake2b = require("@self/Blake2b")
 local Blake2s = require("@self/Blake2s")
 local Blake3 = require("@self/Blake3")
 local ChaCha20Poly1305 = require("@self/ChaCha20Poly1305")
@@ -15,8 +16,12 @@ local Csprng = require("@self/Csprng")
 local Ed25519 = require("@self/Ed25519")
 local Hmac = require("@self/Hmac")
 local Input = require("@self/Input")
+local MlDsa = require("@self/MlDsa")
+local MlKem = require("@self/MlKem")
 local Native = require("@self/Native")
+local Sha256 = require("@self/Sha256")
 local Sha3 = require("@self/Sha3")
+local Sha512 = require("@self/Sha512")
 local X25519 = require("@self/X25519")
 
 -- Xoodyak and SPARKLE (NIST LWC finalists)
@@ -65,6 +70,18 @@ export type Ed25519 = {
 	verify: (publicKey: Bytes, message: Bytes, signature: Bytes) -> boolean,
 }
 
+-- Key encapsulation. Only the holder of the secret key recovers the shared secret.
+export type Kem = MlKem.Kem
+
+-- Encapsulates to a prepared public key: `kem.prepare(publicKey)`.
+export type Encapsulator = MlKem.Encapsulator
+
+-- Post-quantum signatures, with an optional context of up to 255 bytes.
+export type Dsa = MlDsa.Dsa
+
+-- Verifies under a prepared public key: `dsa.prepare(publicKey)`.
+export type DsaVerifier = MlDsa.Verifier
+
 export type X25519 = {
 	publicKey: (privateKey: Bytes) -> buffer,
 	sharedSecret: (privateKey: Bytes, peerPublicKey: Bytes) -> buffer?,
@@ -77,6 +94,7 @@ local bytes = Input.bytes
 local matches = Input.matches
 local EMPTY = buffer.create(0)
 
+local HKDF512_LIMIT = Hmac.HKDF512_LIMIT
 local PBKDF2_MAX_ITERATIONS = Hmac.PBKDF2_MAX_ITERATIONS
 local PBKDF2_MAX_LENGTH = Hmac.PBKDF2_MAX_LENGTH
 local pbkdf2Sha256Impl = Hmac.pbkdf2Sha256
@@ -277,6 +295,85 @@ local asconAead128: Aead = {
 
 -- Hashes, message authentication and key derivation ----------------------------------------
 
+local function sha224(message: Bytes): buffer
+	return Sha256.hash224(bytes(message, "sha224", "message"))
+end
+
+local function sha384(message: Bytes): buffer
+	return Sha512.hash384(bytes(message, "sha384", "message"))
+end
+
+local function hmacSha384(key: Bytes, message: Bytes): buffer
+	return Hmac.sha384(bytes(key, "hmacSha384", "key"), bytes(message, "hmacSha384", "message"))
+end
+
+local function verifyHmacSha384(key: Bytes, message: Bytes, tag: Bytes): boolean
+	local api = "verifyHmacSha384"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local tagBytes = bytes(tag, api, "tag")
+	return matches(Hmac.sha384(keyBytes, messageBytes), tagBytes)
+end
+
+local function hkdfSha512(ikm: Bytes, salt: Bytes?, info: Bytes?, length: number): buffer
+	local api = "hkdfSha512"
+	local ikmBytes = bytes(ikm, api, "ikm")
+	local saltBytes = if salt == nil then EMPTY else bytes(salt, api, "salt")
+	local infoBytes = if info == nil then EMPTY else bytes(info, api, "info")
+	if type(length) ~= "number" or not (length >= 0 and length <= HKDF512_LIMIT and length % 1 == 0) then
+		error(`Munire.{api}: length must be an integer from 0 to {HKDF512_LIMIT}, got {length}`, 2)
+	end
+	return Hmac.hkdfSha512(ikmBytes, saltBytes, infoBytes, length)
+end
+
+-- KMAC (SP 800-185). Raises at level 2 in each caller: -O2 inlines local functions.
+local function badKmacLength(length: any): boolean
+	return type(length) ~= "number" or not (length >= 0 and length <= Sha3.XOF_LENGTH_LIMIT and length % 1 == 0)
+end
+
+local function kmac128(key: Bytes, message: Bytes, length: number, customization: Bytes?): buffer
+	local api = "kmac128"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local customBytes = if customization == nil then EMPTY else bytes(customization, api, "customization")
+	if badKmacLength(length) then
+		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
+	end
+	return Sha3.kmac(168, keyBytes, messageBytes, length, customBytes)
+end
+
+local function kmac256(key: Bytes, message: Bytes, length: number, customization: Bytes?): buffer
+	local api = "kmac256"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local customBytes = if customization == nil then EMPTY else bytes(customization, api, "customization")
+	if badKmacLength(length) then
+		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
+	end
+	return Sha3.kmac(136, keyBytes, messageBytes, length, customBytes)
+end
+
+-- A tag of 16 to 64 bytes is checked as the KMAC of that length. Others are refused, so that
+-- the sender of a tag cannot choose a short one.
+local function verifyKmac128(key: Bytes, message: Bytes, tag: Bytes, customization: Bytes?): boolean
+	local api = "verifyKmac128"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local tagBytes = bytes(tag, api, "tag")
+	local customBytes = if customization == nil then EMPTY else bytes(customization, api, "customization")
+	local length = buffer.len(tagBytes)
+	return length >= 16
+		and length <= 64
+		and matches(Sha3.kmac(168, keyBytes, messageBytes, length, customBytes), tagBytes)
+end
+
+local function verifyKmac256(key: Bytes, message: Bytes, tag: Bytes, customization: Bytes?): boolean
+	local api = "verifyKmac256"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local tagBytes = bytes(tag, api, "tag")
+	local customBytes = if customization == nil then EMPTY else bytes(customization, api, "customization")
+	local length = buffer.len(tagBytes)
+	return length >= 16
+		and length <= 64
+		and matches(Sha3.kmac(136, keyBytes, messageBytes, length, customBytes), tagBytes)
+end
+
 local function sha3_224(message: Bytes): buffer
 	return Sha3.sponge(bytes(message, "sha3_224", "message"), 144, 0x06, 28)
 end
@@ -309,6 +406,53 @@ local function shake256(message: Bytes, length: number): buffer
 		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
 	end
 	return Sha3.sponge(messageBytes, 136, 0x1f, length)
+end
+
+-- BLAKE2b (RFC 7693). The digest length is part of the parameter block, so each length gives
+-- an unrelated digest. Raises at level 2 in each caller: -O2 inlines local functions.
+local function badBlake2bLength(length: any): boolean
+	return type(length) ~= "number" or not (length >= 1 and length <= 64 and length % 1 == 0)
+end
+
+local function blake2b(message: Bytes, length: number?): buffer
+	local messageBytes = bytes(message, "blake2b", "message")
+	if length ~= nil and badBlake2bLength(length) then
+		error(`Munire.blake2b: length must be an integer from 1 to 64, got {length}`, 2)
+	end
+	return Blake2b.hash(messageBytes, length or 64, EMPTY)
+end
+
+local function newBlake2b(length: number?): Hasher
+	if length ~= nil and badBlake2bLength(length) then
+		error(`Munire.newBlake2b: length must be an integer from 1 to 64, got {length}`, 2)
+	end
+	return Blake2b.new(length or 64, EMPTY) :: any
+end
+
+local function blake2bKeyed(key: Bytes, message: Bytes, length: number?): buffer
+	local api = "blake2bKeyed"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local keyLength = buffer.len(keyBytes)
+	if keyLength < 1 or keyLength > 64 then
+		error(`Munire.{api}: key must be from 1 to 64 bytes, got {keyLength}`, 2)
+	end
+	if length ~= nil and badBlake2bLength(length) then
+		error(`Munire.{api}: length must be an integer from 1 to 64, got {length}`, 2)
+	end
+	return Blake2b.hash(messageBytes, length or 64, keyBytes)
+end
+
+-- A tag of 16 to 64 bytes is checked as the keyed BLAKE2b of that length. Others are refused.
+local function verifyBlake2bKeyed(key: Bytes, message: Bytes, tag: Bytes): boolean
+	local api = "verifyBlake2bKeyed"
+	local keyBytes, messageBytes = bytes(key, api, "key"), bytes(message, api, "message")
+	local tagBytes = bytes(tag, api, "tag")
+	local keyLength = buffer.len(keyBytes)
+	if keyLength < 1 or keyLength > 64 then
+		error(`Munire.{api}: key must be from 1 to 64 bytes, got {keyLength}`, 2)
+	end
+	local length = buffer.len(tagBytes)
+	return length >= 16 and length <= 64 and matches(Blake2b.hash(messageBytes, length, keyBytes), tagBytes)
 end
 
 local function blake2s(message: Bytes): buffer
@@ -492,6 +636,11 @@ local ed25519: Ed25519 = {
 	end,
 }
 
+-- ML-KEM draws its seeds and messages, and ML-DSA its seeds and signing randomness, from the
+-- system generator.
+local kems = MlKem.create(Csprng.system.nextBytes)
+local dsas = MlDsa.create(Csprng.system.nextBytes)
+
 local x25519: X25519 = {
 	publicKey = function(privateKey: Bytes): buffer
 		return X25519.publicKey(bytes(privateKey, "x25519.publicKey", "privateKey", 32))
@@ -505,7 +654,7 @@ local x25519: X25519 = {
 	end,
 }
 
-return table.freeze({
+local v1 = {
 	VERSION = Lite.VERSION,
 
 	encrypt = Lite.encrypt,
@@ -524,7 +673,9 @@ return table.freeze({
 	chacha12 = table.freeze(chacha12),
 	chacha20 = table.freeze(chacha20),
 
+	sha224 = sha224,
 	sha256 = Lite.sha256,
+	sha384 = sha384,
 	sha512 = Lite.sha512,
 	sha3_224 = sha3_224,
 	sha3_256 = sha3_256,
@@ -532,6 +683,9 @@ return table.freeze({
 	sha3_512 = sha3_512,
 	shake128 = shake128,
 	shake256 = shake256,
+	blake2b = blake2b,
+	blake2bKeyed = blake2bKeyed,
+	verifyBlake2bKeyed = verifyBlake2bKeyed,
 	blake2s = blake2s,
 	blake3 = blake3,
 	blake3Xof = blake3Xof,
@@ -545,24 +699,39 @@ return table.freeze({
 	asconCxof128 = asconCxof128,
 	-- The implementations carry private fields, which the public type leaves out.
 	newSha256 = Lite.newSha256,
+	newSha384 = (Sha512.new384 :: any) :: () -> Hasher,
 	newSha512 = Lite.newSha512,
 	newSha3_256 = (Sha3.new256 :: any) :: () -> Hasher,
 	newSha3_512 = (Sha3.new512 :: any) :: () -> Hasher,
+	newBlake2b = newBlake2b,
 	newBlake2s = (Blake2s.new :: any) :: () -> Hasher,
 	newBlake3 = (Blake3.new :: any) :: () -> Hasher,
 	newAsconHash256 = (Ascon.newHash256 :: any) :: () -> Hasher,
 
 	hmacSha256 = Lite.hmacSha256,
+	hmacSha384 = hmacSha384,
 	hmacSha512 = Lite.hmacSha512,
 	verifyHmacSha256 = Lite.verifyHmacSha256,
+	verifyHmacSha384 = verifyHmacSha384,
 	verifyHmacSha512 = Lite.verifyHmacSha512,
+	kmac128 = kmac128,
+	verifyKmac128 = verifyKmac128,
+	kmac256 = kmac256,
+	verifyKmac256 = verifyKmac256,
 	chaskey12 = table.freeze(chaskey12),
 	hkdfSha256 = Lite.hkdfSha256,
+	hkdfSha512 = hkdfSha512,
 	pbkdf2Sha256 = pbkdf2Sha256,
 	pbkdf2Sha512 = pbkdf2Sha512,
 
 	ed25519 = table.freeze(ed25519),
 	x25519 = table.freeze(x25519),
+	mlkem512 = kems.mlkem512,
+	mlkem768 = kems.mlkem768,
+	mlkem1024 = kems.mlkem1024,
+	mldsa44 = dsas.mldsa44,
+	mldsa65 = dsas.mldsa65,
+	mldsa87 = dsas.mldsa87,
 
 	encoding = Lite.encoding,
 	checksum = Lite.checksum,
@@ -574,4 +743,9 @@ return table.freeze({
 	schwaemm256128 = table.freeze(schwaemm256128),
 	esch256 = esch256,
 	newEsch256 = (Sparkle.newEsch256 :: any) :: () -> Hasher,
-})
+}
+
+-- Preserve the original entry points and their exact types and identities.
+local api = table.clone(v1)
+api.v1 = table.freeze(v1)
+return table.freeze(api)

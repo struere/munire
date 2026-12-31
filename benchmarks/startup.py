@@ -104,6 +104,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--launches", type=int, default=8, help="launches per configuration and mode (default: 8)")
     parser.add_argument("--output", required=True, help="CSV filename under benchmarks/results/")
+    parser.add_argument("--base", default=BASE, help=f"commit for the original import (default: {BASE})")
     args = parser.parse_args()
     if os.name == "nt" and not os.environ.get("MUNIRE_PINNED"):
         parser.error("Run through benchmarks/pinned.ps1")
@@ -117,7 +118,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="startup-", dir=build) as folder:
         archive = Path(folder) / "original.zip"
         subprocess.run(
-            ["git", "archive", "--format=zip", f"--output={archive}", BASE, "src"], cwd=ROOT, check=True
+            ["git", "archive", "--format=zip", f"--output={archive}", args.base, "src"], cwd=ROOT, check=True
         )
         with ZipFile(archive) as snapshot:
             snapshot.extractall(folder)

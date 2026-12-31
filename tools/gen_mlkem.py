@@ -1,0 +1,342 @@
+"""Generate the ML-KEM polynomial kernels in src/MlKem.luau, then run stylua src.
+
+Emits the forward and inverse number-theoretic transforms (FIPS 203, Algorithms 9 and 10),
+their constant tables, and the fused compress-and-pack and unpack-and-decompress kernels
+(Algorithms 4 to 6 with the Compress and Decompress maps of section 4.2.1).
+
+Coefficients are doubles holding exact integers. Every value is tracked as an interval
+while the code is written, and the script refuses to write the module if a value could
+reach 2^53, or if a reduction or compression could see an input outside the range where
+it is proven exact. See the comment above `REDUCE_LIMIT`.
+"""
+
+from pathlib import Path
+
+SOURCE = Path(__file__).resolve().parents[1] / "src/MlKem.luau"
+BEGIN = "-- BEGIN GENERATED: tools/gen_mlkem.py\n"
+END = "-- END GENERATED\n"
+
+Q = 3329
+HALF = (Q - 1) // 2  # 1664, the largest magnitude of a reduced coefficient
+EXACT = 2**53
+
+# reduce(x) = x - round(x * QINV) * Q, with round done by adding and subtracting 1.5 * 2^52.
+# QINV = fl(1 / Q) has relative error at most 2^-53, and so does the product, so
+# |fl(x * QINV) - x / Q| < |x / Q| * 2^-52 (1 + 2^-54). For an integer x, x / Q is never a
+# half-integer, because 2x = (2k + 1) Q has an even left side and an odd right side, so it
+# lies at least 1 / (2Q) from one. If |x| < 2^50 the error is below 1 / (2Q), the rounded
+# value is round(x / Q) exactly, and the result is the centered residue in [-1664, 1664].
+# The same argument with 2^d * QINV, also exact as a power-of-two multiple, gives
+# Compress_d(x) = round(2^d x / Q) mod 2^d for |x| < 2^(50 - d). The spec checks both
+# exhaustively over the ranges the kernels use.
+REDUCE_LIMIT = 2**50
+
+
+def bitrev7(i: int) -> int:
+    return int(f"{i:07b}"[::-1], 2)
+
+
+def centered(value: int) -> int:
+    value %= Q
+    return value - Q if value > HALF else value
+
+
+# FIPS 203, section 4.3: zeta = 17 is a primitive 256th root of unity modulo q.
+ZETAS = [centered(pow(17, bitrev7(i), Q)) for i in range(128)]
+# Section 4.3.1: the base-case multiplication factors 17^(2 BitRev7(i) + 1).
+GAMMAS = [centered(pow(17, 2 * bitrev7(i) + 1, Q)) for i in range(128)]
+INV128 = pow(128, -1, Q)  # 3303
+
+assert ZETAS[1] == centered(1729) and INV128 == 3303
+# Odd pairs use the negated factor, because 17^128 = -1 modulo q.
+assert all(GAMMAS[2 * i + 1] == -GAMMAS[2 * i] for i in range(64))
+
+peak = 0.0
+
+
+def check(bound: int, limit: int, what: str) -> int:
+    global peak
+    assert bound < limit, f"{what}: bound {bound} reaches {limit}"
+    assert bound < EXACT
+    peak = max(peak, bound)
+    return bound
+
+
+def int16_string(values: list[int]) -> str:
+    out = []
+    for value in values:
+        raw = value & 0xFFFF
+        out.append(f"\\{raw & 0xFF}\\{raw >> 8}")
+    return '"' + "".join(out) + '"'
+
+
+def reduce_line(name: str, bound: int, what: str) -> tuple[str, int]:
+    check(bound, REDUCE_LIMIT, what)
+    return f"{name} -= ({name} * QINV + ROUND - ROUND) * Q", HALF
+
+
+# Forward transform ------------------------------------------------------------------------
+
+# Callers pass coefficients of magnitude at most this.
+NTT_INPUT = 2**12
+
+
+def ntt():
+    yield "-- Algorithm 9 in two passes over registers. The first applies the four layers whose"
+    yield "-- pairs are 16 coefficients apart, the second the three layers within each run of 16."
+    yield f"-- Inputs at most {NTT_INPUT} in magnitude, outputs reduced to [-{HALF}, {HALF}]."
+    yield "local function ntt(f: buffer, base: number)"
+    yield "for j = base, base + 120, 8 do"
+    bounds = [NTT_INPUT] * 16
+    for m in range(16):
+        yield f"local c{m} = readf64(f, j + {128 * m})"
+    yield "local t"
+    # Layers with length 128, 64, 32 and 16. Layer one reduces its products.
+    zeta_index = 1
+    for span in (8, 4, 2, 1):
+        for start in range(0, 16, 2 * span):
+            zeta = ZETAS[zeta_index]
+            zeta_index += 1
+            for m in range(start, start + span):
+                low, high = m, m + span
+                product = check(bounds[high] * abs(zeta), EXACT, "ntt product")
+                yield f"t = c{high} * {zeta}"
+                if span == 8:
+                    line, product = reduce_line("t", product, "ntt layer 1 product")
+                    yield line
+                yield f"c{high} = c{low} - t"
+                yield f"c{low} += t"
+                bounds[low] = bounds[high] = check(bounds[low] + product, EXACT, "ntt sum")
+    for m in range(16):
+        line, bounds[m] = reduce_line(f"c{m}", bounds[m], "ntt pass one output")
+        yield line
+        yield f"writef64(f, j + {128 * m}, c{m})"
+    yield "end"
+    # Layers with length 8, 4 and 2. Block b uses zetas 16 + b, 32 + 2b, 33 + 2b and 64 + 4b to
+    # 67 + 4b, stored in that order.
+    yield "local zetas = FORWARD_ZETAS"
+    yield "for at = 0, 15 do"
+    yield "local j = base + at * 128"
+    yield "local z = at * 14"
+    bounds = [HALF] * 16
+    for m in range(16):
+        yield f"local c{m} = readf64(f, j + {8 * m})"
+    yield "local t, zeta"
+    slot = 0
+    largest = [max(abs(ZETAS[16 + b]) for b in range(16))]
+    largest.append(max(abs(ZETAS[i]) for i in range(32, 64)))
+    largest.append(max(abs(ZETAS[i]) for i in range(64, 128)))
+    for layer, span in enumerate((8, 4, 2)):
+        for start in range(0, 16, 2 * span):
+            yield f"zeta = readi16(zetas, z + {2 * slot})"
+            slot += 1
+            for m in range(start, start + span):
+                low, high = m, m + span
+                product = check(bounds[high] * largest[layer], EXACT, "ntt product")
+                yield f"t = c{high} * zeta"
+                yield f"c{high} = c{low} - t"
+                yield f"c{low} += t"
+                bounds[low] = bounds[high] = check(bounds[low] + product, EXACT, "ntt sum")
+    for m in range(16):
+        line, bounds[m] = reduce_line(f"c{m}", bounds[m], "ntt output")
+        yield line
+        yield f"writef64(f, j + {8 * m}, c{m})"
+    yield "end"
+    yield "end"
+
+
+def forward_table() -> list[int]:
+    values = []
+    for b in range(16):
+        values.append(ZETAS[16 + b])
+        values += [ZETAS[32 + 2 * b], ZETAS[33 + 2 * b]]
+        values += [ZETAS[64 + 4 * b + u] for u in range(4)]
+    return values
+
+
+# Inverse transform ------------------------------------------------------------------------
+
+# Callers pass sums of products. The first pass reduces them as it loads them.
+INTT_INPUT = 2**48
+
+
+def inverse_table() -> list[int]:
+    values = []
+    for b in range(16):
+        values += [ZETAS[127 - 4 * b - v] for v in range(4)]
+        values += [ZETAS[63 - 2 * b], ZETAS[62 - 2 * b]]
+        values.append(ZETAS[31 - b])
+    return values
+
+
+def intt():
+    scale = INV128
+    yield "-- Algorithm 10 in the same two passes, in reverse, with the final multiplication by"
+    yield f"-- 128^-1 = {scale} folded into the last layer. Inputs below 2^48 in magnitude,"
+    yield f"-- outputs reduced to [-{HALF}, {HALF}]."
+    yield "local function intt(f: buffer, base: number)"
+    yield "local zetas = INVERSE_ZETAS"
+    yield "for at = 0, 15 do"
+    yield "local j = base + at * 128"
+    yield "local z = at * 14"
+    bounds = [INTT_INPUT] * 16
+    for m in range(16):
+        yield f"local c{m} = readf64(f, j + {8 * m})"
+        line, bounds[m] = reduce_line(f"c{m}", bounds[m], "intt input")
+        yield line
+    yield "local t, zeta"
+    slot = 0
+    largest = [max(abs(ZETAS[i]) for i in range(64, 128))]
+    largest.append(max(abs(ZETAS[i]) for i in range(32, 64)))
+    largest.append(max(abs(ZETAS[i]) for i in range(16, 32)))
+    for layer, span in enumerate((2, 4, 8)):
+        for start in range(0, 16, 2 * span):
+            yield f"zeta = readi16(zetas, z + {2 * slot})"
+            slot += 1
+            for m in range(start, start + span):
+                low, high = m, m + span
+                total = check(bounds[low] + bounds[high], EXACT, "intt sum")
+                yield f"t = c{low}"
+                yield f"c{low} = t + c{high}"
+                yield f"c{high} = (c{high} - t) * zeta"
+                bounds[low] = total
+                bounds[high] = check(total * largest[layer], EXACT, "intt product")
+    for m in range(16):
+        yield f"writef64(f, j + {8 * m}, c{m})"
+    yield "end"
+    stored = max(bounds)
+    yield "for j = base, base + 120, 8 do"
+    bounds = [stored] * 16
+    for m in range(16):
+        yield f"local c{m} = readf64(f, j + {128 * m})"
+        line, bounds[m] = reduce_line(f"c{m}", bounds[m], "intt second pass input")
+        yield line
+    yield "local t"
+    zeta_index = 15
+    for span in (1, 2, 4):
+        for start in range(0, 16, 2 * span):
+            zeta = ZETAS[zeta_index]
+            zeta_index -= 1
+            for m in range(start, start + span):
+                low, high = m, m + span
+                total = check(bounds[low] + bounds[high], EXACT, "intt sum")
+                yield f"t = c{low}"
+                yield f"c{low} = t + c{high}"
+                yield f"c{high} = (c{high} - t) * {zeta}"
+                bounds[low] = total
+                bounds[high] = check(total * abs(zeta), EXACT, "intt product")
+                if span == 4:
+                    line, bounds[high] = reduce_line(f"c{high}", bounds[high], "intt layer 6 product")
+                    yield line
+    # Length 128, scaled by 128^-1.
+    top = scale if scale <= HALF else scale - Q
+    bottom = centered(ZETAS[1] * scale)
+    for m in range(8):
+        low, high = m, m + 8
+        total = check(bounds[low] + bounds[high], EXACT, "intt sum")
+        yield f"t = c{low}"
+        yield f"c{low} = (t + c{high}) * {top}"
+        yield f"c{high} = (c{high} - t) * {bottom}"
+        for name, factor in ((f"c{low}", top), (f"c{high}", bottom)):
+            line, _ = reduce_line(name, check(total * abs(factor), EXACT, "intt scale"), "intt output")
+            yield line
+    for m in range(16):
+        yield f"writef64(f, j + {128 * m}, c{m})"
+    yield "end"
+    yield "end"
+
+
+# Compression and byte packing -------------------------------------------------------------
+
+
+def pieces(d: int):
+    """For 8 coefficients of d bits, the bits each output byte takes from each coefficient."""
+    for byte in range(d):
+        parts = []
+        for bit in range(8 * byte, 8 * byte + 8):
+            coefficient, offset = divmod(bit, d)
+            if parts and parts[-1][0] == coefficient:
+                parts[-1][2] += 1
+            else:
+                parts.append([coefficient, offset, 1, bit - 8 * byte])
+        yield byte, parts
+
+
+def compress(d: int):
+    mask = (1 << d) - 1
+    yield f"-- Compress_{d}, then ByteEncode_{d}, for one polynomial. Inputs below 2^{50 - d} in magnitude."
+    yield f"local function compress{d}(out: buffer, at: number, f: buffer, base: number)"
+    yield f"for g = 0, 31 do"
+    yield "local j = base + g * 64"
+    for i in range(8):
+        yield f"local c{i} = band(readf64(f, j + {8 * i}) * COMPRESS{d} + ROUND - ROUND, {mask})"
+    yield f"local o = at + g * {d}"
+    for byte, parts in pieces(d):
+        terms = []
+        for coefficient, offset, length, position in parts:
+            term = f"c{coefficient}"
+            if offset:
+                term = f"rshift({term}, {offset})"
+            if offset + length < d:
+                term = f"band({term}, {(1 << length) - 1})"
+            if position:
+                term = f"lshift({term}, {position})"
+            terms.append(term)
+        value = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
+        yield f"writeu8(out, o + {byte}, {value})"
+    yield "end"
+    yield "end"
+
+
+def decompress(d: int):
+    half = 1 << (d - 1)
+    yield f"-- ByteDecode_{d}, then Decompress_{d}, for one polynomial. Outputs in [0, {Q}]."
+    yield f"local function decompress{d}(f: buffer, base: number, data: buffer, at: number)"
+    yield "for g = 0, 31 do"
+    yield f"local o = at + g * {d}"
+    yield "local j = base + g * 64"
+    contributions: dict[int, list[str]] = {i: [] for i in range(8)}
+    for byte, parts in pieces(d):
+        for coefficient, offset, length, position in parts:
+            term = f"b{byte}"
+            if position:
+                term = f"rshift({term}, {position})"
+            if position + length < 8:
+                term = f"band({term}, {(1 << length) - 1})"
+            if offset:
+                term = f"lshift({term}, {offset})"
+            contributions[coefficient].append(term)
+    for byte in range(d):
+        yield f"local b{byte} = readu8(data, o + {byte})"
+    for i in range(8):
+        terms = contributions[i]
+        value = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
+        yield f"writef64(f, j + {8 * i}, rshift({Q} * {value} + {half}, {d}))"
+    yield "end"
+    yield "end"
+
+
+def generate():
+    yield f"local FORWARD_ZETAS = buffer.fromstring({int16_string(forward_table())})"
+    yield f"local INVERSE_ZETAS = buffer.fromstring({int16_string(inverse_table())})"
+    yield "-- 17^(2 BitRev7(i) + 1) for even i. The odd pair that follows uses its negation."
+    yield f"local GAMMAS = buffer.fromstring({int16_string([GAMMAS[2 * i] for i in range(64)])})"
+    yield ""
+    yield from ntt()
+    yield ""
+    yield from intt()
+    for d in (4, 5, 10, 11):
+        yield ""
+        yield from compress(d)
+        yield ""
+        yield from decompress(d)
+
+
+if __name__ == "__main__":
+    lines = list(generate())
+    head, rest = SOURCE.read_text(encoding="utf-8").split(BEGIN)
+    _, tail = rest.split(END)
+    SOURCE.write_text(head + BEGIN + "\n".join(lines) + "\n" + END + tail, encoding="utf-8", newline="\n")
+    import math
+
+    print(f"largest intermediate 2^{math.log2(peak):.2f} of 2^53")

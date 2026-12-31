@@ -1,8 +1,14 @@
 # Munire
 
-*Munire*, Latin "to fortify". Authenticated encryption, signatures, key agreement, hashing,
-key derivation, random numbers and encoding for Roblox and standalone Luau. Strictly typed
+*Munire*, Latin "to fortify". Authenticated encryption, signatures, key agreement,
+post-quantum key encapsulation, hashing, key derivation, random numbers and encoding for
+Roblox and standalone Luau. Strictly typed
 portable Luau, with no dependencies.
+
+For new, sensitive applications, use `Munire.v1.mldsa65` for signatures and
+`Munire.v1.mlkem768` for key encapsulation with authenticated peers. Ed25519 and
+X25519 are legacy choices for these applications. Existing calls remain supported.
+See [migration guidance](docs/SAFE_USAGE.md#algorithm-migration).
 
 Part of [Struere](https://github.com/struere).
 
@@ -69,7 +75,7 @@ print(Munire.encoding.hex(Munire.sha256("abc")))
 
 If you need only `encrypt` and `decrypt`, `equal`, SHA-256 and SHA-512 with their streaming
 constructors, HMAC and its verifiers, HKDF-SHA256, encoding and checksums, require the `Lite`
-child instead of the root. It loads 11 of the 28 modules, and it shares the same
+child instead of the root. It loads 11 of the 32 modules, and it shares the same
 functions, checks and error messages as the full import.
 
 In Roblox, with Rojo or Argon, or with a model built from `main` after Lite was added:
@@ -161,12 +167,14 @@ Every byte input takes a string or a buffer.
 | Purpose | Functions |
 | --- | --- |
 | **Encryption, the safe default** | `encrypt`, `decrypt` |
-| Message authentication | `hmacSha256`, `hmacSha512` and their `verify…` versions, `chaskey12`, `equal` |
+| Message authentication | `hmacSha256`, `hmacSha384`, `hmacSha512`, `kmac128`, `kmac256`, `blake2bKeyed` and their `verify…` versions, `chaskey12`, `equal` |
 | [Random numbers](docs/API.md#random-numbers) | `csprng.nextBytes`, `.nextInteger`, `.nextNumber`, `.shuffle`, `.fromSeed` |
-| Key derivation | `hkdfSha256`; `pbkdf2Sha256` and `pbkdf2Sha512` for passwords |
+| Key derivation | `hkdfSha256`, `hkdfSha512`; `pbkdf2Sha256` and `pbkdf2Sha512` for passwords |
 | Signatures | `ed25519.publicKey`, `.sign`, `.verify`, `.prepare` |
 | Key agreement | `x25519.publicKey`, `.sharedSecret` |
-| Hashing | `sha256`, `sha512`, `sha3_224`, `sha3_256`, `sha3_384`, `sha3_512`, `blake2s`, `blake3`, `asconHash256`, and [streaming constructors](docs/API.md#hashes) |
+| [Post-quantum signatures](docs/API.md#ml-dsa) | `mldsa44`, `mldsa65`, `mldsa87`, each with `.generateKeyPair`, `.keyPairFromSeed`, `.sign`, `.verify`, `.prepare` |
+| [Post-quantum key encapsulation](docs/API.md#ml-kem) | `mlkem512`, `mlkem768`, `mlkem1024`, each with `.generateKeyPair`, `.keyPairFromSeed`, `.encapsulate`, `.decapsulate`, `.prepare` |
+| Hashing | `sha224`, `sha256`, `sha384`, `sha512`, `sha3_224`, `sha3_256`, `sha3_384`, `sha3_512`, `blake2b`, `blake2s`, `blake3`, `asconHash256`, and [streaming constructors](docs/API.md#hashes) |
 | BLAKE3 modes | `blake3Keyed` (MAC) and `verifyBlake3Keyed`, `blake3DeriveKey`, `blake3Xof`, with streaming keyed and key-derivation hashers |
 | Extendable-output hashing | `shake128`, `shake256`, `asconXof128`, `asconCxof128` |
 | Encoding | `encoding.hex`, `.base64`, `.base64url` and their strict decoders |
@@ -175,8 +183,8 @@ Every byte input takes a string or a buffer.
 | Xoodyak and SPARKLE (NIST LWC finalists) | `xoodyak`, `xoodyakHash`, `newXoodyakHash`, `schwaemm256128`, `esch256`, `newEsch256` |
 | Checksums, for accidents only | `checksum.crc32`, `.adler32` |
 
-Memory-hard password hashing, key storage formats, certificates and secure-channel protocols
-are not included. [Safe usage](docs/SAFE_USAGE.md) lists what your application must
+Memory-hard password hashing, key storage formats, certificates, HPKE, hybrid key exchange and
+secure-channel protocols are not included. [Safe usage](docs/SAFE_USAGE.md) lists what your application must
 handle: keys on the server, entropy, nonces, replay, prepared verifiers and synchronous
 PBKDF2.
 
@@ -200,6 +208,14 @@ inputs, or one call. Nothing here measures Roblox itself.
 | Ed25519 sign | 45.0 µs | 29.9 µs | 0.67× | 0.75× |
 | Ed25519 verify | 93.2 µs | 80.9 µs | 0.87× | 1.05× |
 | X25519 shared secret | 70.4 µs | 76.8 µs | 1.09× | 1.04× |
+| ML-KEM-768 exchange | 206 µs | 154 µs | 0.75× | 1.03× |
+
+These rows predate the second Keccak kernel, which leaves native code unchanged but makes
+SHA-3 about 1.5 times as fast interpreted. In the runs reported there, Munire's interpreted
+ML-KEM-768 exchange led the reference by 1.46×, and by 1.60× after the
+[public matrix squeeze](benchmarks/README.md#public-matrix-squeeze). See
+[Keccak in the interpreter](benchmarks/README.md#keccak-in-the-interpreter) and
+[Prepared keys](benchmarks/README.md#prepared-keys).
 
 Across the 57 rows both libraries have, Munire wins 24, ties 5 and loses 28 in native code,
 and wins 37, ties 4 and loses 16 interpreted. The reference is faster natively on most curve
@@ -208,9 +224,14 @@ Munire never looks up a table by a secret value and checks that public keys have
 [side channels](docs/DESIGN.md#side-channels). Apple Silicon, measured on Luau
 0.748.0, gives different results.
 
-The [smaller import](#smaller-import) loads in 74 ms instead of 256 ms as native code, and
-retains 571 KiB of heap instead of 1,695 KiB, in standalone Luau on the same machine. The
-full import now loads 1–2% more slowly. See [startup](benchmarks/README.md#startup).
+An ML-KEM exchange is key generation, encapsulation and decapsulation, timed against the
+reference rebuilding its key objects each time. That comparison predates the
+[sampling optimization](benchmarks/README.md#eight-candidate-sampling-and-keccak-parity).
+
+The [smaller import](#smaller-import) loads in 76 ms against 337 ms for the full
+native import and retains 580 KiB against 2,097 KiB. See [combined import cost](benchmarks/README.md#combined-import-cost)
+and [ML-DSA and additional hashes](benchmarks/README.md#ml-dsa-and-additional-hashes)
+for pinned standalone Luau measurements, including where the reference is faster.
 
 For repeated signatures from one public key, [`ed25519.prepare`](docs/API.md#ed25519)
 validates the key once and returns a verifier. [All results](benchmarks/README.md) cover

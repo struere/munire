@@ -1,0 +1,7 @@
+date: 2026-12-31T02:59:31Z
+chip: Apple M1, 4P+4E
+macOS: 26.6.2 (25G83)
+power: Battery Power, low power mode 0
+luau: 0.751 arm64, -O2; previous: build/squeeze-before
+load before: { 2.05 2.71 3.02 }
+load after: { 1.96 2.61 2.97 }

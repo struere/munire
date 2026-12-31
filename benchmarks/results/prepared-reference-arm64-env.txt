@@ -1,0 +1,7 @@
+date: 2026-12-31T03:27:26Z
+chip: Apple M1, 4P+4E
+macOS: 26.6.2 (25G83)
+power: Battery Power, low power mode 0
+luau: 0.751 arm64, -O2; against rbx-cryptography 6.1.0 (build/compat)
+load before: { 2.60 2.16 2.32 }
+load after: { 2.23 2.13 2.30 }

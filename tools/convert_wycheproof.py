@@ -106,8 +106,8 @@ def convert_hmac(json_name: str, out_name: str) -> None:
     (OUT_DIR / "vectors" / out_name).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def convert_hkdf() -> None:
-    data = json.loads((SRC_DIR / "hkdf_sha256_test.json").read_text(encoding="utf-8"))
+def convert_hkdf(json_name: str, out_name: str) -> None:
+    data = json.loads((SRC_DIR / json_name).read_text(encoding="utf-8"))
     lines = [HEADER, "return {"]
     for g in data["testGroups"]:
         for t in g["tests"]:
@@ -118,7 +118,45 @@ def convert_hkdf() -> None:
                 f"r = {q(t['result'])}, f = {q(flags)} }},"
             )
     lines.append("}")
-    (OUT_DIR / "vectors" / "wycheproof_hkdf_sha256.luau").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    (OUT_DIR / "vectors" / out_name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def convert_kmac(json_name: str, out_name: str) -> None:
+    data = json.loads((SRC_DIR / json_name).read_text(encoding="utf-8"))
+    lines = [HEADER, "return {"]
+    for g in data["testGroups"]:
+        assert g["tagSize"] % 8 == 0, f"non-byte-aligned tagSize: {g['tagSize']}"
+        ts = g["tagSize"] // 8
+        lines.append("\t{")
+        lines.append(f"\t\tts = {ts},")
+        lines.append("\t\ttests = {")
+        for t in g["tests"]:
+            flags = ",".join(t.get("flags", []))
+            custom = t.get("customization", g.get("customization"))
+            extra = f", customization = {q(custom)}" if custom is not None else ""
+            lines.append(
+                f"\t\t\t{{ id = {t['tcId']}, key = {q(t['key'])}, msg = {q(t['msg'])}, "
+                f"tag = {q(t['tag'])}{extra}, r = {q(t['result'])}, f = {q(flags)} }},"
+            )
+        lines.append("\t\t},")
+        lines.append("\t},")
+    lines.append("}")
+    (OUT_DIR / "vectors" / out_name).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _convert_all() -> None:
+    convert_ed25519()
+    convert_x25519()
+    convert_aead("aes_gcm_test.json", "wycheproof_aes_gcm.luau")
+    convert_aead("chacha20_poly1305_test.json", "wycheproof_chacha20_poly1305.luau")
+    convert_aead("xchacha20_poly1305_test.json", "wycheproof_xchacha20_poly1305.luau")
+    convert_hmac("hmac_sha256_test.json", "wycheproof_hmac_sha256.luau")
+    convert_hmac("hmac_sha384_test.json", "wycheproof_hmac_sha384.luau")
+    convert_hmac("hmac_sha512_test.json", "wycheproof_hmac_sha512.luau")
+    convert_hkdf("hkdf_sha256_test.json", "wycheproof_hkdf_sha256.luau")
+    convert_hkdf("hkdf_sha512_test.json", "wycheproof_hkdf_sha512.luau")
+    convert_kmac("kmac128_no_customization_test.json", "wycheproof_kmac128.luau")
+    convert_kmac("kmac256_no_customization_test.json", "wycheproof_kmac256.luau")
 
 
 def main() -> None:
@@ -126,15 +164,8 @@ def main() -> None:
     if "--check" in sys.argv[1:]:
         check()
         return
-    convert_ed25519()
-    convert_x25519()
-    convert_aead("aes_gcm_test.json", "wycheproof_aes_gcm.luau")
-    convert_aead("chacha20_poly1305_test.json", "wycheproof_chacha20_poly1305.luau")
-    convert_aead("xchacha20_poly1305_test.json", "wycheproof_xchacha20_poly1305.luau")
-    convert_hmac("hmac_sha256_test.json", "wycheproof_hmac_sha256.luau")
-    convert_hmac("hmac_sha512_test.json", "wycheproof_hmac_sha512.luau")
-    convert_hkdf()
-    print("Converted all 8 Wycheproof suites to tests/Spec/vectors/wycheproof_*.luau")
+    _convert_all()
+    print("Converted all 12 Wycheproof suites to tests/Spec/vectors/wycheproof_*.luau")
 
 
 def check() -> None:
@@ -148,14 +179,7 @@ def check() -> None:
 
     Path.write_text = capture  # type: ignore[method-assign]
     try:
-        convert_ed25519()
-        convert_x25519()
-        convert_aead("aes_gcm_test.json", "wycheproof_aes_gcm.luau")
-        convert_aead("chacha20_poly1305_test.json", "wycheproof_chacha20_poly1305.luau")
-        convert_aead("xchacha20_poly1305_test.json", "wycheproof_xchacha20_poly1305.luau")
-        convert_hmac("hmac_sha256_test.json", "wycheproof_hmac_sha256.luau")
-        convert_hmac("hmac_sha512_test.json", "wycheproof_hmac_sha512.luau")
-        convert_hkdf()
+        _convert_all()
     finally:
         Path.write_text = original  # type: ignore[method-assign]
     import shutil
@@ -172,9 +196,9 @@ def check() -> None:
         for path in written:
             formatted[path] = (Path(temp) / path.name).read_text(encoding="utf-8")
     stale = [path.name for path, data in formatted.items() if path.read_text(encoding="utf-8") != data]
-    if stale or len(written) != 8:
+    if stale or len(written) != 12:
         raise SystemExit(f"Wycheproof modules do not match the vendored JSON: {stale or len(written)}")
-    print("8 Wycheproof modules match the vendored JSON")
+    print("12 Wycheproof modules match the vendored JSON")
 
 
 if __name__ == "__main__":

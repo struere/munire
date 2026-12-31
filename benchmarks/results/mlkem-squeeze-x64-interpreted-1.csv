@@ -1,0 +1,28 @@
+ML-KEM-512: 16 keys agree in both directions, including implicit rejection
+ML-KEM-768: 16 keys agree in both directions, including implicit rejection
+ML-KEM-1024: 16 keys agree in both directions, including implicit rejection
+set,operation,library,median_us,q1_us,q3_us
+ML-KEM-512,key generation,munire,950.10,940.10,976.45
+ML-KEM-512,key generation,previous,995.70,987.90,1076.85
+ML-KEM-512,encapsulation,munire,965.70,955.25,1022.85
+ML-KEM-512,encapsulation,previous,1017.30,1006.45,1048.15
+ML-KEM-512,decapsulation,munire,1082.80,1066.55,1133.45
+ML-KEM-512,decapsulation,previous,1145.90,1122.60,1199.10
+ML-KEM-512,exchange,munire,3093.40,3045.80,3148.55
+ML-KEM-512,exchange,previous,3272.70,3236.50,3331.15
+ML-KEM-768,key generation,munire,1579.90,1552.20,1621.60
+ML-KEM-768,key generation,previous,1681.60,1665.45,1716.75
+ML-KEM-768,encapsulation,munire,1644.90,1619.40,1677.35
+ML-KEM-768,encapsulation,previous,1761.50,1748.20,1807.40
+ML-KEM-768,decapsulation,munire,1775.90,1734.40,1822.65
+ML-KEM-768,decapsulation,previous,1871.60,1845.50,1902.40
+ML-KEM-768,exchange,munire,4962.10,4870.30,5060.95
+ML-KEM-768,exchange,previous,5323.30,5251.55,5354.25
+ML-KEM-1024,key generation,munire,2465.00,2423.50,2490.70
+ML-KEM-1024,key generation,previous,2660.70,2621.95,2705.60
+ML-KEM-1024,encapsulation,munire,2551.80,2495.40,2600.20
+ML-KEM-1024,encapsulation,previous,2746.50,2706.10,2789.40
+ML-KEM-1024,decapsulation,munire,2713.10,2687.85,2781.75
+ML-KEM-1024,decapsulation,previous,2973.10,2924.00,3030.35
+ML-KEM-1024,exchange,munire,7674.20,7643.35,7780.00
+ML-KEM-1024,exchange,previous,8335.00,8269.70,8455.30

@@ -13,7 +13,10 @@ init ── Lite ── Envelope ── ChaCha20Poly1305
   │                       └──────── Quartic25519
   ├── X25519 ──────── ┘
   ├── Csprng ── ChaCha20Poly1305, Blake3, Native, Input
-  ├── AesGcm, Ascon, Blake2s, Blake3, Chaskey, Sha3, Sparkle, Xoodyak
+  ├── MlKem, MlDsa ─── Sha3, Input (init passes Csprng in)
+  │                     └── KeccakInterpreted
+  ├── AesGcm, Ascon, Blake2b, Blake2s, Blake3, Chaskey, Sha3, Sparkle, Xoodyak
+  ├── Sha256, Sha512 (also through Lite, for SHA-224 and SHA-384)
   └── Native, Input
 ```
 
@@ -104,7 +107,8 @@ several times cheaper than dividing and flooring.
 None of this may ever round by accident. `tools/gen_field25519.py` follows the largest
 possible limbs through every formula in `X25519` and `Edwards25519` and refuses to write the
 module if a sum could pass 2^53. The current worst case is 2^52.54. The bound for Poly1305
-is derived in a comment in its module.
+is derived in a comment in its module. `tools/gen_mlkem.py` does the same for ML-KEM's
+transforms; see [ML-KEM](#ml-kem).
 
 Darklua folds these constants into decimals. The minified build runs every spec again,
 which would fail if one lost a digit.
@@ -120,6 +124,11 @@ Roblox runs it. Compared with unwrapped additions, SHA-256 and BLAKE3 became 2.5
 times as fast in native code and 23% and 43% slower in the interpreter. The one-shot versions
 of both use the engine in Roblox anyway. A second set of kernels for the interpreter would
 double the code to audit.
+
+Keccak is the one exception. ML-KEM and ML-DSA also run on players' devices, most of which
+run Luau interpreted, and there Keccak takes over 80% of the time. Its second kernel comes
+from the same generator as the first, and SHA-3 measures which one to use. See
+[SHA-3](#sha-3).
 
 Other results worth keeping:
 
@@ -160,6 +169,44 @@ Other results worth keeping:
   instead of four `readu8` gained 7% natively and lost 16% interpreted, so it was not
   taken. See [Pass 13](../benchmarks/PASS13.md).
 
+## SHA-224, SHA-384, HMAC-SHA384 and HKDF-SHA512
+
+SHA-224 and SHA-384 are the SHA-256 and SHA-512 compression functions from other initial
+values, truncated. They share the existing kernels: `Sha256.reset224` and `Sha512.reset384`
+set the state, and the one-shot functions copy out the first 28 or 48 bytes and clear the
+rest of the final state, since HMAC hashes long keys with them. The SHA-384 hasher is a second
+class whose `update` shares SHA-512's absorption. Neither touches the compression functions,
+so SHA-256 and SHA-512 run the same code as before.
+
+HMAC-SHA384 uses the shared HMAC setup with a SHA-384 table, then truncates both the inner
+digest it feeds to the outer hash and the tag, as RFC 2104 requires. HKDF-SHA512 sets up the
+inner and outer HMAC states of the pseudorandom key once and reuses them for every output
+block. All of these live in `Hmac`, `Sha256` and `Sha512`, which `Lite` also loads, but
+`Lite` exports none of them.
+
+## KMAC
+
+KMAC128 and KMAC256 (SP 800-185) are cSHAKE128 and cSHAKE256 with the name `"KMAC"`. `Sha3`
+builds one buffer holding `bytepad(encode_string("KMAC") || encode_string(S), rate)`,
+`bytepad(encode_string(K), rate)`, the message and `right_encode(L)`, then hashes it with the
+existing sponge and the cSHAKE domain bits, suffix 0x04. That copies the message once, which
+keeps a single code path and reuses the generated permutation as it is. The buffer holds the
+key, so it is cleared before returning. Because `L` is hashed, a tag of each length is a
+different function, which is why the verifiers derive the length from the tag and refuse
+lengths outside 16 to 64 bytes.
+
+## BLAKE2b
+
+`src/Blake2b.luau` implements RFC 7693 with 64-bit words held as 32-bit halves, low half
+first. `tools/gen_blake2b.py` writes the twelve rounds unrolled across three functions of four
+rounds each, so that each stays small enough to compile as native code. The block, the
+sixteen work words and an exact-sum slot live in one module scratch buffer. A 64-bit addition
+adds the low halves exactly as doubles, with 2^52 added, and reads the carry back from the
+stored double, as SHA-512 does. A byte written between rounds keeps native code from holding
+message halves live. The 128-bit counter is four 32-bit limbs. The digest and key lengths go
+into the parameter block, so each output length is its own function. The scratch is cleared
+after every compression, and one-shot keyed hashing clears its padded key block.
+
 ## SHA-3
 
 SHA-3 and SHAKE share one Keccak-f[1600] permutation. Each lane holds its even bits
@@ -170,10 +217,47 @@ state starts as inverted zeros and absorbing by XOR keeps the inversion, so only
 squeezing undoes it. The final padding bit goes straight into the high bit of the last
 lane's odd word, and only the lanes up to the suffix byte are converted.
 
-The 24 rounds alternate between two 200-byte buffers. Writing theta's ten corrections
-to scratch and discarding cached loads between rows lets the permutation compile with
-zero stack slot spills on both a64 and x64_ms. Keeping the corrections in locals cost
-79 slot spills on x64_ms.
+The 24 rounds alternate between two 200-byte buffers. A five-input XOR computes
+each theta column parity. The two corrections for the last column stay in locals
+and the other eight use scratch. This reduces interpreter work while limiting
+register pressure. Keeping all ten corrections in locals slowed native SHA-3 on
+Windows x64. The earlier all-scratch kernel's spill counts do not describe this one.
+
+**Two kernels.** That buffer kernel suits native code, where a buffer access costs next to
+nothing. The interpreter pays a dispatch and a C call for each one, and the buffer kernel
+makes about 150 a round. `src/KeccakInterpreted.luau`, from the same generator, keeps all 50
+state words in locals for the 24 rounds and writes them back once. On a Core i7-12700F with
+Luau 0.751 at `-O2`, pinned, one permutation took 23.1 µs with it against 38.0 µs with the
+buffer kernel interpreted. Native code took 1.9 µs against 0.71 µs, because 50 live words do
+not fit in machine registers. The module is not marked `--!native`, so it takes none of
+Roblox's native code memory.
+
+The kernel is measured, not assumed. Roblox compiles natively only on servers and Android
+clients, and code past the native memory limit runs interpreted without warning, so no fixed
+choice suits every device. On first use, SHA-3 times two permutations of a zero probe state
+with each kernel, three times and interleaved, and keeps the faster. A tie keeps the buffer
+kernel. The probe holds no secret, both kernels run the same fixed steps for every state,
+and both give the same result, so a wrong pick would only cost speed.
+`tests/Spec/keccak.spec.luau` checks both kernels against FIPS 202 and against each other,
+through every SHA-3 entry point, under Lune and standalone, interpreted and native. The
+cleanup specs run with each kernel forced and with the pick.
+
+The locals kernel never copies the state into the second buffer. Its locals remain on the
+interpreter's stack after a call, like every other Luau value. See
+[Safe usage](SAFE_USAGE.md#side-channels-and-memory).
+
+**Squeezing public output.** Turning a lane back into bytes takes eight shift-and-mask swaps,
+50 library calls with the reads and writes. With the locals kernel picked, matrix sampling in
+ML-KEM and ML-DSA squeezes through `xofSqueezePublic` instead. Byte k of a lane interleaves
+nibble k of its even word with nibble k of its odd word, so `unpackPublic` in
+`src/KeccakInterpreted.luau` builds each output halfword from two entries of a 512-entry table
+that spreads a byte to the even bits. That takes 10 calls a lane. On an Apple M1 with
+Luau 0.751 at `-O2`, converting one 168-byte block took 2.0 µs this way against 7.6 µs with
+the swaps, interpreted. Native code took 0.48 µs against 0.13 µs, so it keeps the swaps. The
+table is indexed by the output, so only output that depends on nothing but a public seed goes
+through it. Every other squeeze, and every absorb, uses the swaps. The table is built on first
+use, so code whose Keccak runs natively never builds it. `tests/Spec/keccak.spec.luau` checks
+both squeezes against each other under each kernel, for every byte value at every position of a lane.
 
 For SHA3-256 on 64 KiB, interleaved lanes took 369 µs against 486 µs for low and
 high halves natively, and 24.94 ms against 34.00 ms interpreted. These are medians
@@ -299,6 +383,13 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
   reading all of them in a fixed order.
 - Only public verification data selects curve table entries directly.
 - Tags are compared without an early exit.
+- SHA-3 times its two Keccak kernels once, on a zero state, and keeps the faster. No secret
+  enters that timing, and both kernels run the same steps for every state.
+- ML-KEM never divides, takes a remainder of, branches on or indexes by a secret value.
+  Matrix sampling, which sees only public data, is the one loop whose length varies.
+- In the interpreter, matrix sampling in ML-KEM and ML-DSA reads its SHAKE128 output through
+  a lookup table indexed by that output. The output depends only on the public matrix seed.
+  Every other squeeze and every absorb uses fixed shifts and masks.
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
   slower. Use ChaCha20-Poly1305 instead. GHASH reads 8 KiB of nibble tables derived from
   the hash key. Inputs under 128 bytes instead use four 128-byte product planes indexed by
@@ -310,6 +401,116 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
   returns. This is best effort; see [Safe usage](SAFE_USAGE.md#side-channels-and-memory).
   `tests/Spec/aesgcm-cleanup.spec.luau` checks AES-GCM's scratch after every seal and open,
   and `tools/tests/aesgcm-cleanup.spec.luau` shows that it catches each omitted wipe.
+
+## ML-KEM
+
+`src/MlKem.luau` implements FIPS 203 from the standard. It requires only `Input` and
+`Sha3`, so a project can copy it with those two and one AEAD. `MlKem.create(random)` builds
+the three public tables around a function that returns fresh bytes. `init` passes
+`Csprng.system.nextBytes`, so the kernel never requires the generator. The module also
+exports the deterministic algorithms (`keyPair`, `encapsulate` with a given message,
+`decapsulate`) for the specs. The public tables offer no encapsulation that takes the
+caller's randomness.
+
+**Representation.** Arithmetic uses doubles holding exact integers. A transformed
+polynomial occupies 2,048 bytes. Sampled matrix entries and decoded key coefficients
+fit in unsigned 16-bit slots. Multiplication reads those slots as exact numbers. Products of two coefficients stay far below 2^53, so plain `*`
+and `+` are exact, and reduction can wait. Reduction modulo q = 3,329 is
+
+```text
+r = x - round(x * QINV) * q,   QINV = fl(1 / q),   round(y) = (y + 1.5 * 2^52) - 1.5 * 2^52
+```
+
+`fl(x * QINV)` differs from `x / q` by less than `|x / q| * 2^-52`. An integer `x / q` is
+never a half-integer, since `2x = (2k + 1) q` has an even left side and an odd right side,
+so it lies at least `1 / (2q)` from one. For `|x| < 2^50` the error is smaller, the rounding
+is exact and `r` is the centered residue in [-1664, 1664]. `Compress_d(x) = round(2^d x / q)
+mod 2^d` uses the same argument with `2^d * QINV`, exact because it is a power-of-two
+multiple, for `|x| < 2^(50 - d)`, followed by a mask. The result does not depend on which
+representative of `x` modulo q it is given, so compression takes unreduced values. Nothing
+divides or takes a remainder of a secret, which avoids the KyberSlash class of timing leak.
+`tests/Spec/mlkem-arith.spec.luau` runs these exact expressions over all of [-2^21, 2^21],
+every residue class near its boundaries at 2,000 magnitudes up to 2^50 and every input the
+kernels can give compression, interpreted and native, and
+`tools/tests/mlkem-source.spec.luau` checks that the module uses no other form and divides
+nothing but constants. Beyond the exhaustive ranges, exactness rests on the proof.
+
+FIPS 203, section 3.3, says that implementations shall not use floating-point arithmetic,
+because rounding errors can give wrong results. Luau has no integer type, so no Luau
+implementation can follow that wording. Here every value is an exact integer, products and
+sums are exact, and the only rounding steps are the two above, whose results the proof and
+tests show equal the integer definitions. The vectors agree, but this is not a validated
+implementation.
+
+**Transforms.** `tools/gen_mlkem.py` writes the forward and inverse NTT as two passes of
+16 coefficients held in locals. The first pass of the forward transform covers the four
+layers whose pairs lie 16 apart, with their 15 constants in the code. The second covers the
+three layers inside each run of 16, reading 7 constants per run from a 224-byte table.
+The first layer reduces its products, every pass ends with a reduction, and nothing else
+reduces. The inverse runs the same passes in reverse and folds the final scaling by
+128^-1 into its last layer. The generator follows the largest magnitude of every value
+through every step, using the actual constants, and refuses to write the module if one
+could reach 2^53 or a reduction could see 2^50 or more. Transform outputs are reduced, so
+the base-case products, at most 4,095 by 1,664 by 1,664, can be summed over a whole vector
+and reduced once, by the inverse transform as it loads them.
+
+**Sampling.** SHAKE128 absorbs the public matrix seed and indices with `xofStart`.
+Each `xofSqueezePublic` gives 168 bytes, exactly 14 groups of eight 12-bit candidates.
+Two overlapping 16-bit reads decode each three-byte pair. The output advances by
+two bytes for values below 3,329 and by zero otherwise. Only public data controls
+the offset and number of blocks. Noise still uses fixed masks and shifts.
+
+The sampler checks for completion after each group. A group starts with at most
+255 accepted values, so its final write can reach slot 262. Reserving 263 slots
+(526 bytes) at the end of the workspace covers that case. Multiplication reads
+only the first 256. The next entry overwrites them, and the entire allocation,
+including padding, is cleared before return. No expanded matrix survives a call, except in
+a prepared key (below).
+This saves 1,522 bytes per workspace compared with a 2,048-byte temporary.
+
+**Decapsulation.** The re-encrypted ciphertext is compared word by word, OR-ing the
+differences without an early exit. The result becomes a 0 or all-ones mask by arithmetic,
+which selects between K' and J(z || c) by XOR. A ciphertext of the right length that does
+not match gives J(z || c), as the standard requires.
+
+**Checks.** A public key or ciphertext comes from the other side, so a wrong length or a
+failed modulus check gives `nil`, in line with the rest of Munire. A secret key and a seed
+are the caller's own, so a wrong length raises. So does a failed hash check (FIPS 203,
+section 7.3): it means the caller's key is damaged, which is not something the other side
+can cause.
+
+**Cleanup.** Every buffer the module makes during a call, other than its results, is
+cleared before it returns, including those that held only public data, so the rule is easy
+to test. The public functions check every argument's type and length before they copy a
+string, and draw their randomness before copying anything, so an argument error or a random
+source that fails leaves nothing behind either. Its scratch, and the shared scratch of `Sha3`, is zero after every call.
+`tests/Spec/mlkem-cleanup.spec.luau` loads the modules with a recording `buffer` library and
+checks both after every operation, on every parameter set, interleaved, with each Keccak
+kernel. Its mutation check blanks each of the 38 wipes in turn and requires the check to fail.
+
+**Speed.** Keccak dominates. Interpreted, one permutation takes about 23 µs on a Core
+i7-12700F with the locals kernel. In an ML-KEM-768 exchange, that is 59% of the time,
+converting between bytes and lanes in absorbing and squeezing another 16%, and the transforms,
+products, sampling and packing about a fifth. Native, the permutation takes about 0.7 µs and
+the polynomial work about a third. Reading the matrix's SHAKE128 output through a table in the
+interpreter (see [SHA-3](#sha-3)) made interpreted ML-KEM 1.06 to 1.12 times as fast on an
+Apple M1 and 1.05 to 1.10 times on the i7-12700F, and left native code unchanged.
+rbx-cryptography's ML-KEM keeps the expanded matrix in its key objects between calls.
+Munire expands the matrix in every operation unless the caller prepares the public key.
+
+**Prepared public keys.** Expanding the matrix is about half of an encapsulation. `prepare`
+checks the key and does that work once, into one buffer of (k² + k) · 512 + 32 bytes. It holds
+the k² matrix entries in the order encryption reads them, the k decoded coefficient vectors
+of t, all as the 16-bit values `multiplyAdd` takes, and then H(ek). Each sampled entry may
+write 14 bytes past its slot, into the next one, which is written after it. The last entry's
+spill lands in the first slot of t, decoded after it. Encryption takes the buffer in place of
+the key, and gives the same results byte for byte. Everything in the buffer is computed from
+the public key alone, so keeping it keeps no secret, and it is never wiped. Encapsulation
+still draws m, derives K and r, and clears its scratch as before. The cleanup harness accepts
+exactly one kept buffer of that size from `prepare`, and the vector specs run every
+deterministic encapsulation through a prepared key as well. Decapsulation has no prepared
+form: its matrix comes from the public key inside the secret key, and a prepared object would
+then hold the secret key.
 
 ## Ed25519 verification
 
@@ -400,3 +601,117 @@ wraps with `bor(a + b, 0)`. An 80-byte module-level buffer holds the 48-byte sta
 without an early exit and wipes its output buffer on failure. `newEsch256()` holds back
 up to one full 16-byte block because full and padded final blocks use different domain
 separation constants (`M2` and `M1`).
+
+
+## ML-DSA
+
+`MlDsa` implements pure FIPS 204. The full entry point supplies the system generator.
+The 32-byte seed expands to a public matrix seed, a private sampling seed and a signing
+secret. Public signing hedges this secret with a fresh 32-byte draw and the message
+representative. The signed message starts with a zero byte, the one-byte context length
+and the context. Only the internal vector interface accepts caller-supplied randomness.
+
+### Exact arithmetic
+
+For q = 8,380,417, canonical coefficients are below 2^23 in magnitude. Products are
+below 2^46 and a dot product with at most seven terms stays below 2^49. Coefficients
+occupy 64-bit floating-point slots. `tools/gen_mldsa.py` propagates bounds through
+every butterfly, including the inverse scale, and requires every intermediate below
+2^53 and every reduction input below 2^50. With x below that latter bound in magnitude,
+each relative error in the reciprocal and multiplication is at most 2^-53.
+The absolute error is at most (2^-52 + 2^-106) times 2^50 / q, below 1/(2q). An integer divided by odd q stays
+at least 1/(2q) from a half-integer. Adding and subtracting 1.5 times 2^52 therefore
+rounds the quotient to the correct nearest integer. Subtracting its exact multiple
+of q gives the centered residue. The arithmetic spec also checks Decompose for every
+residue and both parameter choices.
+
+**Transforms.** Each pass of the forward NTT holds 16 coefficients in locals and applies
+four layers. One layer of butterflies comes first. The other three act on each half of
+eight as one linear map, a sum of the eight inputs times products of zetas modulo q, with
+shared partial sums and one reduction per output. The generator asserts the map's shape,
+and the bound checks cover the merged sums. The twiddle tables are stored as doubles.
+Reading them as 32-bit integers made the native transforms 1.5 to 1.75 times as slow. Signing
+computes each of cs1, cs2 and ct0 with `inttProduct`, which loads the coefficient-wise
+product into the inverse transform's first pass. The inverse transform's second pass
+reduces its inputs only at the four positions of each run of 16 whose first-pass bound
+needs it. The generator checks the other twelve without that reduction. Since q is odd,
+the centered residue is unique, so these changes produce bit-identical outputs. The ML-DSA
+spec compares all three transforms with Algorithms 41 and 42 using exact remainders.
+
+### Sampling and cleanup
+
+Matrix rejection sampling uses public bytes, so in the interpreter it squeezes them through
+the table described under [SHA-3](#sha-3). Each 24-byte group yields eight 23-bit
+candidates from six words. Every candidate is written, and the output advances only past
+one below q. The count is tested once per group, so up to seven values land past the
+polynomial. Each caller leaves 56 bytes there that it overwrites or wipes later. Signing
+samples the matrix before unpacking the secret vectors that follow it. For private sampling we use the bounded
+option in [FIPS 204 Appendix C](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf#page=62).
+RejBoundedPoly examines 512 bytes and SampleInBall takes eight sign bytes and 256
+candidates. Each accepted candidate carries the count of earlier rejects. Fixed passes
+move it left by each set bit of that count, lowest first. After processing strides
+through d, position equals accepted rank plus the rejected count rounded down to a
+multiple of 2d. That count never decreases with rank, so destinations remain distinct.
+Every pass reads both possible sources at public offsets. Each 32-bit load handles
+two 16-bit lanes. A bounded-noise candidate uses six payload bits and ten distance
+bits, and a challenge position uses eight of each. Multiplying the two selected
+bits at offsets 0 and 16 by 65,535 yields disjoint masks with maximum 2^32 - 1.
+After stride d all later moves are multiples of 2d. In an array of n entries,
+positions at or above n - 2d + the required prefix length cannot reach that prefix,
+so the loop skips that suffix using only public bounds. For strides of 4 to 16 bytes the
+loop walks each residue class in order. The word it reads as the second source is
+carried as the first source of the next step, since nothing writes it in between. The
+offsets are unchanged. This saves a load and a mask per word when interpreted. Native
+code gains only for these short strides.
+
+The signing challenge represents 0, 1 and -1 as two-bit fields 0, 1 and 3, in 16 local
+words rather than a buffer. Each swap updates all 16 words through masks, which come from
+shifting bit q of a one-hot word to bit 31 and back. It writes the displaced coefficient
+at the public loop index, choosing that word by a branch on the index.
+Verification validates all hint delimiters, positions and padding before reading
+the sparse list directly. Only hinted positions need the sign of the low part.
+For the raw difference between a canonical coefficient and its high multiple,
+a value above (q - 1)/2 wraps to a negative low part.
+
+### Prepared public keys
+
+`prepare` expands a public key once for repeated verification: the k · l matrix entries, the
+k rows of NTT(t1 · 2^d) and tr = H(pk, 64). Matrix entries come from rejection sampling and
+lie in [0, q), with q = 8,380,417 < 2^23. Transform outputs lie in [-4,190,208, 4,190,208].
+A 32-bit float holds every integer up to 2^24 in magnitude exactly, so the buffer stores each
+value as one, 1,024 bytes a polynomial, (k · l + k) · 1,024 + 64 bytes in all: 20,544,
+36,928 and 65,600 bytes. In `f64` it would take about twice as much. `readf32` returns the
+same double that was stored. The ML-DSA spec reads every stored value back and checks that it
+is an integer in its range.
+
+`preparedRow` computes a whole row of A · NTT(z) − NTT(c) · NTT(t1 · 2^d) in one pass. It
+uses the same terms as the unprepared path, which adds the products one at a time and then
+subtracts. Each matrix product is below 2^23 · 2^22 = 2^45, so seven of them and the
+challenge term stay below 2^48. Every partial sum is an exact integer below 2^53, so the
+order of the additions cannot change the result. The row then goes to `intt` unchanged.
+Verification with a prepared key samples nothing, transforms no t1 row and hashes no public
+key. On an Apple M1 that made ML-DSA-65 verification about six times as fast interpreted and
+four times native, and on the i7-12700F 6.5 and 4.2 times. Signing has no prepared form, since its object would hold the secret key.
+Every value in the buffer comes from the public key, so it is kept, not wiped.
+
+### Signing workspace and hints
+
+Once the matrix product is complete, the transform of y can hold z. Each consumed
+row of w can hold ct0 and then the hints. A single polynomial suffices for the
+successive cs2 rows. For ML-DSA-65 these changes save 32 KiB of signing workspace.
+The z, low-part and ct0 norm flags accumulate during the existing full scans.
+
+On an accepted attempt, r0 = LowBits(w - cs2) has absolute value strictly below
+gamma2 - beta. Each coefficient of cs2 has magnitude at most tau times eta = beta,
+so adding cs2 stays strictly inside the same rounding interval. Thus the stored
+HighBits(w) equals HighBits(w - cs2). Adding ct0 changes the high part exactly when
+r0 + ct0 falls outside (-gamma2, gamma2], except that the interval for high part
+zero also includes -gamma2 at the modulus wrap. Since |ct0| < gamma2, this sum
+cannot skip an interval. The implementation evaluates both boundaries with integer
+masks on every attempt. Hints from rejected attempts are never serialized.
+
+Insufficient samples cause an error after cleanup in key generation or signing, and
+`false` in verification. Each signing attempt evaluates all norm and hint checks before
+the retry decision. Only accepted hints are serialized. Signing time varies with the
+number of attempts. The secret-key range check reports one aggregate result. Neither
+these source precautions nor the cleanup harness prove runtime timing or erasure.

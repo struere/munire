@@ -1,0 +1,43 @@
+set,operation,library,median_us,q1_us,q3_us
+ML-KEM-512,key generation,munire,927.13,922.94,929.06
+ML-KEM-512,key generation,reference,1513.67,1508.19,1534.81
+ML-KEM-512,encapsulation,munire,968.04,956.75,990.19
+ML-KEM-512,encapsulation,reference,1521.58,1501.81,1572.92
+ML-KEM-512,decapsulation,munire,1078.88,1071.48,1100.06
+ML-KEM-512,decapsulation,reference,1926.79,1907.44,1943.08
+ML-KEM-512,exchange,munire,2954.75,2935.08,2987.40
+ML-KEM-512,exchange,reference,4936.04,4903.42,4967.21
+ML-KEM-512,key preparation,munire,526.87,525.94,529.52
+ML-KEM-512,key preparation,reference,1004.46,1002.50,1007.12
+ML-KEM-512,encapsulation with kept key,munire,437.08,434.17,444.56
+ML-KEM-512,encapsulation with kept key,reference,514.46,510.81,520.67
+ML-KEM-512,decapsulation with kept key,munire,1062.79,1060.21,1077.21
+ML-KEM-512,decapsulation with kept key,reference,894.46,892.27,900.17
+ML-KEM-768,key generation,munire,1475.08,1469.90,1494.77
+ML-KEM-768,key generation,reference,2461.96,2450.94,2491.15
+ML-KEM-768,encapsulation,munire,1564.58,1560.77,1576.19
+ML-KEM-768,encapsulation,reference,2560.62,2550.52,2579.31
+ML-KEM-768,decapsulation,munire,1702.50,1695.81,1711.62
+ML-KEM-768,decapsulation,reference,3118.71,3106.48,3127.73
+ML-KEM-768,exchange,munire,4788.37,4744.60,4817.75
+ML-KEM-768,exchange,reference,8145.50,8126.25,8247.37
+ML-KEM-768,key preparation,munire,1041.62,1027.94,1053.33
+ML-KEM-768,key preparation,reference,2012.63,1988.60,2026.08
+ML-KEM-768,encapsulation with kept key,munire,547.50,544.13,550.83
+ML-KEM-768,encapsulation with kept key,reference,577.21,573.12,581.96
+ML-KEM-768,decapsulation with kept key,munire,1718.96,1703.04,1730.42
+ML-KEM-768,decapsulation with kept key,reference,1121.54,1116.42,1134.77
+ML-KEM-1024,key generation,munire,2317.54,2308.69,2341.60
+ML-KEM-1024,key generation,reference,3955.12,3935.56,3978.31
+ML-KEM-1024,encapsulation,munire,2423.88,2410.63,2443.37
+ML-KEM-1024,encapsulation,reference,4054.96,4034.96,4085.81
+ML-KEM-1024,decapsulation,munire,2597.17,2590.58,2604.10
+ML-KEM-1024,decapsulation,reference,4796.29,4779.33,4814.08
+ML-KEM-1024,exchange,munire,7380.88,7323.52,7485.75
+ML-KEM-1024,exchange,reference,12857.21,12790.75,13047.04
+ML-KEM-1024,key preparation,munire,1703.21,1697.92,1743.85
+ML-KEM-1024,key preparation,reference,3326.71,3311.19,3364.69
+ML-KEM-1024,encapsulation with kept key,munire,726.08,722.62,742.50
+ML-KEM-1024,encapsulation with kept key,reference,738.21,735.83,756.98
+ML-KEM-1024,decapsulation with kept key,munire,2792.46,2779.27,2826.23
+ML-KEM-1024,decapsulation with kept key,reference,1574.25,1553.33,1598.83

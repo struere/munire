@@ -1,0 +1,37 @@
+set,operation,library,median_us,q1_us,q3_us
+ML-DSA-44,key generation,munire,316.04,311.58,319.46
+ML-DSA-44,key generation,reference,86.54,86.29,88.71
+ML-DSA-44,signing,munire,377.54,372.42,390.42
+ML-DSA-44,signing,reference,186.21,183.33,195.33
+ML-DSA-44,verification,munire,143.29,142.58,144.96
+ML-DSA-44,verification,reference,86.92,86.75,88.67
+ML-DSA-44,signing with kept key,munire,378.83,374.08,383.71
+ML-DSA-44,signing with kept key,reference,116.75,115.00,117.46
+ML-DSA-44,key preparation,munire,103.21,101.58,105.79
+ML-DSA-44,key preparation,reference,65.67,65.29,67.58
+ML-DSA-44,verification with kept key,munire,47.83,46.71,49.79
+ML-DSA-44,verification with kept key,reference,21.50,21.25,21.58
+ML-DSA-65,key generation,munire,469.21,463.33,476.33
+ML-DSA-65,key generation,reference,151.75,150.71,153.50
+ML-DSA-65,signing,munire,919.21,910.62,930.96
+ML-DSA-65,signing,reference,401.00,396.13,404.62
+ML-DSA-65,verification,munire,237.54,237.13,240.21
+ML-DSA-65,verification,reference,146.25,145.96,150.04
+ML-DSA-65,signing with kept key,munire,916.17,907.25,926.08
+ML-DSA-65,signing with kept key,reference,274.21,273.25,278.17
+ML-DSA-65,key preparation,munire,183.83,183.50,186.04
+ML-DSA-65,key preparation,reference,117.33,117.17,121.17
+ML-DSA-65,verification with kept key,munire,58.46,58.25,59.29
+ML-DSA-65,verification with kept key,reference,26.04,26.00,26.13
+ML-DSA-87,key generation,munire,724.25,719.83,734.13
+ML-DSA-87,key generation,reference,252.88,252.67,257.33
+ML-DSA-87,signing,munire,798.25,796.00,804.79
+ML-DSA-87,signing,reference,418.29,413.33,421.42
+ML-DSA-87,verification,munire,393.62,392.71,396.04
+ML-DSA-87,verification,reference,245.50,245.17,250.00
+ML-DSA-87,signing with kept key,munire,824.12,813.75,833.88
+ML-DSA-87,signing with kept key,reference,205.08,202.08,207.38
+ML-DSA-87,key preparation,munire,336.58,335.87,339.79
+ML-DSA-87,key preparation,reference,215.42,214.38,220.96
+ML-DSA-87,verification with kept key,munire,80.79,79.79,82.08
+ML-DSA-87,verification with kept key,reference,34.67,34.58,34.75

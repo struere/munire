@@ -92,6 +92,12 @@ def rounds(mode="be", indent="\t\t", load_first_16=True):
     return "\n".join(indent + line for line in lines)
 
 
+# FIPS 180-4, section 5.3.2: the low 32 bits of the first 64 fractional bits of the square
+# roots of the 9th to 16th primes.
+INITIAL_224 = (0xC1059ED8, 0x367CD507, 0x3070DD17, 0xF70E5939, 0xFFC00B31, 0x68581511, 0x64F98FA7, 0xBEFA4FA4)
+assert INITIAL_224 == tuple(__import__("math").isqrt(p << 128) & 0xFFFFFFFF for p in primes(16)[8:])
+
+
 def initial_writes():
     return "\n".join(f"\twriteu32(state, {i * 4}, 0x{v:08x})" for i, v in enumerate(INITIAL_STATE))
 
@@ -131,6 +137,11 @@ end
 -- Makes `state` the one before any input.
 local function reset(state: buffer)
 @INITIAL_WRITES@
+end
+
+-- Makes `state` the one before any SHA-224 input (FIPS 180-4, section 5.3.2).
+local function reset224(state: buffer)
+@INITIAL_WRITES_224@
 end
 
 -- Public SHA-256 leaves this zero. HKDF may reuse it between raw finalizations
@@ -293,6 +304,22 @@ local function hash(data: buffer): buffer
 	return state
 end
 
+-- Hashes `data` in one call with SHA-224: the same compression from other initial values,
+-- returning the first 28 bytes of the final state.
+local function hash224(data: buffer): buffer
+	local state = buffer.create(DIGEST_SIZE)
+	reset224(state)
+	local size = buffer.len(data)
+	local whole = size - size % BLOCK_SIZE
+	if whole > 0 then
+		compress(state, data, 0, whole // BLOCK_SIZE)
+	end
+	pad(state, data, whole, size - whole, size)
+	local out = buffer.create(28)
+	buffer.copy(out, 0, state, 0, 28)
+	return out
+end
+
 return table.freeze({
 	compress = compress,
 	reset = reset,
@@ -302,6 +329,7 @@ return table.freeze({
 	absorb = absorb,
 	close = close,
 	hash = hash,
+	hash224 = hash224,
 	new = new,
 })
 """
@@ -314,6 +342,7 @@ def main():
         "@STATE_WRITES@": "\n".join(
             f"\t\twriteu32(state, {i * 4}, bor(readu32(state, {i * 4}) + {v}, 0))" for i, v in enumerate("abcdefgh")
         ),
+        "@INITIAL_WRITES_224@": "\n".join(f"\twriteu32(state, {i * 4}, 0x{v:08x})" for i, v in enumerate(INITIAL_224)),
         "@INITIAL_WRITES@": initial_writes(),
         "@WIPE_TAIL@": "\n".join(f"\twritef64(tail, {i}, 0)" for i in range(0, 64, 8)),
         "@WIPE_SECOND@": "\n".join(f"\t\twritef64(tail, {i}, 0)" for i in range(64, 128, 8)),

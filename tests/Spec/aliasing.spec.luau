@@ -93,8 +93,11 @@ local pubB = Munire.x25519.publicKey(privB)
 
 -- 1. One-shot hashes ------------------------------------------------------------------------
 local hashFns: { { name: string, fn: (Munire.Bytes) -> buffer } } = {
+	{ name = "sha224", fn = Munire.sha224 },
 	{ name = "sha256", fn = Munire.sha256 },
+	{ name = "sha384", fn = Munire.sha384 },
 	{ name = "sha512", fn = Munire.sha512 },
+	{ name = "blake2b", fn = Munire.blake2b },
 	{ name = "blake2s", fn = Munire.blake2s },
 	{ name = "blake3", fn = Munire.blake3 },
 	{ name = "asconHash256", fn = Munire.asconHash256 },
@@ -113,7 +116,13 @@ end
 -- 2. Streaming Hasher digest ----------------------------------------------------------------
 local hasherCtors: { { name: string, ctor: () -> Munire.Hasher, ref: (Munire.Bytes) -> buffer } } = {
 	{ name = "newSha256", ctor = Munire.newSha256, ref = Munire.sha256 },
+	{ name = "newSha384", ctor = Munire.newSha384, ref = Munire.sha384 },
 	{ name = "newSha512", ctor = Munire.newSha512, ref = Munire.sha512 },
+	{
+		name = "newBlake2b",
+		ctor = Munire.newBlake2b :: () -> Munire.Hasher,
+		ref = Munire.blake2b :: (Munire.Bytes) -> buffer,
+	},
 	{ name = "newBlake2s", ctor = Munire.newBlake2s, ref = Munire.blake2s },
 	{ name = "newBlake3", ctor = Munire.newBlake3, ref = Munire.blake3 },
 	{ name = "newAsconHash256", ctor = Munire.newAsconHash256, ref = Munire.asconHash256 },
@@ -192,6 +201,42 @@ for _, len in { 0, 1, 32, 33, 64 } do
 		end
 	)
 end
+checkBufferOp(
+	"hmacSha384(80, 130) long key",
+	{ { buf = key80, name = "key" }, { buf = msg130, name = "message" } },
+	function()
+		return Munire.hmacSha384(key80, msg130)
+	end
+)
+for _, len in { 0, 1, 64, 65, 129 } do
+	checkBufferOp(
+		`hkdfSha512(len={len})`,
+		{ { buf = key32, name = "ikm" }, { buf = salt, name = "salt" }, { buf = info, name = "info" } },
+		function()
+			return Munire.hkdfSha512(key32, salt, info, len)
+		end
+	)
+end
+checkBufferOp("blake2bKeyed(32, 130)", { { buf = key32, name = "key" }, { buf = msg130, name = "message" } }, function()
+	return Munire.blake2bKeyed(key32, msg130, 32)
+end)
+for _, entry in
+	{
+		{ name = "kmac128", fn = Munire.kmac128 },
+		{ name = "kmac256", fn = Munire.kmac256 },
+	}
+do
+	checkBufferOp(
+		`{entry.name}(32, 130)`,
+		{ { buf = key32, name = "key" }, { buf = msg130, name = "message" }, { buf = info, name = "customization" } },
+		function()
+			return entry.fn(key32, msg130, 40, info)
+		end
+	)
+end
+checkBufferOp("hkdfSha512 self-alias", { { buf = key32, name = "shared" } }, function()
+	return Munire.hkdfSha512(key32, key32, key32, 100)
+end)
 -- Self-aliasing: same buffer passed for key/message and ikm/salt/info.
 checkBufferOp("hmacSha256 self-alias", { { buf = key32, name = "shared" } }, function()
 	return Munire.hmacSha256(key32, key32)
@@ -351,6 +396,70 @@ checkBufferOp("x25519.sharedSecret self-alias", { { buf = pubB, name = "shared" 
 	return assert(Munire.x25519.sharedSecret(pubB, pubB))
 end)
 
+-- 9b. ML-KEM & ML-DSA -----------------------------------------------------------------------
+local seed64 = pattern(64, 71)
+for _, entry in
+	{
+		{ name = "mlkem512", kem = Munire.mlkem512 },
+		{ name = "mlkem768", kem = Munire.mlkem768 },
+		{ name = "mlkem1024", kem = Munire.mlkem1024 },
+	}
+do
+	local kemPk, kemSk = entry.kem.keyPairFromSeed(seed64)
+	checkBufferOp(`{entry.name}.keyPairFromSeed pk`, { { buf = seed64, name = "seed" } }, function()
+		local pk = entry.kem.keyPairFromSeed(seed64)
+		return pk
+	end)
+	checkBufferOp(`{entry.name}.keyPairFromSeed sk`, { { buf = seed64, name = "seed" } }, function()
+		local _, sk = entry.kem.keyPairFromSeed(seed64)
+		return sk
+	end)
+	local ct, expectedSecret = entry.kem.encapsulate(kemPk)
+	assert(ct and expectedSecret)
+	checkBufferOp(
+		`{entry.name}.decapsulate`,
+		{ { buf = kemSk, name = "secretKey" }, { buf = ct, name = "ciphertext" } },
+		function()
+			local recovered = assert(entry.kem.decapsulate(kemSk, ct))
+			assertBufEq(recovered, expectedSecret, `{entry.name}.decapsulate`)
+			return recovered
+		end
+	)
+end
+
+for _, entry in
+	{
+		{ name = "mldsa44", dsa = Munire.mldsa44 },
+		{ name = "mldsa65", dsa = Munire.mldsa65 },
+		{ name = "mldsa87", dsa = Munire.mldsa87 },
+	}
+do
+	local dsaPk, dsaSk = entry.dsa.keyPairFromSeed(seed32)
+	checkBufferOp(`{entry.name}.keyPairFromSeed pk`, { { buf = seed32, name = "seed" } }, function()
+		local pk = entry.dsa.keyPairFromSeed(seed32)
+		return pk
+	end)
+	checkBufferOp(`{entry.name}.keyPairFromSeed sk`, { { buf = seed32, name = "seed" } }, function()
+		local _, sk = entry.dsa.keyPairFromSeed(seed32)
+		return sk
+	end)
+	local skSnap, msgSnap, ctxSnap = clone(dsaSk), clone(msg130), clone(custom)
+	local sig1 = entry.dsa.sign(dsaSk, msg130, custom)
+	local sig2 = entry.dsa.sign(dsaSk, msg130, custom)
+	assert(sig1 ~= sig2 and buffer.tostring(sig1) ~= buffer.tostring(sig2), `{entry.name}.sign hedged`)
+	assertBufEq(dsaSk, skSnap, `{entry.name}.sign mutated secretKey`)
+	assertBufEq(msg130, msgSnap, `{entry.name}.sign mutated message`)
+	assertBufEq(custom, ctxSnap, `{entry.name}.sign mutated context`)
+	local sig2Copy = clone(sig2)
+	buffer.fill(sig1, 0, 0xCC)
+	assertBufEq(sig2, sig2Copy, `{entry.name}.sign overwriting sig1 altered sig2`)
+	assert(entry.dsa.verify(dsaPk, msg130, sig2, custom))
+	-- Self-alias: same buffer passed for message and context.
+	local selfSig = entry.dsa.sign(dsaSk, custom, custom)
+	assert(entry.dsa.verify(dsaPk, custom, selfSig, custom))
+	assertBufEq(custom, ctxSnap, `{entry.name}.sign self-alias mutated shared buffer`)
+end
+
 -- 10. Encoding functions --------------------------------------------------------------------
 local E = Munire.encoding
 do
@@ -416,10 +525,21 @@ do
 	local refEdSig = hex(Munire.ed25519.sign(seed32, msg130))
 	local refXPub = hex(Munire.x25519.publicKey(privA))
 	local refXSecret = hex(assert(Munire.x25519.sharedSecret(privA, pubB)))
+	local refSha3_256 = hex(Munire.sha3_256(msg130))
+	local refSha3_512 = hex(Munire.sha3_512(msg130))
+	local refKmac256 = hex(Munire.kmac256(key32, msg130, 32, custom))
+	local kemPk, kemSk = Munire.mlkem768.keyPairFromSeed(seed64)
+	local kemCt, kemShared = Munire.mlkem768.encapsulate(kemPk)
+	assert(kemCt and kemShared)
+	local refKemShared = hex(kemShared)
+	local dsaPk, dsaSk = Munire.mldsa65.keyPairFromSeed(seed32)
+	local refDsaPk = hex(dsaPk)
 
-	-- Interleave HKDF between two HMACs and stream hashers.
+	-- Interleave HKDF between two HMACs and stream hashers (including SHA-3).
 	local s256 = Munire.newSha256()
 	local s512 = Munire.newSha512()
+	local s3_256 = Munire.newSha3_256()
+	local s3_512 = Munire.newSha3_512()
 	local sb2 = Munire.newBlake2s()
 	local sb3 = Munire.newBlake3()
 	local sa = Munire.newAsconHash256()
@@ -432,6 +552,8 @@ do
 
 	s256:update(p1)
 	s512:update(p1)
+	s3_256:update(p1)
+	s3_512:update(p1)
 	sb2:update(p1)
 	sb3:update(p1)
 	sa:update(p1)
@@ -474,9 +596,16 @@ do
 	assert(Munire.schwaemm256128.open(key16, nonce32, badSealed, aad) == nil)
 	assert(Munire.decrypt(key32, badSealed, aad) == nil)
 	assert(not Munire.ed25519.verify(edp, msg130, buffer.create(64)))
+	local ikemDec = assert(Munire.mlkem768.decapsulate(kemSk, kemCt))
+	local idsaPk = Munire.mldsa65.keyPairFromSeed(seed32)
+	local idsaSig = Munire.mldsa65.sign(dsaSk, msg130, custom)
+	local ikmac = Munire.kmac256(key32, msg130, 32, custom)
+	assert(not Munire.mldsa65.verify(dsaPk, msg130, buffer.create(3309), custom))
 
 	s256:update(p2)
 	s512:update(p2)
+	s3_256:update(p2)
+	s3_512:update(p2)
 	sb2:update(p2)
 	sb3:update(p2)
 	sa:update(p2)
@@ -518,6 +647,12 @@ do
 	assert(hex(sa:digest()) == refAsconHash, "interleaved newAsconHash256")
 	assert(hex(sx:digest()) == refXoodyakHash, "interleaved newXoodyakHash")
 	assert(hex(se:digest()) == refEsch256, "interleaved newEsch256")
+	assert(hex(s3_256:digest()) == refSha3_256, "interleaved newSha3_256")
+	assert(hex(s3_512:digest()) == refSha3_512, "interleaved newSha3_512")
+	assert(hex(ikemDec) == refKemShared, "interleaved mlkem768.decapsulate")
+	assert(hex(idsaPk) == refDsaPk, "interleaved mldsa65.keyPairFromSeed")
+	assert(Munire.mldsa65.verify(dsaPk, msg130, idsaSig, custom), "interleaved mldsa65.sign/verify")
+	assert(hex(ikmac) == refKmac256, "interleaved kmac256")
 end
 
 print("aliasing spec passed")

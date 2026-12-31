@@ -128,6 +128,59 @@ local verified: boolean = ed.verify(publicKey, text, signature)
 local x: Munire.X25519 = Munire.x25519
 local shared: buffer? = x.sharedSecret(raw, x.publicKey(raw))
 
+local digests: { buffer } = {
+	Munire.sha224(text),
+	Munire.sha384(raw),
+	Munire.hmacSha384(raw, text),
+	Munire.hkdfSha512(raw, nil, "purpose", 64),
+	Munire.blake2b(text),
+	Munire.blake2b(raw, 32),
+	Munire.blake2bKeyed(raw, text),
+	Munire.blake2bKeyed(raw, text, 32),
+	Munire.kmac128(raw, text, 32),
+	Munire.kmac256(raw, text, 64, "custom"),
+}
+local macsValid: boolean = Munire.verifyHmacSha384(raw, text, raw)
+	and Munire.verifyBlake2bKeyed(raw, text, raw)
+	and Munire.verifyKmac128(raw, text, raw)
+	and Munire.verifyKmac256(raw, text, raw, "custom")
+local wideHasher: Munire.Hasher = Munire.newSha384()
+local blakeHasher: Munire.Hasher = Munire.newBlake2b(32)
+wideHasher:update(text)
+blakeHasher:update(Munire.newBlake2b():digest())
+
+local kems: { Munire.Kem } = { Munire.mlkem512, Munire.mlkem768, Munire.mlkem1024 }
+for _, kem in kems do
+	local kemPublic: buffer, kemSecret: buffer = kem.generateKeyPair()
+	local seeded: buffer = kem.keyPairFromSeed(raw)
+	local kemCiphertext: buffer?, kemShared: buffer? = kem.encapsulate(kemPublic)
+	if kemCiphertext then
+		local recovered: buffer? = kem.decapsulate(kemSecret, kemCiphertext)
+		print(seeded, kemShared, recovered)
+	end
+	local encapsulator: Munire.Encapsulator? = kem.prepare(kemPublic)
+	if encapsulator then
+		local preparedCiphertext: buffer, preparedShared: buffer = encapsulator()
+		print(preparedCiphertext, preparedShared)
+	end
+end
+
+local dsas: { Munire.Dsa } = { Munire.mldsa44, Munire.mldsa65, Munire.mldsa87 }
+for _, dsa in dsas do
+	local dsaPublic: buffer, dsaSecret: buffer = dsa.generateKeyPair()
+	local dsaSeedPublic: buffer, dsaSeedSecret: buffer = dsa.keyPairFromSeed(raw)
+	local sigNoCtx: buffer = dsa.sign(dsaSecret, text)
+	local sigWithCtx: buffer = dsa.sign(dsaSeedSecret, raw, "context")
+	local okNoCtx: boolean = dsa.verify(dsaPublic, text, sigNoCtx)
+	local okWithCtx: boolean = dsa.verify(dsaSeedPublic, raw, sigWithCtx, "context")
+	print(okNoCtx, okWithCtx)
+	local verifier: Munire.DsaVerifier? = dsa.prepare(dsaPublic)
+	if verifier then
+		local okPrepared: boolean = verifier(text, sigNoCtx) and verifier(raw, sigWithCtx, "context")
+		print(okPrepared)
+	end
+end
+
 local encoding: Munire.Encoding = Munire.encoding
 local encoded: string = encoding.hex(raw) .. encoding.base64(text) .. encoding.base64url(raw)
 local decoded: { buffer } = { encoding.unhex("00"), encoding.unbase64(""), encoding.unbase64url("") }

@@ -70,8 +70,9 @@ share a key.
   Put the context in it, such as the player, the purpose and a format version, so that
   sealed data cannot be moved from one place to another. The receiver must supply the same
   bytes.
-- **Nothing detects replay or old data on its own.** A valid `decrypt`, HMAC, Chaskey-12,
-  keyed BLAKE3 or Ed25519 result shows only who produced the bytes, not that they are new.
+- **Nothing detects replay or old data on its own.** A valid `decrypt`, HMAC, KMAC,
+  Chaskey-12, keyed BLAKE2b, keyed BLAKE3 or Ed25519 result shows only who produced the
+  bytes, not that they are new.
   Put a version, sequence number, timestamp or request ID in the authenticated bytes, check
   it, and remember what you have accepted.
 - If replacing a stored value with an earlier copy matters, for example a balance, keep a
@@ -80,6 +81,68 @@ share a key.
   protocol, an attacker can sit between the two sides. Never use a raw shared secret as a
   cipher key. Run it through a KDF that binds both public keys, as in the
   [X25519 example](API.md#x25519).
+
+## Algorithm migration
+
+For sensitive applications, treat Ed25519 and X25519 as legacy when planning for
+quantum threats. Existing classical integrations remain supported. For new designs,
+consider ML-DSA-65 for signatures and ML-KEM-768 for key establishment. Provision
+trusted verification keys independently. Keep signing keys on the server and use
+separate keys for each algorithm. Include a protocol-specific context in signatures.
+
+The legacy designation and parameter choices are Munire guidance. Plan migrations
+using [NIST IR 8547](https://csrc.nist.gov/pubs/ir/8547/final) and
+[NIST SP 800-131A Rev. 2](https://csrc.nist.gov/pubs/sp/800/131/a/r2/final).
+[Revision 3](https://csrc.nist.gov/pubs/sp/800/131/a/r3/ipd) is a draft.
+[FIPS 205](https://csrc.nist.gov/pubs/fips/205/final) specifies SLH-DSA, a distinct
+hash-based signature algorithm outside Munire's current API.
+
+Pin the API with `Munire.v1`. Define the protocol version and algorithm identifiers
+separately and authenticate them along with the transcript. Reject unsupported versions
+and never retry failed verification under a weaker algorithm. A KEM exchange changes
+the message flow compared with X25519. Plan a coordinated migration on both peers.
+
+ML-DSA signing retries a variable number of times. Budget CPU time for synchronous
+calls and rate-limit requests. Neither fixed sampling budgets nor explicit buffer
+wipes guarantee constant time or complete erasure in Luau. Munire remains unaudited.
+
+## Key encapsulation
+
+ML-KEM gives two sides a shared secret that a future quantum computer should not recover from
+what they sent. Like the rest of Munire it is experimental and **unaudited**: it passes NIST's
+ACVP and Wycheproof vectors and matches two other implementations, but no expert has
+reviewed it.
+
+- **An unauthenticated exchange does not stop someone who can change messages in transit.**
+  ML-KEM proves nothing about who sent a public key or a ciphertext. An attacker on the path
+  can give each side its own public key or ciphertext and read everything. Authenticate the
+  exchange: pin the server's long-term public key in the client, or sign the public key or
+  the transcript, within a reviewed protocol. Nothing protects a secret from the client that
+  holds it, or from code running in the same Luau VM.
+- **Derive keys, do not reuse the secret.** The 32-byte secret may key one AEAD directly.
+  When it feeds more than one key, such as one per direction or a cipher and a MAC, pass it
+  through `hkdfSha256` with an `info` that names your protocol and its version and includes
+  the public key and ciphertext, as in the [ML-KEM example](API.md#ml-kem). Never use the same
+  derived key and nonce for both directions.
+- **An altered ciphertext is not an error.** `decapsulate` returns an unrelated secret for a
+  ciphertext of the right length that does not re-encrypt to itself, such as one that was
+  changed or made for another key. That is what the standard requires, and it keeps the
+  secret key safe from probing. You find out only when the first message under the derived
+  key fails to authenticate, so treat that as a failed exchange and start again. Do not
+  compare shared secrets yourself. A ciphertext that an attacker made for your public key is
+  not altered: it is valid and gives the attacker's secret, which is why the exchange needs
+  authentication.
+- **Randomness.** `generateKeyPair` and `encapsulate` draw from `Munire.csprng`. On a client,
+  its default seed is best effort, as on a server; see [entropy](#entropy).
+- **Keys.** The secret key, and a seed for `keyPairFromSeed`, recover every secret
+  encapsulated to that public key. Keep them on the server. A key pair for each exchange,
+  discarded afterwards, means one leaked secret key exposes only that exchange.
+- **Interpreted cost.** One operation took 1.0 to 2.9 ms of Keccak-heavy work interpreted in
+  standalone Luau on a desktop processor. Most Roblox clients interpret, and phones are slower.
+  Do not start exchanges at a rate an untrusted client controls.
+- **Not a validated module.** FIPS 203 forbids floating-point arithmetic, and Luau has only
+  doubles. Munire's arithmetic is exact, as [the design](DESIGN.md#ml-kem) shows, but it is not a
+  FIPS 140-3 validated implementation, and its random generator is not an approved one.
 
 ## Prepared verification
 
@@ -93,6 +156,22 @@ an invalid key, so check the result before you call it.
 - Prepare only keys you expect to use many times, and bound any cache of verifiers yourself.
   Release a verifier to let the collector reclaim its table.
 - For occasional messages, call `ed25519.verify`.
+
+The ML-KEM and ML-DSA tables also have `prepare(publicKey)`, which returns an encapsulator or
+a verifier for one public key, or `nil` for a key that `encapsulate` or `verify` would refuse
+on its form. Check the result before you call it.
+
+- A prepared ML-KEM key keeps 3 to 10 KiB, and a prepared ML-DSA key 20 to 64 KiB, depending
+  on the parameter set. All of it comes from the public key, so it holds no secret, but it
+  stays in memory until the function is released.
+- Preparing a key costs half to nine tenths of one plain call, so prepare only keys you will
+  use more than once, such as a pinned server key that a client encapsulates to on every
+  session, or a publisher key whose signatures you check often. Bound any cache of them
+  yourself. A public key made for a single exchange gains nothing from it.
+- A prepared encapsulator still draws fresh randomness for every call. It does not make the
+  exchange authenticated: pin or sign the public key, as above.
+- There is no prepared decapsulation or signing, because those objects would hold a secret
+  key.
 
 `chaskey12.prepare(key)` and the keyed or key-derivation BLAKE3 hashers keep their key
 material in memory for as long as you hold them. Drop them when you are done.
@@ -137,12 +216,15 @@ to 15 seconds interpreted. One 60 Hz frame is about 16.6 ms.
 ## Side channels and memory
 
 - **Timing.** No operation is guaranteed to run in constant time. Secret curve scalars run a
-  fixed sequence of steps, and tags are compared without an early exit. AES-GCM looks up
+  fixed sequence of steps, and tags are compared without an early exit. ML-KEM never divides,
+  takes a remainder of, branches on or indexes by a secret value, and selects the
+  implicit-rejection secret without a branch. In the interpreter, ML-KEM and ML-DSA read
+  matrix samples, which come only from the public key's seed, through a lookup table. AES-GCM looks up
   tables with secret indices; prefer ChaCha20-Poly1305 where timing matters. See
   [side channels](DESIGN.md#side-channels).
 - **Memory.** Erasure is best effort. Buffers that hold keys or values derived from them
   are overwritten before a function returns, and regression tests check this for AES-GCM's
-  key schedule, state and GHASH tables. Luau numbers, strings, registers and memory freed by
+  key schedule, state and GHASH tables, and for temporary buffers in ML-KEM and ML-DSA. Luau numbers, strings, registers and memory freed by
   the garbage collector cannot be erased. Random generators keep their current key and
   unread bytes until they are used or wiped. Overwrite your own key buffers with
   `buffer.fill(key, 0, 0)` when you are done.
@@ -160,13 +242,14 @@ holds.
 
 AEADs, checksums, HMAC, HKDF and the codecs have no streaming interface. Inputs and outputs
 are limited by Luau's buffer and string limits and by available memory. Extendable outputs
-and PBKDF2 outputs stop at 2^30 bytes, and HKDF at 8,160.
+and PBKDF2 outputs stop at 2^30 bytes, HKDF-SHA256 at 8,160 and HKDF-SHA512 at 16,320.
 
 ## What Munire does not do
 
 - Memory-hard password hashing (scrypt, Argon2).
 - Key storage or serialization (PEM, DER, JWK), certificates or a public-key infrastructure.
-- Secure channels, handshakes or session management. The X25519 and Ed25519 primitives are
-  building blocks, not a protocol.
+- Secure channels, handshakes or session management. The X25519, ML-KEM, ML-DSA and Ed25519
+  primitives are building blocks, not a protocol.
+- HPKE or hybrid key exchange that combines X25519 with ML-KEM.
 - Keyed BLAKE2s, Ed25519ph or Ed25519ctx.
 - Protection against code that runs inside the same Luau VM.

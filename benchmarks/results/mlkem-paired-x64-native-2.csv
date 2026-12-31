@@ -1,0 +1,25 @@
+set,operation,library,median_us,q1_us,q3_us
+ML-KEM-512,key generation,munire,39.50,38.60,41.30
+ML-KEM-512,key generation,previous,40.60,39.80,42.40
+ML-KEM-512,encapsulation,munire,39.30,38.10,41.10
+ML-KEM-512,encapsulation,previous,41.10,40.20,42.50
+ML-KEM-512,decapsulation,munire,48.90,47.70,50.80
+ML-KEM-512,decapsulation,previous,50.10,49.10,51.80
+ML-KEM-512,exchange,munire,125.60,122.30,131.20
+ML-KEM-512,exchange,previous,130.50,127.60,135.70
+ML-KEM-768,key generation,munire,58.90,57.30,62.50
+ML-KEM-768,key generation,previous,63.40,61.50,67.70
+ML-KEM-768,encapsulation,munire,62.30,60.60,64.70
+ML-KEM-768,encapsulation,previous,66.40,64.70,69.20
+ML-KEM-768,decapsulation,munire,73.00,70.80,75.50
+ML-KEM-768,decapsulation,previous,77.50,75.70,81.40
+ML-KEM-768,exchange,munire,197.50,192.90,205.30
+ML-KEM-768,exchange,previous,210.40,205.50,218.60
+ML-KEM-1024,key generation,munire,93.50,91.20,96.50
+ML-KEM-1024,key generation,previous,101.30,98.80,104.80
+ML-KEM-1024,encapsulation,munire,94.10,92.40,96.50
+ML-KEM-1024,encapsulation,previous,101.00,99.00,103.10
+ML-KEM-1024,decapsulation,munire,109.40,107.00,115.30
+ML-KEM-1024,decapsulation,previous,117.30,114.40,124.00
+ML-KEM-1024,exchange,munire,298.00,290.00,309.10
+ML-KEM-1024,exchange,previous,319.60,312.10,332.00

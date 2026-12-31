@@ -2,7 +2,8 @@
 --!native
 --!optimize 2
 
--- SHA-512 (FIPS 180-4) over buffers, with incremental hashing.
+-- SHA-512 and SHA-384 (FIPS 180-4) over buffers, with incremental hashing. SHA-384 is the same
+-- compression from other initial values, truncated to 48 bytes.
 -- Each 64-bit word is a pair of unsigned 32-bit halves, high half first.
 
 local Input = require("./Input")
@@ -49,6 +50,12 @@ local ROUND_CONSTANTS: { number } = {
 local INITIAL_STATE: { number } = {
 	0x6a09e667, 0xf3bcc908, 0xbb67ae85, 0x84caa73b, 0x3c6ef372, 0xfe94f82b, 0xa54ff53a, 0x5f1d36f1,
 	0x510e527f, 0xade682d1, 0x9b05688c, 0x2b3e6c1f, 0x1f83d9ab, 0xfb41bd6b, 0x5be0cd19, 0x137e2179,
+}
+
+-- stylua: ignore
+local INITIAL_STATE_384: { number } = {
+	0xcbbb9d5d, 0xc1059ed8, 0x629a292a, 0x367cd507, 0x9159015a, 0x3070dd17, 0x152fecd8, 0xf70e5939,
+	0x67332667, 0xffc00b31, 0x8eb44a87, 0x68581511, 0xdb0c2e0d, 0x64f98fa7, 0x47b5481d, 0xbefa4fa4,
 }
 
 -- The high half as an integer, then the low half as a double, matching how each is added.
@@ -1371,6 +1378,10 @@ local INITIAL = buffer.create(DIGEST_SIZE)
 for i, half in INITIAL_STATE do
 	writeu32(INITIAL, (i - 1) * 4, half)
 end
+local INITIAL_384 = buffer.create(DIGEST_SIZE)
+for i, half in INITIAL_STATE_384 do
+	writeu32(INITIAL_384, (i - 1) * 4, half)
+end
 
 -- Makes `state` the one before any input.
 local function reset(state: buffer)
@@ -1382,6 +1393,11 @@ local function reset(state: buffer)
 	writef64(state, 40, readf64(INITIAL, 40))
 	writef64(state, 48, readf64(INITIAL, 48))
 	writef64(state, 56, readf64(INITIAL, 56))
+end
+
+-- Makes `state` the one before any SHA-384 input (FIPS 180-4, section 5.3.4).
+local function reset384(state: buffer)
+	buffer.copy(state, 0, INITIAL_384)
 end
 
 -- The padded end of a message. Used only within `pad`, which never yields and leaves it zero.
@@ -1436,10 +1452,8 @@ type HasherData = {
 
 export type Hasher = typeof(setmetatable({} :: HasherData, Hasher))
 
--- Absorbs `data`. A buffer is not retained or modified.
-function Hasher.update(self: Hasher, message: Input.Bytes)
-	Input.method(self, Hasher, "Hasher:update")
-	local data = Input.bytes(message, "Hasher:update", "data")
+-- Absorbs `data`, which is not retained or modified.
+local function absorb(self: Hasher, data: buffer)
 	local size = buffer.len(data)
 	local pendingLength = self._pendingLength
 	local offset = 0
@@ -1473,6 +1487,11 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 	self._pendingLength = remaining
 end
 
+function Hasher.update(self: Hasher, message: Input.Bytes)
+	Input.method(self, Hasher, "Hasher:update")
+	absorb(self, Input.bytes(message, "Hasher:update", "data"))
+end
+
 -- Returns the 64-byte digest of everything absorbed so far. Does not alter the
 -- hasher, so it may be called repeatedly and followed by further updates.
 function Hasher.digest(self: Hasher): buffer
@@ -1486,6 +1505,28 @@ end
 -- Cast so freezing does not refine Hasher into a type distinct from the exported one.
 table.freeze(Hasher :: any)
 
+-- The same object with a 48-byte SHA-384 digest.
+local Hasher384 = {}
+Hasher384.__index = Hasher384
+
+function Hasher384.update(self: Hasher, message: Input.Bytes)
+	Input.method(self, Hasher384, "Hasher:update")
+	absorb(self, Input.bytes(message, "Hasher:update", "data"))
+end
+
+function Hasher384.digest(self: Hasher): buffer
+	Input.method(self, Hasher384, "Hasher:digest")
+	local state = buffer.create(DIGEST_SIZE)
+	buffer.copy(state, 0, self._state)
+	pad(state, self._pending, 0, self._pendingLength, self._length)
+	local result = buffer.create(48)
+	buffer.copy(result, 0, state, 0, 48)
+	buffer.fill(state, 0, 0)
+	return result
+end
+
+table.freeze(Hasher384 :: any)
+
 -- Creates an empty incremental hasher.
 local function new(): Hasher
 	local state = buffer.create(DIGEST_SIZE)
@@ -1496,6 +1537,18 @@ local function new(): Hasher
 		_pendingLength = 0,
 		_length = 0,
 	}, Hasher)
+end
+
+-- Creates an empty incremental SHA-384 hasher.
+local function new384(): Hasher
+	local state = buffer.create(DIGEST_SIZE)
+	reset384(state)
+	return setmetatable({
+		_state = state,
+		_pending = buffer.create(BLOCK_SIZE),
+		_pendingLength = 0,
+		_length = 0,
+	}, Hasher384 :: any)
 end
 
 -- Turns `state`, which has absorbed `before` bytes of whole blocks, into the digest of those
@@ -1537,11 +1590,26 @@ local function hash(data: buffer): buffer
 	return state
 end
 
+-- Hashes `data` in one call with SHA-384, returning the 48-byte digest. The rest of the final
+-- state is cleared, since HMAC hashes long keys with this.
+local function hash384(data: buffer): buffer
+	local state = buffer.create(DIGEST_SIZE)
+	reset384(state)
+	finish(state, data, 0, 0)
+	local result = buffer.create(48)
+	buffer.copy(result, 0, state, 0, 48)
+	buffer.fill(state, 0, 0)
+	return result
+end
+
 return table.freeze({
 	compress = compress,
 	reset = reset,
+	reset384 = reset384,
 	finish = finish,
 	hash = hash,
+	hash384 = hash384,
 	hashPrefixed = hashPrefixed,
 	new = new,
+	new384 = new384,
 })

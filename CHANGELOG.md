@@ -4,7 +4,59 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
-Nothing yet.
+- Added `prepare(publicKey)` to the [ML-KEM](docs/API.md#ml-kem) and [ML-DSA](docs/API.md#ml-dsa)
+  tables. It expands a public key once and returns an encapsulator or a verifier for repeated
+  use, or `nil` for a key that `encapsulate` or `verify` would refuse on its form. Results are
+  identical to the plain calls. A prepared key keeps 3 to 10 KiB for ML-KEM and 20 to 64 KiB
+  for ML-DSA, all of it public. Interpreted, each prepared ML-KEM encapsulation takes 0.28 to
+  0.45 times as long as a plain one, and each prepared ML-DSA verification 0.12 to 0.24 times,
+  on an Apple M1 and on Windows x64. Decapsulation and signing have no prepared form, since those objects would
+  hold a secret key. Munire still keeps no key material between calls that you do not prepare.
+- SHA-3, SHAKE, KMAC, ML-KEM and ML-DSA are faster in the interpreter, which most Roblox
+  clients use. A second Keccak kernel keeps the state in locals. On first use, SHA-3 times
+  both kernels on a zero state and keeps the faster. Interpreted, hashing is about 1.5 times
+  as fast, ML-KEM 1.33 to 1.39 times and ML-DSA 1.27 to 1.40 times. Native code keeps its
+  kernel and speed, and results are unchanged.
+- ML-KEM and ML-DSA sample their public matrix faster in the interpreter. With the
+  interpreter's Keccak kernel, the SHAKE128 output for the matrix goes back to bytes through a
+  lookup table, which takes about a quarter of the time. The table is indexed only by output
+  derived from the public seed, and every other squeeze is unchanged. Interpreted,
+  ML-KEM is 1.06 to 1.12 times as fast and ML-DSA 1.05 to 1.16 times on an Apple M1, and 1.05
+  to 1.10 and 1.04 to 1.13 times on Windows x64. Native code is unchanged and results are
+  identical.
+- Added pure [ML-DSA](docs/API.md#ml-dsa) with hedged signing, contexts and strict
+  verification for `mldsa44`, `mldsa65` and `mldsa87`. Tested against NIST ACVP,
+  Wycheproof, RustCrypto `ml-dsa` and rbx-cryptography. Private sampling and the signing
+  challenge do fixed work, with no branch or offset chosen by a secret.
+- Added the frozen [`Munire.v1` namespace](docs/API.md#api-versions). Existing calls
+  still work. Ed25519 and X25519 are now documented as legacy for sensitive applications.
+  Lite retains its existing API and dependency set.
+
+- Added ML-KEM-512, ML-KEM-768 and ML-KEM-1024 (FIPS 203) as
+  [`mlkem512`, `mlkem768` and `mlkem1024`](docs/API.md#ml-kem), each with `generateKeyPair`,
+  `keyPairFromSeed`, `encapsulate` and `decapsulate`, in a new module that needs only `Input`
+  and `Sha3`. Keys and ciphertexts use the standard encodings. A public key or ciphertext of
+  the wrong length, or a public key that fails the modulus check, gives `nil`. A secret key of
+  the wrong length or that fails the hash check raises. An altered ciphertext gives the
+  implicit-rejection secret. Tested against NIST ACVP, Wycheproof and RustCrypto `ml-kem`,
+  every byte of a ciphertext altered in turn, and a cleanup check of every buffer it makes.
+  See [key encapsulation](docs/SAFE_USAGE.md#key-encapsulation) before using it: an
+  unauthenticated exchange does not stop someone who can change messages in transit.
+- Added [SHA-224 and SHA-384](docs/API.md#hashes) (`sha224`, `sha384`, `newSha384`),
+  [HMAC-SHA384](docs/API.md#hmac) (`hmacSha384`, `verifyHmacSha384`),
+  [HKDF-SHA512](docs/API.md#hkdf) (`hkdfSha512`), [BLAKE2b](docs/API.md#hashes) with output
+  lengths from 1 to 64 bytes and an optional key (`blake2b`, `newBlake2b`, `blake2bKeyed`,
+  `verifyBlake2bKeyed`), and [KMAC128 and KMAC256](docs/API.md#kmac) (`kmac128`,
+  `verifyKmac128`, `kmac256`, `verifyKmac256`) with an optional customization string. A KMAC
+  or BLAKE2b of a different length is unrelated, not a truncation, so their verifiers take the
+  length from the tag and refuse tags outside 16 to 64 bytes. SHA-224 and SHA-384 reuse the
+  SHA-256 and SHA-512 compression functions, and KMAC reuses the Keccak sponge. Tested against
+  FIPS 180-4 examples, RFC 4231, RFC 7693, the official BLAKE2 test vectors, NIST SP 800-185
+  samples, Wycheproof, Python's `hashlib` and `hmac`, and an independent Python KMAC.
+- `Sha3` gained incremental SHAKE squeezing for ML-KEM. The shared Keccak round
+  now groups parity XORs. ML-KEM samples eight public candidates at a time and
+  saves 1,522 bytes of workspace per operation. SHA-3 and SHAKE outputs are unchanged. `Lite` exports the same functions. The full import loads 31
+  modules.
 
 ## 0.2.1 - 29 December 2026
 

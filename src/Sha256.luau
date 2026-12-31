@@ -945,6 +945,18 @@ local function reset(state: buffer)
 	writeu32(state, 28, 0x5be0cd19)
 end
 
+-- Makes `state` the one before any SHA-224 input (FIPS 180-4, section 5.3.2).
+local function reset224(state: buffer)
+	writeu32(state, 0, 0xc1059ed8)
+	writeu32(state, 4, 0x367cd507)
+	writeu32(state, 8, 0x3070dd17)
+	writeu32(state, 12, 0xf70e5939)
+	writeu32(state, 16, 0xffc00b31)
+	writeu32(state, 20, 0x68581511)
+	writeu32(state, 24, 0x64f98fa7)
+	writeu32(state, 28, 0xbefa4fa4)
+end
+
 -- Public SHA-256 leaves this zero. HKDF may reuse it between raw finalizations
 -- within a single non-yielding call, and wipes it before returning.
 local TAIL = buffer.create(2 * BLOCK_SIZE)
@@ -1126,6 +1138,22 @@ local function hash(data: buffer): buffer
 	return state
 end
 
+-- Hashes `data` in one call with SHA-224: the same compression from other initial values,
+-- returning the first 28 bytes of the final state.
+local function hash224(data: buffer): buffer
+	local state = buffer.create(DIGEST_SIZE)
+	reset224(state)
+	local size = buffer.len(data)
+	local whole = size - size % BLOCK_SIZE
+	if whole > 0 then
+		compress(state, data, 0, whole // BLOCK_SIZE)
+	end
+	pad(state, data, whole, size - whole, size)
+	local out = buffer.create(28)
+	buffer.copy(out, 0, state, 0, 28)
+	return out
+end
+
 return table.freeze({
 	compress = compress,
 	reset = reset,
@@ -1135,5 +1163,6 @@ return table.freeze({
 	absorb = absorb,
 	close = close,
 	hash = hash,
+	hash224 = hash224,
 	new = new,
 })

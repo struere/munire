@@ -1,8 +1,10 @@
-"""Generate the Keccak-f[1600] round in src/Sha3.luau, then run stylua src."""
+"""Generate the Keccak-f[1600] rounds in src/Sha3.luau and src/KeccakInterpreted.luau, then
+run stylua src."""
 
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/Sha3.luau"
+INTERPRETED = Path(__file__).resolve().parents[1] / "src/KeccakInterpreted.luau"
 BEGIN = "-- BEGIN GENERATED: tools/gen_keccak.py\n"
 END = "-- END GENERATED\n"
 
@@ -52,7 +54,7 @@ def shuffle(word, reverse=False):
 INVERT = {1, 2, 8, 12, 17, 20}
 
 
-def chi(x, y):
+def chi(x, y, name=lambda i: f"b{i}"):
     def parity(column):
         return sum(index % 5 == column % 5 for index in INVERT) % 2
 
@@ -69,11 +71,11 @@ def chi(x, y):
     # Applying De Morgan again moves two NOTs to one NOT on the XOR input.
     if negate_left and negate_right:
         op = "band" if invert else "bor"
-        return f"bxor(bnot(b{x}), {op}(b{a}, b{b}))"
+        return f"bxor(bnot({name(x)}), {op}({name(a)}, {name(b)}))"
     op = "bor" if invert else "band"
-    left = f"bnot(b{a})" if negate_left else f"b{a}"
-    right = f"bnot(b{b})" if negate_right else f"b{b}"
-    return f"bxor(b{x}, {op}({left}, {right}))"
+    left = f"bnot({name(a)})" if negate_left else name(a)
+    right = f"bnot({name(b)})" if negate_right else name(b)
+    return f"bxor({name(x)}, {op}({left}, {right}))"
 
 
 def generate():
@@ -99,22 +101,22 @@ def generate():
             yield f"writeu32(state, {offset}, bnot(readu32(state, {offset})))"
     yield "end"
     yield ""
-    yield "local function permute(state: buffer)"
+    yield "local function permuteBuffer(state: buffer)"
     yield "local other, rc = OTHER, RC"
     yield "for round = 40, 247, 9 do"
     yield "-- Theta column parities and corrections."
     for p in range(2):
         for x in range(5):
             terms = [read(x, y, p) for y in range(5)]
-            expr = terms[0]
-            for term in terms[1:]:
-                expr = f"bxor({expr}, {term})"
-            yield f"local c{x}{p} = {expr}"
+            yield f"local c{x}{p} = bxor({', '.join(terms)})"
             if p == 1:
                 # Each odd parity completes two corrections, one in each plane.
                 left, right = (x - 1) % 5, (x + 1) % 5
-                yield f"writeu32(rc, {8*left}, bxor(c{(x-2)%5}0, lrotate(c{x}1, 1)))"
-                yield f"writeu32(rc, {8*right+4}, bxor(c{x}1, c{(x+2)%5}0))"
+                # Keep just the final column in locals to limit register pressure.
+                even = f"bxor(c{(x-2)%5}0, lrotate(c{x}1, 1))"
+                odd = f"bxor(c{x}1, c{(x+2)%5}0)"
+                yield f"local d40 = {even}" if left == 4 else f"writeu32(rc, {8*left}, {even})"
+                yield f"local d41 = {odd}" if right == 4 else f"writeu32(rc, {8*right+4}, {odd})"
     yield "-- A write at a variable offset drops cached buffer loads between rows."
     yield "-- Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0)."
     for y in range(5):
@@ -124,7 +126,8 @@ def generate():
             for x in range(5):
                 # Inverse pi maps destination (x, y) to source (x + 3y, x).
                 u, v = (x + 3 * y) % 5, x
-                words = [f"bxor({read(u, v, i)}, readu32(rc, {8*u+4*i}))" for i in range(2)]
+                corrections = [f"d4{i}" if u == 4 else f"readu32(rc, {8*u+4*i})" for i in range(2)]
+                words = [f"bxor({read(u, v, i)}, {corrections[i]})" for i in range(2)]
                 yield f"local b{x} = {rotate(words, RHO[v][u], p)}"
             for x in range(5):
                 expr = chi(x, y)
@@ -176,7 +179,100 @@ def generate():
     yield "end"
 
 
+def interpreted():
+    # The same round with all 50 state words in locals. Each word is named by lane and plane.
+    def lane(prefix, x, y, plane):
+        return f"{prefix}{x}{y}{plane}"
+
+    yield "--!strict"
+    yield "--!optimize 2"
+    yield "-- Keccak-f[1600] for the interpreter, written by tools/gen_keccak.py. The state uses the"
+    yield "-- layout of src/Sha3.luau, with the same six lanes complemented. All 50 words stay in"
+    yield "-- locals for the 24 rounds, which saves about 150 buffer calls a round. Each such call"
+    yield "-- costs the interpreter a dispatch and a C call, but costs native code next to nothing,"
+    yield "-- and native code runs out of machine registers here. So this module is not marked"
+    yield "-- --!native, and src/Sha3.luau times both kernels on first use and keeps the faster."
+    yield ""
+    yield "local band, bor, bxor, bnot, lrotate = bit32.band, bit32.bor, bit32.bxor, bit32.bnot, bit32.lrotate"
+    yield "local lshift = bit32.lshift"
+    yield "local readu8, readu32, writeu32 = buffer.readu8, buffer.readu32, buffer.writeu32"
+    yield ""
+    yield "-- `rc` is the round constant buffer of src/Sha3.luau: round r's words at 41 + 9r and 45 + 9r."
+    yield "local function permute(state: buffer, rc: buffer)"
+    for y in range(5):
+        for x in range(5):
+            for p in range(2):
+                yield f"local {lane('a', x, y, p)} = {read(x, y, p)}"
+    yield "for round = 40, 247, 9 do"
+    yield "-- Theta column parities and corrections."
+    for x in range(5):
+        for p in range(2):
+            yield f"local c{x}{p} = bxor({', '.join(lane('a', x, y, p) for y in range(5))})"
+    for x in range(5):
+        left, right = (x - 1) % 5, (x + 1) % 5
+        yield f"local d{x}0 = bxor(c{left}0, lrotate(c{right}1, 1))"
+        yield f"local d{x}1 = bxor(c{left}1, c{right}0)"
+    yield "-- Theta, rho and pi."
+    for y in range(5):
+        for x in range(5):
+            # Inverse pi maps destination (x, y) to source (x + 3y, x).
+            u, v = (x + 3 * y) % 5, x
+            words = [f"bxor({lane('a', u, v, i)}, d{u}{i})" for i in range(2)]
+            for p in range(2):
+                yield f"local {lane('b', x, y, p)} = {rotate(words, RHO[v][u], p)}"
+    yield "-- Chi on complemented lanes, and iota on lane (0, 0)."
+    for y in range(5):
+        for x in range(5):
+            for p in range(2):
+                expr = chi(x, y, lambda i: lane("b", i, y, p))
+                if x == y == 0:
+                    expr = f"bxor({expr}, readu32(rc, round + {5 if p else 1}))"
+                yield f"{lane('a', x, y, p)} = {expr}"
+    yield "end"
+    for y in range(5):
+        for x in range(5):
+            for p in range(2):
+                yield f"writeu32(state, {8 * (5 * y + x) + 4 * p}, {lane('a', x, y, p)})"
+    yield "end"
+    yield ""
+    yield "-- Byte x spread to the even bits of 16 at index x + 1, and doubled at x + 257. Built on"
+    yield "-- first use, so a program whose Keccak runs as native code never pays for it."
+    yield "local spread: { number }? = nil"
+    yield ""
+    yield "local function build(): { number }"
+    yield "local t = table.create(512, 0)"
+    yield "for x = 0, 255 do"
+    yield "local v = bor(band(x, 0x0f), lshift(band(x, 0xf0), 4))"
+    yield "v = band(bor(v, lshift(v, 2)), 0x3333)"
+    yield "v = band(bor(v, lshift(v, 1)), 0x5555)"
+    yield "t[x + 1] = v"
+    yield "t[x + 257] = 2 * v"
+    yield "end"
+    yield "spread = t"
+    yield "return t"
+    yield "end"
+    yield ""
+    yield "-- Writes the first buffer.len(out) bytes of an uncomplemented state to `out`, a multiple of"
+    yield "-- 8 long, as the squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of"
+    yield "-- its even word with nibble k of its odd word, so each output halfword is two lookups. That"
+    yield "-- takes the interpreter 10 library calls a lane instead of 50, but indexes a table by the"
+    yield "-- output: use it only where the output is public, as in matrix sampling for ML-KEM and ML-DSA."
+    yield "local function unpackPublic(state: buffer, out: buffer)"
+    yield "local s = spread or build()"
+    yield "for i = 0, buffer.len(out) - 1, 8 do"
+    for half in range(2):
+        b = 2 * half
+        yield (f"writeu32(out, i{f' + {4 * half}' if half else ''}, "
+               f"s[readu8(state, i{f' + {b}' if b else ''}) + 1] + s[readu8(state, i + {b + 4}) + 257] "
+               f"+ 65536 * (s[readu8(state, i + {b + 1}) + 1] + s[readu8(state, i + {b + 5}) + 257]))")
+    yield "end"
+    yield "end"
+    yield ""
+    yield "return table.freeze({ permute = permute, unpackPublic = unpackPublic })"
+
+
 if __name__ == "__main__":
     head, rest = SOURCE.read_text(encoding="utf-8").split(BEGIN)
     _, tail = rest.split(END)
     SOURCE.write_text(head + BEGIN + "\n".join(generate()) + "\n" + END + tail, encoding="utf-8", newline="\n")
+    INTERPRETED.write_text("\n".join(interpreted()) + "\n", encoding="utf-8", newline="\n")
