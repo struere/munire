@@ -4,6 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.4.0 - 31 December 2026
+
 Every output is unchanged. Measured on Windows x64 (Core i7-12700F, Luau 0.751.0, pinned);
 see [Pass 15](benchmarks/PASS15.md).
 

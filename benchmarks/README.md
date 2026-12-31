@@ -19,42 +19,41 @@ brackets is a tie or a loss under the [noise rule](#method). 64 KiB inputs, or o
 ### Windows x64
 
 Core i7-12700F pinned to its performance cores, Windows 11, for the code at
-[`f76a4cd`](https://github.com/struere/munire/tree/f76a4cda71da2b45dc616f9a3216be777a89bd38),
-in Luau 0.751.0. Three fresh processes per mode, 15 rotated rounds of at least 100 ms each.
+[`6628d91`](https://github.com/struere/munire/tree/6628d91217203dbfd596286f28564fa088575366)
+([Pass 15](PASS15.md)), in Luau 0.751.0. Three fresh processes per mode, 15 rotated rounds of at
+least 100 ms each. PBKDF2, which Pass 15 did not change, is from the earlier runs at `f76a4cd`.
 
 | Operation | Bytes | Munire native | Reference native | Lead | Munire interpreted | Reference interpreted | Lead |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| SHA-256 | 65,536 | **441 MiB/s** | 370 MiB/s | 1.19× | **7.4 MiB/s** | 5.2 MiB/s | 1.40× |
-| SHA-512 | 65,536 | **158 MiB/s** | 142 MiB/s | 1.11× | **3.7 MiB/s** | 2.5 MiB/s | 1.47× |
-| SHA3-256 | 65,536 | **191 MiB/s** | 221 MiB/s | 0.86× (loss) | **2.9 MiB/s** | 2.8 MiB/s | 1.04× |
-| BLAKE3 | 65,536 | **896 MiB/s** | 936 MiB/s | 0.96× (loss) | **10.1 MiB/s** | 7.2 MiB/s | 1.41× |
-| HMAC-SHA256 | 65,536 | **434 MiB/s** | 364 MiB/s | 1.19× | **7.3 MiB/s** | 5.2 MiB/s | 1.40× |
-| HKDF-SHA256 to 32 bytes |  | **1.67 µs** | 2.00 µs | 1.20× | **69.0 µs** | 95.5 µs | 1.38× |
-| ChaCha20-Poly1305 | 65,536 | **465 MiB/s** | 448 MiB/s | 1.04× | **7.4 MiB/s** | 6.2 MiB/s | 1.20× |
-| XChaCha20-Poly1305 | 65,536 | **467 MiB/s** | 447 MiB/s | 1.04× | **7.5 MiB/s** | 6.2 MiB/s | 1.20× |
-| AES-256-GCM | 65,536 | **135 MiB/s** | 172 MiB/s | 0.79× (loss) | **4.2 MiB/s** | 3.0 MiB/s | 1.38× |
-| base64 | 65,536 | **1,510 MiB/s** | 2,349 MiB/s | 0.64× (loss) | **60.5 MiB/s** | 73.6 MiB/s | 0.82× (loss) |
-| unbase64 | 65,536 | **1,107 MiB/s** | 2,080 MiB/s | 0.53× (loss) | **48.1 MiB/s** | 55.2 MiB/s | 0.87× (loss) |
-| Ed25519 sign |  | **45.0 µs** | 29.9 µs | 0.67× (loss) | **999.8 µs** | 745.6 µs | 0.75× (loss) |
-| Ed25519 verify |  | **93.2 µs** | 80.9 µs | 0.87× (loss) | **1.43 ms** | 1.50 ms | 1.05× |
-| X25519 shared secret |  | **70.4 µs** | 76.8 µs | 1.09× | **1.59 ms** | 1.65 ms | 1.04× |
-| CSPRNG bytes | 65,536 | **569 MiB/s** | 794 MiB/s | 0.72× (loss) | **7.9 MiB/s** | 9.5 MiB/s | 0.83× (loss) |
+| SHA-256 | 65,536 | **440 MiB/s** | 370 MiB/s | 1.19× | **7.6 MiB/s** | 5.4 MiB/s | 1.41× |
+| SHA-512 | 65,536 | **161 MiB/s** | 146 MiB/s | 1.11× | **3.9 MiB/s** | 2.6 MiB/s | 1.47× |
+| SHA3-256 | 65,536 | **216 MiB/s** | 224 MiB/s | 0.96× (loss) | **4.9 MiB/s** | 2.9 MiB/s | 1.72× |
+| BLAKE3 | 65,536 | **927 MiB/s** | 974 MiB/s | 0.95× (tie) | **10.4 MiB/s** | 7.5 MiB/s | 1.39× |
+| HMAC-SHA256 | 65,536 | **451 MiB/s** | 380 MiB/s | 1.19× | **7.5 MiB/s** | 5.3 MiB/s | 1.41× |
+| HKDF-SHA256 to 32 bytes |  | **1.64 µs** | 1.98 µs | 1.21× | **67.7 µs** | 95.0 µs | 1.40× |
+| ChaCha20-Poly1305 | 65,536 | **481 MiB/s** | 458 MiB/s | 1.05× | **7.7 MiB/s** | 6.3 MiB/s | 1.22× |
+| XChaCha20-Poly1305 | 65,536 | **491 MiB/s** | 468 MiB/s | 1.05× | **7.7 MiB/s** | 6.3 MiB/s | 1.23× |
+| AES-256-GCM | 65,536 | **141 MiB/s** | 180 MiB/s | 0.78× (loss) | **4.2 MiB/s** | 3.0 MiB/s | 1.38× |
+| base64 | 65,536 | **1,571 MiB/s** | 2,425 MiB/s | 0.65× (loss) | **94.0 MiB/s** | 76.3 MiB/s | 1.23× |
+| unbase64 | 65,536 | **1,162 MiB/s** | 2,179 MiB/s | 0.53× (loss) | **128 MiB/s** | 56.0 MiB/s | 2.29× |
+| Ed25519 sign |  | **45.3 µs** | 29.3 µs | 0.65× (loss) | **973.4 µs** | 744.4 µs | 0.76× (loss) |
+| Ed25519 verify |  | **95.2 µs** | 81.2 µs | 0.85× (loss) | **1.41 ms** | 1.48 ms | 1.05× |
+| X25519 shared secret |  | **69.4 µs** | 75.8 µs | 1.09× | **1.56 ms** | 1.61 ms | 1.03× |
+| CSPRNG bytes | 65,536 | **678 MiB/s** | 877 MiB/s | 0.77× (loss) | **13.5 MiB/s** | 9.6 MiB/s | 1.40× |
 | PBKDF2-HMAC-SHA256 1000 iterations |  | **313.7 µs** | – | – | **17.18 ms** | – | – |
 | PBKDF2-HMAC-SHA512 1000 iterations |  | **1.67 ms** | – | – | **64.91 ms** | – | – |
 
-Across the 57 rows both libraries have, Munire wins 24, ties 5 and loses 28 in native code
-(geometric mean 0.93×), and wins 37, ties 4 and loses 16 interpreted (1.12×).
+Across the 57 rows both libraries have, Munire wins 26, ties 6 and loses 25 in native code
+(geometric mean 0.96×), and wins 54, ties 0 and loses 3 interpreted (1.37×). At v0.3.0 it was
+24, 5 and 28 (0.93×) natively and 37, 4 and 16 (1.12×) interpreted.
 
-These replace the results from Luau 0.748.0. Munire's median row is 7% faster than there, as
-is the reference's, but little of that comes from Luau. A 0.748.0 control in the same session gave the same mean
-leads, and 0.751.0 ran both libraries only 1–2% faster than it. The first process of the
-session was about 20% slow throughout, control included, so it was replaced. The
-[environment note](results/luau751-x64-env.txt) has the details and the rejected files.
+These replace the v0.3.0 results. The [Pass 15 report](PASS15.md) has every row against both
+v0.3.0 and the reference, ML-KEM and ML-DSA, and the import cost, and the
+[environment note](results/pass15-x64-env.txt) describes the run.
 
 ### Apple Silicon
 
-Apple M1 under macOS 26.6.2 on battery, in Luau 0.748.0, at an earlier commit with the same
-algorithms. Three fresh processes per mode, 15 rotated rounds of at least 60 ms each. macOS
+Apple M1 under macOS 26.6.2 on battery, in Luau 0.748.0, at an earlier commit, before Pass 15. Three fresh processes per mode, 15 rotated rounds of at least 60 ms each. macOS
 cannot pin a process to the performance cores.
 
 | Operation | Bytes | Munire native | Reference native | Lead | Munire interpreted | Reference interpreted | Lead |

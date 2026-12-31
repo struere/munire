@@ -28,21 +28,21 @@ PLATFORMS = {
         "cpu": "Intel Core i7-12700F, pinned to its performance cores",
         "os": "Windows 11 Home (build 26300), High performance power plan",
         "runtime": "Standalone Luau 0.751.0 at -O2",
-        "commit": "f76a4cda71da2b45dc616f9a3216be777a89bd38",
-        "date": "2026-12-30",
+        "commit": "6628d91217203dbfd596286f28564fa088575366",
+        "date": "2026-12-31",
         "method": (
             "Three fresh processes per mode, each with 15 rotated rounds of at least 100 ms per "
-            "library, through benchmarks/pinned.ps1. PBKDF2 has no reference counterpart. Its "
-            "rows come from separate runs of the mac group in the same session, three processes "
-            "per mode."
+            "library, through benchmarks/pinned.ps1 (Pass 15). PBKDF2 has no reference "
+            "counterpart and Pass 15 did not change it; its rows are still the separate runs of "
+            "the mac group at f76a4cd, three processes per mode."
         ),
         "files": {
-            "native": [f"{RESULTS}/luau751-x64-native-{n}.csv" for n in (1, 2, 3)]
+            "native": [f"{RESULTS}/pass15-x64-native-{n}.csv" for n in (1, 2, 3)]
             + [(f"{RESULTS}/luau751-x64-mac-native-{n}.csv", "PBKDF2") for n in (1, 2, 3)],
-            "interpreted": [f"{RESULTS}/luau751-x64-interp-{n}.csv" for n in (1, 2, 3)]
+            "interpreted": [f"{RESULTS}/pass15-x64-interpreted-{n}.csv" for n in (1, 2, 3)]
             + [(f"{RESULTS}/luau751-x64-mac-interp-{n}.csv", "PBKDF2") for n in (1, 2, 3)],
         },
-        "environment": [f"{RESULTS}/luau751-x64-env.txt"],
+        "environment": [f"{RESULTS}/pass15-x64-env.txt", f"{RESULTS}/luau751-x64-env.txt"],
     },
     "macos-arm64": {
         "label": "Apple Silicon (arm64)",

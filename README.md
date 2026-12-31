@@ -20,17 +20,17 @@ Part of [Struere](https://github.com/struere).
 [Documentation](https://struere.github.io/munire/) · [API guide](docs/API.md) ·
 [Safe usage](docs/SAFE_USAGE.md) · [Design](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) ·
 [Changelog](CHANGELOG.md) ·
-[Release v0.3.0](https://github.com/struere/munire/releases/tag/v0.3.0)
+[Release v0.4.0](https://github.com/struere/munire/releases/tag/v0.4.0)
 
 ## Install
 
-The latest release is [v0.3.0](https://github.com/struere/munire/releases/tag/v0.3.0). Munire is not
+The latest release is [v0.4.0](https://github.com/struere/munire/releases/tag/v0.4.0). Munire is not
 in a package registry yet.
 
 ### Roblox Studio
 
 Download one of the two models attached to the
-[release](https://github.com/struere/munire/releases/tag/v0.3.0). They hold the same code:
+[release](https://github.com/struere/munire/releases/tag/v0.4.0). They hold the same code:
 
 - `Munire.rbxm`: minified, with `--!native` hints and types kept.
 - `Munire-source.rbxm`: readable source.
@@ -197,44 +197,34 @@ inputs, or one call. Nothing here measures Roblox itself.
 
 | Operation | Munire, native | Reference, native | Lead, native | Lead, interpreted |
 | --- | ---: | ---: | ---: | ---: |
-| SHA-256 | 441 MiB/s | 370 MiB/s | 1.19× | 1.40× |
-| SHA-512 | 158 MiB/s | 142 MiB/s | 1.11× | 1.47× |
-| SHA3-256 | 191 MiB/s | 221 MiB/s | 0.86× | 1.04× |
-| BLAKE3 | 896 MiB/s | 936 MiB/s | 0.96× | 1.41× |
-| HMAC-SHA256 | 434 MiB/s | 364 MiB/s | 1.19× | 1.40× |
-| ChaCha20-Poly1305 | 465 MiB/s | 448 MiB/s | 1.04× | 1.20× |
-| AES-256-GCM | 135 MiB/s | 172 MiB/s | 0.79× | 1.38× |
-| Base64 decoding | 1,107 MiB/s | 2,080 MiB/s | 0.53× | 0.87× |
-| Ed25519 sign | 45.0 µs | 29.9 µs | 0.67× | 0.75× |
-| Ed25519 verify | 93.2 µs | 80.9 µs | 0.87× | 1.05× |
-| X25519 shared secret | 70.4 µs | 76.8 µs | 1.09× | 1.04× |
-| ML-KEM-768 exchange | 206 µs | 154 µs | 0.75× | 1.03× |
+| SHA-256 | 440 MiB/s | 370 MiB/s | 1.19× | 1.41× |
+| SHA-512 | 161 MiB/s | 146 MiB/s | 1.11× | 1.47× |
+| SHA3-256 | 216 MiB/s | 224 MiB/s | 0.96× | 1.72× |
+| BLAKE3 | 927 MiB/s | 974 MiB/s | 0.95× | 1.39× |
+| HMAC-SHA256 | 451 MiB/s | 380 MiB/s | 1.19× | 1.41× |
+| ChaCha20-Poly1305 | 481 MiB/s | 458 MiB/s | 1.05× | 1.22× |
+| AES-256-GCM | 141 MiB/s | 180 MiB/s | 0.78× | 1.38× |
+| Base64 decoding | 1,162 MiB/s | 2,179 MiB/s | 0.53× | 2.29× |
+| Ed25519 sign | 45.3 µs | 29.3 µs | 0.65× | 0.76× |
+| Ed25519 verify | 95.2 µs | 81.2 µs | 0.85× | 1.05× |
+| X25519 shared secret | 69.4 µs | 75.8 µs | 1.09× | 1.03× |
+| ML-KEM-768 exchange | 135 µs | 146 µs | 1.08× | 1.71× |
+| ML-DSA-65 verification | 157 µs | 169 µs | 1.08× | 1.74× |
 
-The unreleased [Pass 15](benchmarks/PASS15.md) changes are not in this table yet: they make ML-KEM
-1.34–1.48× and ML-DSA 1.4–2.5× faster in native code, so that native ML-KEM encapsulation and
-decapsulation and ML-DSA verification lead the reference, and they bring interpreted Base64, SHA-3
-and the CSPRNG ahead of it as well.
-
-These rows predate the second Keccak kernel, which leaves native code unchanged but makes
-SHA-3 about 1.5 times as fast interpreted. In the runs reported there, Munire's interpreted
-ML-KEM-768 exchange led the reference by 1.46×, and by 1.60× after the
-[public matrix squeeze](benchmarks/README.md#public-matrix-squeeze). See
-[Keccak in the interpreter](benchmarks/README.md#keccak-in-the-interpreter) and
-[Prepared keys](benchmarks/README.md#prepared-keys).
-
-Across the 57 rows both libraries have, Munire wins 24, ties 5 and loses 28 in native code,
-and wins 37, ties 4 and loses 16 interpreted. The reference is faster natively on most curve
-operations, AES-GCM from 1 KiB, SHA-3, Base64 and its CSPRNG. Part of the curve gap is that
-Munire never looks up a table by a secret value and checks that public keys have prime order; see
-[side channels](docs/DESIGN.md#side-channels). Apple Silicon, measured on Luau
-0.748.0, gives different results.
+Across the 57 rows both libraries have, Munire wins 26, ties 6 and loses 25 in native code,
+and wins 54, ties 0 and loses 3 interpreted. The reference is faster natively on most curve
+operations, AES-GCM from 1 KiB, Base64, its CSPRNG, and ML-DSA key generation and signing.
+Part of the curve gap is that Munire never looks up a table by a secret value and checks that
+public keys have prime order; see [side channels](docs/DESIGN.md#side-channels). Munire's
+private sampling in ML-DSA also does fixed work. Apple Silicon, measured on Luau 0.748.0 before
+the latest changes, gives different results. [Pass 15](benchmarks/PASS15.md) has every row,
+against v0.3.0 too.
 
 An ML-KEM exchange is key generation, encapsulation and decapsulation, timed against the
-reference rebuilding its key objects each time. That comparison predates the
-[sampling optimization](benchmarks/README.md#eight-candidate-sampling-and-keccak-parity).
+reference rebuilding its key objects each time.
 
-The [smaller import](#smaller-import) loads in 76 ms against 337 ms for the full
-native import and retains 580 KiB against 2,097 KiB. See [combined import cost](benchmarks/README.md#combined-import-cost)
+The [smaller import](#smaller-import) loads in 80 ms against 382 ms for the full
+native import and retains 598 KiB against 2,406 KiB. See [combined import cost](benchmarks/README.md#combined-import-cost)
 and [ML-DSA and additional hashes](benchmarks/README.md#ml-dsa-and-additional-hashes)
 for pinned standalone Luau measurements, including where the reference is faster.
 
