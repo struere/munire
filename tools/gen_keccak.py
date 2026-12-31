@@ -258,6 +258,90 @@ def generate():
     yield "permuteBuffer(state)"
     yield "end"
     yield "end"
+
+    yield ""
+    # Absorb the final partial block (0 <= count < rate) directly from `data`, append
+    # `suffix` and the final rate bit, and run `permuteBuffer` without copying through TAIL.
+    yield "local function absorbTailBuffer(state: buffer, data: buffer, offset: number, count: number, rate: number, suffix: number)"
+    yield "local fullLanes = rshift(count, 3)"
+    yield "local endOff = lshift(fullLanes, 3)"
+    yield "local end4 = band(endOff, 0xffffffe0)"
+    yield "local pos = offset"
+    yield "local laneOff = 0"
+    yield "while laneOff < end4 do"
+    for k in range(4):
+        yield from absorb_lane(f"pos + {8 * k}" if k else "pos", f"laneOff + {8 * k}" if k else "laneOff")
+    yield "pos += 32"
+    yield "laneOff += 32"
+    yield "end"
+    yield "while laneOff < endOff do"
+    yield from absorb_lane("pos", "laneOff")
+    yield "pos += 8"
+    yield "laneOff += 8"
+    yield "end"
+    yield "local rem = count - endOff"
+    yield "if rem == 0 then"
+    yield "local domE, domO"
+    yield "if suffix == 0x06 then"
+    yield "domE, domO = 2, 1"
+    yield "elseif suffix == 0x1f then"
+    yield "domE, domO = 7, 3"
+    yield "elseif suffix == 0x04 then"
+    yield "domE, domO = 2, 0"
+    yield "else"
+    yield "local lo = suffix"
+    yield "local t"
+    yield from shuffle("lo")
+    yield "domE, domO = band(lo, 0xffff), rshift(lo, 16)"
+    yield "end"
+    yield "writeu32(state, laneOff, bxor(readu32(state, laneOff), domE))"
+    yield "writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), domO))"
+    yield "elseif rem >= 4 then"
+    yield "local lo = readu32(data, pos)"
+    yield "local hi = 0"
+    yield "local shift = 0"
+    yield "for idx = 4, rem - 1 do"
+    yield "hi = bor(hi, lshift(buffer.readu8(data, pos + idx), shift))"
+    yield "shift += 8"
+    yield "end"
+    yield "hi = bor(hi, lshift(suffix, shift))"
+    yield "local t"
+    yield from shuffle("lo")
+    yield from shuffle("hi")
+    yield "writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff), lshift(hi, 16)))"
+    yield "writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16), band(hi, 0xffff0000)))"
+    yield "else"
+    yield "local lo = 0"
+    yield "local shift = 0"
+    yield "for idx = 0, rem - 1 do"
+    yield "lo = bor(lo, lshift(buffer.readu8(data, pos + idx), shift))"
+    yield "shift += 8"
+    yield "end"
+    yield "lo = bor(lo, lshift(suffix, shift))"
+    yield "local t"
+    yield from shuffle("lo")
+    yield "writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff)))"
+    yield "writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16)))"
+    yield "end"
+    yield "local last = rate - 4"
+    yield "writeu32(state, last, bxor(readu32(state, last), 0x80000000))"
+    yield "permuteBuffer(state)"
+    yield "end"
+
+    yield ""
+    # Inline 64-bit zero stores avoid buffer.fill C-call overhead on the native path.
+    yield "local function wipeOtherAndRc()"
+    for off in range(0, 200, 8):
+        yield f"buffer.writef64(OTHER, {off}, 0)"
+    for off in range(0, 40, 8):
+        yield f"buffer.writef64(RC, {off}, 0)"
+    yield "end"
+    yield ""
+    yield "local function wipeScratch()"
+    for off in range(0, 200, 8):
+        yield f"buffer.writef64(WORK, {off}, 0)"
+    yield "wipeOtherAndRc()"
+    yield "end"
     def extract_lane(lane, out_off, complemented):
         state_off = 8 * lane
         if complemented and lane in INVERT:

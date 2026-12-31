@@ -1024,6 +1024,288 @@ local function absorbBlocksBuffer(state: buffer, data: buffer, offset: number, l
 	end
 end
 
+local function absorbTailBuffer(
+	state: buffer,
+	data: buffer,
+	offset: number,
+	count: number,
+	rate: number,
+	suffix: number
+)
+	local fullLanes = rshift(count, 3)
+	local endOff = lshift(fullLanes, 3)
+	local end4 = band(endOff, 0xffffffe0)
+	local pos = offset
+	local laneOff = 0
+	while laneOff < end4 do
+		do
+			local lo, hi = readu32(data, pos), readu32(data, pos + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 8), readu32(data, pos + 8 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, laneOff + 8, bxor(readu32(state, laneOff + 8), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(
+				state,
+				laneOff + 8 + 4,
+				bxor(readu32(state, laneOff + 8 + 4), rshift(lo, 16), band(hi, 0xffff0000))
+			)
+		end
+		do
+			local lo, hi = readu32(data, pos + 16), readu32(data, pos + 16 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, laneOff + 16, bxor(readu32(state, laneOff + 16), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(
+				state,
+				laneOff + 16 + 4,
+				bxor(readu32(state, laneOff + 16 + 4), rshift(lo, 16), band(hi, 0xffff0000))
+			)
+		end
+		do
+			local lo, hi = readu32(data, pos + 24), readu32(data, pos + 24 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, laneOff + 24, bxor(readu32(state, laneOff + 24), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(
+				state,
+				laneOff + 24 + 4,
+				bxor(readu32(state, laneOff + 24 + 4), rshift(lo, 16), band(hi, 0xffff0000))
+			)
+		end
+		pos += 32
+		laneOff += 32
+	end
+	while laneOff < endOff do
+		do
+			local lo, hi = readu32(data, pos), readu32(data, pos + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		pos += 8
+		laneOff += 8
+	end
+	local rem = count - endOff
+	if rem == 0 then
+		local domE, domO
+		if suffix == 0x06 then
+			domE, domO = 2, 1
+		elseif suffix == 0x1f then
+			domE, domO = 7, 3
+		elseif suffix == 0x04 then
+			domE, domO = 2, 0
+		else
+			local lo = suffix
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			domE, domO = band(lo, 0xffff), rshift(lo, 16)
+		end
+		writeu32(state, laneOff, bxor(readu32(state, laneOff), domE))
+		writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), domO))
+	elseif rem >= 4 then
+		local lo = readu32(data, pos)
+		local hi = 0
+		local shift = 0
+		for idx = 4, rem - 1 do
+			hi = bor(hi, lshift(buffer.readu8(data, pos + idx), shift))
+			shift += 8
+		end
+		hi = bor(hi, lshift(suffix, shift))
+		local t
+		t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+		lo = bxor(lo, t, lshift(t, 1))
+		t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+		lo = bxor(lo, t, lshift(t, 2))
+		t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+		lo = bxor(lo, t, lshift(t, 4))
+		t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+		lo = bxor(lo, t, lshift(t, 8))
+		t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+		hi = bxor(hi, t, lshift(t, 1))
+		t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+		hi = bxor(hi, t, lshift(t, 2))
+		t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+		hi = bxor(hi, t, lshift(t, 4))
+		t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+		hi = bxor(hi, t, lshift(t, 8))
+		writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff), lshift(hi, 16)))
+		writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16), band(hi, 0xffff0000)))
+	else
+		local lo = 0
+		local shift = 0
+		for idx = 0, rem - 1 do
+			lo = bor(lo, lshift(buffer.readu8(data, pos + idx), shift))
+			shift += 8
+		end
+		lo = bor(lo, lshift(suffix, shift))
+		local t
+		t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+		lo = bxor(lo, t, lshift(t, 1))
+		t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+		lo = bxor(lo, t, lshift(t, 2))
+		t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+		lo = bxor(lo, t, lshift(t, 4))
+		t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+		lo = bxor(lo, t, lshift(t, 8))
+		writeu32(state, laneOff, bxor(readu32(state, laneOff), band(lo, 0xffff)))
+		writeu32(state, laneOff + 4, bxor(readu32(state, laneOff + 4), rshift(lo, 16)))
+	end
+	local last = rate - 4
+	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
+	permuteBuffer(state)
+end
+
+local function wipeOtherAndRc()
+	buffer.writef64(OTHER, 0, 0)
+	buffer.writef64(OTHER, 8, 0)
+	buffer.writef64(OTHER, 16, 0)
+	buffer.writef64(OTHER, 24, 0)
+	buffer.writef64(OTHER, 32, 0)
+	buffer.writef64(OTHER, 40, 0)
+	buffer.writef64(OTHER, 48, 0)
+	buffer.writef64(OTHER, 56, 0)
+	buffer.writef64(OTHER, 64, 0)
+	buffer.writef64(OTHER, 72, 0)
+	buffer.writef64(OTHER, 80, 0)
+	buffer.writef64(OTHER, 88, 0)
+	buffer.writef64(OTHER, 96, 0)
+	buffer.writef64(OTHER, 104, 0)
+	buffer.writef64(OTHER, 112, 0)
+	buffer.writef64(OTHER, 120, 0)
+	buffer.writef64(OTHER, 128, 0)
+	buffer.writef64(OTHER, 136, 0)
+	buffer.writef64(OTHER, 144, 0)
+	buffer.writef64(OTHER, 152, 0)
+	buffer.writef64(OTHER, 160, 0)
+	buffer.writef64(OTHER, 168, 0)
+	buffer.writef64(OTHER, 176, 0)
+	buffer.writef64(OTHER, 184, 0)
+	buffer.writef64(OTHER, 192, 0)
+	buffer.writef64(RC, 0, 0)
+	buffer.writef64(RC, 8, 0)
+	buffer.writef64(RC, 16, 0)
+	buffer.writef64(RC, 24, 0)
+	buffer.writef64(RC, 32, 0)
+end
+
+local function wipeScratch()
+	buffer.writef64(WORK, 0, 0)
+	buffer.writef64(WORK, 8, 0)
+	buffer.writef64(WORK, 16, 0)
+	buffer.writef64(WORK, 24, 0)
+	buffer.writef64(WORK, 32, 0)
+	buffer.writef64(WORK, 40, 0)
+	buffer.writef64(WORK, 48, 0)
+	buffer.writef64(WORK, 56, 0)
+	buffer.writef64(WORK, 64, 0)
+	buffer.writef64(WORK, 72, 0)
+	buffer.writef64(WORK, 80, 0)
+	buffer.writef64(WORK, 88, 0)
+	buffer.writef64(WORK, 96, 0)
+	buffer.writef64(WORK, 104, 0)
+	buffer.writef64(WORK, 112, 0)
+	buffer.writef64(WORK, 120, 0)
+	buffer.writef64(WORK, 128, 0)
+	buffer.writef64(WORK, 136, 0)
+	buffer.writef64(WORK, 144, 0)
+	buffer.writef64(WORK, 152, 0)
+	buffer.writef64(WORK, 160, 0)
+	buffer.writef64(WORK, 168, 0)
+	buffer.writef64(WORK, 176, 0)
+	buffer.writef64(WORK, 184, 0)
+	buffer.writef64(WORK, 192, 0)
+	wipeOtherAndRc()
+end
+
 local function extractComplemented(state: buffer, out: buffer, offset: number, count: number)
 	local fullLanes = rshift(count, 3)
 	local doneLanes = 0
@@ -2271,16 +2553,8 @@ end
 permute = pick
 
 local function finish(data: buffer, offset: number, count: number, rate: number, suffix: number, out: buffer): buffer
-	-- Absorb through the lane containing the suffix. Later zero lanes have no effect.
-	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
-	buffer.copy(TAIL, 0, data, offset, count)
-	buffer.writeu8(TAIL, count, suffix)
-	-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares
-	-- a byte with the suffix. XOR it directly into the interleaved state.
-	local last = rate - 4
-	writeu32(WORK, last, bxor(readu32(WORK, last), 0x80000000))
-	absorb(WORK, TAIL, 0, count + 1)
 	if kernel == "buffer" then
+		absorbTailBuffer(WORK, data, offset, count, rate, suffix)
 		local length = buffer.len(out)
 		if length > 0 then
 			if length <= rate then
@@ -2294,9 +2568,19 @@ local function finish(data: buffer, offset: number, count: number, rate: number,
 				end
 			end
 		end
-	else
-		squeeze(WORK, out, rate)
+		wipeScratch()
+		return out
 	end
+	-- Absorb through the lane containing the suffix. Later zero lanes have no effect.
+	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
+	buffer.copy(TAIL, 0, data, offset, count)
+	buffer.writeu8(TAIL, count, suffix)
+	-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares
+	-- a byte with the suffix. XOR it directly into the interleaved state.
+	local last = rate - 4
+	writeu32(WORK, last, bxor(readu32(WORK, last), 0x80000000))
+	absorb(WORK, TAIL, 0, count + 1)
+	squeeze(WORK, out, rate)
 	buffer.fill(WORK, 0, 0)
 	buffer.fill(OTHER, 0, 0)
 	buffer.fill(RC, 0, 0, 40)
@@ -2338,12 +2622,16 @@ local function xofStart(state: buffer, data: buffer, rate: number, suffix: numbe
 	if full > 0 then
 		absorbBlocks(state, data, 0, full, rate)
 	end
-	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
-	buffer.copy(TAIL, 0, data, full, count)
-	buffer.writeu8(TAIL, count, suffix)
-	local last = rate - 4
-	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
-	absorb(state, TAIL, 0, count + 1)
+	if kernel == "buffer" then
+		absorbTailBuffer(state, data, full, count, rate, suffix)
+	else
+		buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
+		buffer.copy(TAIL, 0, data, full, count)
+		buffer.writeu8(TAIL, count, suffix)
+		local last = rate - 4
+		writeu32(state, last, bxor(readu32(state, last), 0x80000000))
+		absorb(state, TAIL, 0, count + 1)
+	end
 end
 
 local function xofSqueeze(state: buffer, block: buffer, first: boolean)
@@ -2485,8 +2773,12 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 		offset += full
 	end
 	if offset > 0 then
-		buffer.fill(OTHER, 0, 0)
-		buffer.fill(RC, 0, 0, 40)
+		if kernel == "buffer" then
+			wipeOtherAndRc()
+		else
+			buffer.fill(OTHER, 0, 0)
+			buffer.fill(RC, 0, 0, 40)
+		end
 	end
 	self._pendingLength = size - offset
 	buffer.copy(pending, 0, data, offset, size - offset)
