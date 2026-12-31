@@ -1378,10 +1378,14 @@ local function decapsulate(set: Set, dk: buffer, c: buffer): buffer
 	buffer.fill(work, 0, 0)
 	buffer.fill(MESSAGE, 0, 0)
 	-- Compare without an early exit. The ciphertext size is a multiple of 32.
-	local difference = 0
-	for o = 0, size - 4, 4 do
-		difference = bor(difference, bxor(readu32(c, o), readu32(again, o)))
+	local lo, hi = 0, 0
+	for o = 0, size - 32, 32 do
+		lo = bor(lo, bxor(readu32(c, o), readu32(again, o)), bxor(readu32(c, o + 4), readu32(again, o + 4)))
+		hi = bor(hi, bxor(readu32(c, o + 8), readu32(again, o + 8)), bxor(readu32(c, o + 12), readu32(again, o + 12)))
+		lo = bor(lo, bxor(readu32(c, o + 16), readu32(again, o + 16)), bxor(readu32(c, o + 20), readu32(again, o + 20)))
+		hi = bor(hi, bxor(readu32(c, o + 24), readu32(again, o + 24)), bxor(readu32(c, o + 28), readu32(again, o + 28)))
 	end
+	local difference = bor(lo, hi)
 	buffer.fill(again, 0, 0)
 	-- 1 when they differ, else 0, then a mask that keeps K' only when they match.
 	local differs = rshift(bor(band(difference, 0xffff), rshift(difference, 16)) + 0xffff, 16)
