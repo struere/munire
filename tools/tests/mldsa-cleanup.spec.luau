@@ -63,9 +63,14 @@ end
 
 -- Force exhaustion in both private samplers without a public test hook.
 local function exhaustion(src: { [string]: string }, kernel: string?): { string }
-	-- RejBoundedPoly tests two candidates a step, as live0 and live1, in each of two loops.
-	local code, n = string.gsub(src.MlDsa, "local (live%d?) = arshift[^\n]+", "local %1 = 0")
-	assert(n == 5)
+	-- No word of accepted nibbles ever fills up, for either value of eta, and no position of a
+	-- challenge is accepted, by the private sampler (four a step) or the public one.
+	local code, n = string.gsub(src.MlDsa, "local full = arshift[^\n]+", "local full = 0")
+	assert(n == 3)
+	code, n = string.gsub(code, "local live = arshift[^\n]+", "local live = 0")
+	assert(n == 4)
+	code, n = string.gsub(code, "if j <= i then", "if false then")
+	assert(n == 1)
 	local load = MlDsaScratch.load("src", { MlDsa = code, Sha3 = src.Sha3 }, kernel)
 	local dsa = load.dsas.mldsa65
 	local pk, sk = MlDsa.keyPair(MlDsa.ML_DSA_65, buffer.create(32))

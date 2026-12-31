@@ -409,6 +409,209 @@ def dispatch(kind: str, signature: str, arguments: str):
     yield "end"
 
 
+# Private sampling ---------------------------------------------------------------------------
+#
+# RejBoundedPoly and the private SampleInBall keep the accepted ones of a fixed number of
+# candidates without letting any step, address or branch depend on which those are.
+#   1. `gather` turns each input word into its accepted fields, moved together inside the
+#      register, and appends them to a pending word. Every step writes one word, and one flag
+#      bit tells whether that word was completed.
+#   2. `settle` moves the completed words to the front. It is the parallel-suffix `compress` of
+#      Hacker's Delight (section 7-4) on up to 128 flags held in four words: stage j finds
+#      the words with an odd remaining number of gaps, in units of 2^j, below them. Those move
+#      down by 2^j words.
+# Each stage selects between two words at public offsets with a mask made from one flag bit.
+
+
+def nibble_fill(name: str) -> str:
+    """Bits at positions 0, 4, 8 ... widened to whole nibbles: 15 * x modulo 2^32."""
+    return f"bor(lshift({name}, 4) - {name}, 0)"
+
+
+def append_step(value: str, grown: str, at: str):
+    """Append the low fields of `value` to the pending word, and note whether it filled up."""
+    yield f"local grown = bor({grown}, 0)"
+    yield f"local low = bor(pending, lshift({value}, used))"
+    yield f"local high = rshift(rshift({value}, bxor(used, 31)), 1)"
+    yield "local full = arshift(lshift(grown, 26), 31)"
+    yield f"writeu32(f, base + {at}, low)"
+    yield "pending = bxor(low, band(bxor(low, high), full))"
+    yield "used = band(grown, 31)"
+    yield "flags = bor(rshift(flags, 1), band(full, 0x80000000))"
+
+
+def gather_nibbles(eta: int):
+    yield f"-- The accepted nibbles of the 512 bytes, for eta = {eta}: those below {15 if eta == 2 else 9}. Writes 128 words"
+    yield "-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up"
+    yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first."
+    yield f"local function gatherEta{eta}(f: buffer, base: number, bytes: buffer)"
+    yield "local pending, used, flags = 0, 0, 0"
+    yield "for at = 0, 508, 4 do"
+    yield "local x = readu32(bytes, at)"
+    if eta == 2:
+        yield "local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)"
+    else:
+        yield "local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)"
+    yield "local gaps = bor(bad + lshift(bad, 4), 0)"
+    yield "gaps = bor(gaps + lshift(gaps, 8), 0)"
+    yield "gaps = bor(gaps + lshift(gaps, 16), 0)"
+    yield "local kept = 32 - band(rshift(gaps, 26), 60)"
+    yield f"local live = bnot({nibble_fill('bad')})"
+    yield "x = band(x, live)"
+    yield "gaps = band(gaps, live)"
+    for stage, distance in enumerate((4, 8, 16)):
+        prefix = "local " if stage == 0 else ""
+        source = "gaps" if stage == 0 else f"rshift(gaps, {stage})"
+        yield f"{prefix}move = band({source}, 0x11111111)"
+        yield f"move = {nibble_fill('move')}"
+        yield f"{prefix}moved = band(x, move)"
+        yield f"x = bxor(x, moved, rshift(moved, {distance}))"
+        if stage < 2:
+            yield "moved = band(gaps, move)"
+            yield f"gaps = bxor(gaps, moved, rshift(moved, {distance}))"
+    yield from append_step("x", "used + kept", "at")
+    yield "if band(at, 124) == 124 then"
+    yield "writeu32(f, base + 512 + rshift(at, 5) - 3, flags)"
+    yield "end"
+    yield "end"
+    yield "end"
+
+
+def gather_positions():
+    yield "-- The accepted challenge positions among the 256 bytes after the 8 sign bytes. A byte is"
+    yield "-- accepted when it is below a limit that starts at 257 - tau and grows by one each time."
+    yield "-- Writes 64 words at f[base] and their flags after them. The pending word starts part full,"
+    yield "-- so that the last of tau positions completes a word. Returns the final limit."
+    yield "local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number"
+    yield "local limit = 257 - tau"
+    yield "local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0"
+    yield "for at = 0, 252, 4 do"
+    yield "local x, fill = 0, 0"
+    for i in range(4):
+        yield "do"
+        yield f"local j = readu8(bytes, at + {8 + i})"
+        yield "local live = arshift(j - limit, 31)"
+        yield "limit = bor(limit - live, 0)"
+        yield "x = bor(x, lshift(band(j, live), fill))"
+        yield "fill = bor(fill + band(live, 8), 0)"
+        yield "end"
+    yield from append_step("x", "used + fill", "at")
+    yield "if band(at, 124) == 124 then"
+    yield "writeu32(f, base + 256 + rshift(at, 5) - 3, flags)"
+    yield "end"
+    yield "end"
+    yield "writeu32(f, base + 264, 0)"
+    yield "writeu32(f, base + 268, 0)"
+    yield "return limit"
+    yield "end"
+
+
+SETTLE_UNROLL = 8
+
+
+def settle():
+    words = range(4)
+    yield "-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64"
+    yield "-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are"
+    yield "-- complete, so each stage skips the words that can no longer reach them. Returns the first 32"
+    yield "-- flags of the result: bit i tells whether more than i words were flagged."
+    yield "local function settle(f: buffer, base: number, count: number, needed: number): number"
+    yield "local flagsAt = base + 4 * count"
+    for i in words:
+        yield f"local m{i} = readu32(f, flagsAt + {4 * i})"
+    yield "-- Bit i of k: whether flag i - 1 is clear."
+    yield "local k0 = lshift(bnot(m0), 1)"
+    for i in words[1:]:
+        yield f"local k{i} = bor(lshift(bnot(m{i}), 1), rshift(bnot(m{i - 1}), 31))"
+    yield "local step = 1"
+    yield "while step < count do"
+    yield "-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i."
+    for i in words:
+        yield f"local p{i} = bxor(k{i}, lshift(k{i}, 1))"
+        for distance in (2, 4, 8, 16):
+            yield f"p{i} = bxor(p{i}, lshift(p{i}, {distance}))"
+        if i:
+            yield f"p{i} = bxor(p{i}, arshift(p{i - 1}, 31))"
+    for i in words:
+        yield f"local v{i} = band(p{i}, m{i})"
+    yield "-- Bit i of d: whether word i takes word i + step."
+    yield "local d0, d1, d2, d3"
+    yield "if step < 32 then"
+    yield "local back = 32 - step"
+    for i in words[:3]:
+        yield f"d{i} = bor(rshift(v{i}, step), lshift(v{i + 1}, back))"
+    yield "d3 = rshift(v3, step)"
+    yield "elseif step == 32 then"
+    yield "d0, d1, d2, d3 = v1, v2, v3, 0"
+    yield "else"
+    yield "d0, d1, d2, d3 = v2, v3, 0, 0"
+    yield "end"
+    for i in words:
+        yield f"m{i} = bor(bxor(m{i}, v{i}), d{i})"
+    for i in words:
+        yield f"k{i} = band(k{i}, bnot(p{i}))"
+    for i in words:
+        yield f"writeu32(f, flagsAt + {4 * i}, d{i})"
+    yield "local ahead = 4 * step"
+    yield "local stop = 4 * math.min(count - step, count - 2 * step + needed)"
+    yield f"for at = 0, stop - 1, {4 * SETTLE_UNROLL} do"
+    yield "local to = base + at"
+    yield "local from = to + ahead"
+    yield "local d = readu8(f, flagsAt + rshift(at, 5))"
+    for i in range(SETTLE_UNROLL):
+        yield "do"
+        yield f"local here = readu32(f, to + {4 * i})"
+        yield f"local take = arshift(lshift(d, {31 - i}), 31)"
+        yield f"writeu32(f, to + {4 * i}, bxor(here, band(bxor(here, readu32(f, from + {4 * i})), take)))"
+        yield "end"
+    yield "end"
+    yield "step *= 2"
+    yield "end"
+    yield "return m0"
+    yield "end"
+
+
+def check_settle_bounds():
+    """Every offset `settle` reads or writes stays inside its words and their 16 bytes of flags."""
+    for count, needed in ((128, 32), (64, 10), (64, 13), (64, 15)):
+        step = 1
+        while step < count:
+            stop = 4 * min(count - step, count - 2 * step + needed)
+            last = (stop - 1) // (4 * SETTLE_UNROLL) * 4 * SETTLE_UNROLL + 4 * (SETTLE_UNROLL - 1)
+            assert last + 4 <= 4 * count, "settle writes over its flags"
+            assert last + 4 * step + 4 <= 4 * count + 16, "settle reads past its flags"
+            step *= 2
+
+
+def spread(eta: int):
+    """Turn the 32 settled words at f[base] into 256 coefficients in place, and pack them."""
+    bits = 3 if eta == 2 else 4
+    yield f"-- Replaces the 32 words of nibbles z at f[base] by the 256 coefficients {'2 - (z mod 5)' if eta == 2 else '4 - z'}, and writes"
+    yield f"-- BitPack of them, {bits} bits each, to out[at]. Going down, no word is overwritten before it is read."
+    yield f"local function spreadEta{eta}(f: buffer, base: number, out: buffer, at: number)"
+    yield "for w = 31, 0, -1 do"
+    yield "local x = readu32(f, base + w * 4)"
+    if eta == 2:
+        assert all(z * 13 >> 6 == z // 5 for z in range(15)) and 15 * 13 < 256
+        yield "-- floor(z / 5) = floor(13 z / 64) for z below 15, in four byte lanes at a time."
+        yield "local even, odd = band(x, 0x0f0f0f0f), band(rshift(x, 4), 0x0f0f0f0f)"
+        yield "even -= band(rshift(even * 13, 6), 0x03030303) * 5"
+        yield "odd -= band(rshift(odd * 13, 6), 0x03030303) * 5"
+        yield "x = bor(even, lshift(odd, 4))"
+        yield "local y = bor(band(x, 0x07070707), band(rshift(x, 1), 0x38383838))"
+        yield "y = bor(band(y, 0x003f003f), band(rshift(y, 2), 0x0fc00fc0))"
+        yield "writeu16(out, at + w * 3, bor(band(y, 0xfff), rshift(band(y, 0x000f0000), 4)))"
+        yield "writeu8(out, at + w * 3 + 2, rshift(y, 20))"
+    else:
+        yield "writeu32(out, at + w * 4, x)"
+    yield "local o = base + w * 64"
+    for i in range(8):
+        value = "band(x, 15)" if i == 0 else "rshift(x, 28)" if i == 7 else f"band(rshift(x, {4 * i}), 15)"
+        yield f"writef64(f, o + {8 * i}, {eta} - {value})"
+    yield "end"
+    yield "end"
+
+
 def generate():
     yield f"local FORWARD_ZETAS = buffer.fromstring({f64_string(forward_table())})"
     yield f"local INVERSE_ZETAS = buffer.fromstring({f64_string(inverse_table())})"
@@ -421,6 +624,10 @@ def generate():
         yield from pack(d)
         yield ""
         yield from unpack(d)
+    check_settle_bounds()
+    for kernel in (gather_nibbles(2), gather_nibbles(4), gather_positions(), settle(), spread(2), spread(4)):
+        yield ""
+        yield from kernel
     yield ""
     yield "-- Packs with the kernel for `bits`, which is one of " + ", ".join(map(str, WIDTHS)) + "."
     yield from dispatch(

@@ -36,8 +36,8 @@ local REQUIRED_EXACT = {
 	["local r0 = r - bxor(r1, band(arshift(43 - r1, 31), r1)) * 190464"] = false,
 	["writef64(g, to + o, r0 - band(arshift(4190208 - r0, 31), Q))"] = false,
 	["local t1 = rshift(t + 4095, 13)"] = false,
-	["local value0 = 2 - z0 + 5 * rshift(z0 * 205, 10)"] = false,
-	["local value1 = 2 - z1 + 5 * rshift(z1 * 205, 10)"] = false,
+	["even -= band(rshift(even * 13, 6), 0x03030303) * 5"] = false,
+	["odd -= band(rshift(odd * 13, 6), 0x03030303) * 5"] = false,
 	["m = band(arshift(lshift(sel, 16), 31), fieldMask)"] = false,
 	["m = band(arshift(lshift(sel, 31), 31), fieldMask)"] = false,
 }

@@ -20,13 +20,14 @@ local band, bor, bxor, bnot, lshift, rshift, arshift =
 	bit32.band, bit32.bor, bit32.bxor, bit32.bnot, bit32.lshift, bit32.rshift, bit32.arshift
 local readf64, writef64, readf32, writef32 = buffer.readf64, buffer.writef64, buffer.readf32, buffer.writef32
 local readu8, writeu8, readu32, writeu32 = buffer.readu8, buffer.writeu8, buffer.readu32, buffer.writeu32
+local writeu16 = buffer.writeu16
 
 local Q = 8380417
 local QINV = 1 / Q
 local ROUND = 6755399441055744 -- 1.5 * 2^52
 local POLY = 2048
 
-local sponge, xofStart, xofSqueeze, xofWipe = Sha3.sponge, Sha3.xofStart, Sha3.xofSqueeze, Sha3.xofWipe
+local sponge, xofStart, xofWipe = Sha3.sponge, Sha3.xofStart, Sha3.xofWipe
 local xofSqueezePublic = Sha3.xofSqueezePublic
 
 -- Scratch for sampling. No operation yields, and each is cleared before the call returns.
@@ -1425,6 +1426,316 @@ local function unpack20(f: buffer, base: number, data: buffer, at: number, offse
 	end
 end
 
+-- The accepted nibbles of the 512 bytes, for eta = 2: those below 15. Writes 128 words
+-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
+-- to and including it. An accepted nibble moves down by its count, lowest bit first.
+local function gatherEta2(f: buffer, base: number, bytes: buffer)
+	local pending, used, flags = 0, 0, 0
+	for at = 0, 508, 4 do
+		local x = readu32(bytes, at)
+		local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+		local gaps = bor(bad + lshift(bad, 4), 0)
+		gaps = bor(gaps + lshift(gaps, 8), 0)
+		gaps = bor(gaps + lshift(gaps, 16), 0)
+		local kept = 32 - band(rshift(gaps, 26), 60)
+		local live = bnot(bor(lshift(bad, 4) - bad, 0))
+		x = band(x, live)
+		gaps = band(gaps, live)
+		local move = band(gaps, 0x11111111)
+		move = bor(lshift(move, 4) - move, 0)
+		local moved = band(x, move)
+		x = bxor(x, moved, rshift(moved, 4))
+		moved = band(gaps, move)
+		gaps = bxor(gaps, moved, rshift(moved, 4))
+		move = band(rshift(gaps, 1), 0x11111111)
+		move = bor(lshift(move, 4) - move, 0)
+		moved = band(x, move)
+		x = bxor(x, moved, rshift(moved, 8))
+		moved = band(gaps, move)
+		gaps = bxor(gaps, moved, rshift(moved, 8))
+		move = band(rshift(gaps, 2), 0x11111111)
+		move = bor(lshift(move, 4) - move, 0)
+		moved = band(x, move)
+		x = bxor(x, moved, rshift(moved, 16))
+		local grown = bor(used + kept, 0)
+		local low = bor(pending, lshift(x, used))
+		local high = rshift(rshift(x, bxor(used, 31)), 1)
+		local full = arshift(lshift(grown, 26), 31)
+		writeu32(f, base + at, low)
+		pending = bxor(low, band(bxor(low, high), full))
+		used = band(grown, 31)
+		flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		if band(at, 124) == 124 then
+			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
+		end
+	end
+end
+
+-- The accepted nibbles of the 512 bytes, for eta = 4: those below 9. Writes 128 words
+-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
+-- to and including it. An accepted nibble moves down by its count, lowest bit first.
+local function gatherEta4(f: buffer, base: number, bytes: buffer)
+	local pending, used, flags = 0, 0, 0
+	for at = 0, 508, 4 do
+		local x = readu32(bytes, at)
+		local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+		local gaps = bor(bad + lshift(bad, 4), 0)
+		gaps = bor(gaps + lshift(gaps, 8), 0)
+		gaps = bor(gaps + lshift(gaps, 16), 0)
+		local kept = 32 - band(rshift(gaps, 26), 60)
+		local live = bnot(bor(lshift(bad, 4) - bad, 0))
+		x = band(x, live)
+		gaps = band(gaps, live)
+		local move = band(gaps, 0x11111111)
+		move = bor(lshift(move, 4) - move, 0)
+		local moved = band(x, move)
+		x = bxor(x, moved, rshift(moved, 4))
+		moved = band(gaps, move)
+		gaps = bxor(gaps, moved, rshift(moved, 4))
+		move = band(rshift(gaps, 1), 0x11111111)
+		move = bor(lshift(move, 4) - move, 0)
+		moved = band(x, move)
+		x = bxor(x, moved, rshift(moved, 8))
+		moved = band(gaps, move)
+		gaps = bxor(gaps, moved, rshift(moved, 8))
+		move = band(rshift(gaps, 2), 0x11111111)
+		move = bor(lshift(move, 4) - move, 0)
+		moved = band(x, move)
+		x = bxor(x, moved, rshift(moved, 16))
+		local grown = bor(used + kept, 0)
+		local low = bor(pending, lshift(x, used))
+		local high = rshift(rshift(x, bxor(used, 31)), 1)
+		local full = arshift(lshift(grown, 26), 31)
+		writeu32(f, base + at, low)
+		pending = bxor(low, band(bxor(low, high), full))
+		used = band(grown, 31)
+		flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		if band(at, 124) == 124 then
+			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
+		end
+	end
+end
+
+-- The accepted challenge positions among the 256 bytes after the 8 sign bytes. A byte is
+-- accepted when it is below a limit that starts at 257 - tau and grows by one each time.
+-- Writes 64 words at f[base] and their flags after them. The pending word starts part full,
+-- so that the last of tau positions completes a word. Returns the final limit.
+local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number
+	local limit = 257 - tau
+	local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0
+	for at = 0, 252, 4 do
+		local x, fill = 0, 0
+		do
+			local j = readu8(bytes, at + 8)
+			local live = arshift(j - limit, 31)
+			limit = bor(limit - live, 0)
+			x = bor(x, lshift(band(j, live), fill))
+			fill = bor(fill + band(live, 8), 0)
+		end
+		do
+			local j = readu8(bytes, at + 9)
+			local live = arshift(j - limit, 31)
+			limit = bor(limit - live, 0)
+			x = bor(x, lshift(band(j, live), fill))
+			fill = bor(fill + band(live, 8), 0)
+		end
+		do
+			local j = readu8(bytes, at + 10)
+			local live = arshift(j - limit, 31)
+			limit = bor(limit - live, 0)
+			x = bor(x, lshift(band(j, live), fill))
+			fill = bor(fill + band(live, 8), 0)
+		end
+		do
+			local j = readu8(bytes, at + 11)
+			local live = arshift(j - limit, 31)
+			limit = bor(limit - live, 0)
+			x = bor(x, lshift(band(j, live), fill))
+			fill = bor(fill + band(live, 8), 0)
+		end
+		local grown = bor(used + fill, 0)
+		local low = bor(pending, lshift(x, used))
+		local high = rshift(rshift(x, bxor(used, 31)), 1)
+		local full = arshift(lshift(grown, 26), 31)
+		writeu32(f, base + at, low)
+		pending = bxor(low, band(bxor(low, high), full))
+		used = band(grown, 31)
+		flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		if band(at, 124) == 124 then
+			writeu32(f, base + 256 + rshift(at, 5) - 3, flags)
+		end
+	end
+	writeu32(f, base + 264, 0)
+	writeu32(f, base + 268, 0)
+	return limit
+end
+
+-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64
+-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are
+-- complete, so each stage skips the words that can no longer reach them. Returns the first 32
+-- flags of the result: bit i tells whether more than i words were flagged.
+local function settle(f: buffer, base: number, count: number, needed: number): number
+	local flagsAt = base + 4 * count
+	local m0 = readu32(f, flagsAt + 0)
+	local m1 = readu32(f, flagsAt + 4)
+	local m2 = readu32(f, flagsAt + 8)
+	local m3 = readu32(f, flagsAt + 12)
+	-- Bit i of k: whether flag i - 1 is clear.
+	local k0 = lshift(bnot(m0), 1)
+	local k1 = bor(lshift(bnot(m1), 1), rshift(bnot(m0), 31))
+	local k2 = bor(lshift(bnot(m2), 1), rshift(bnot(m1), 31))
+	local k3 = bor(lshift(bnot(m3), 1), rshift(bnot(m2), 31))
+	local step = 1
+	while step < count do
+		-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i.
+		local p0 = bxor(k0, lshift(k0, 1))
+		p0 = bxor(p0, lshift(p0, 2))
+		p0 = bxor(p0, lshift(p0, 4))
+		p0 = bxor(p0, lshift(p0, 8))
+		p0 = bxor(p0, lshift(p0, 16))
+		local p1 = bxor(k1, lshift(k1, 1))
+		p1 = bxor(p1, lshift(p1, 2))
+		p1 = bxor(p1, lshift(p1, 4))
+		p1 = bxor(p1, lshift(p1, 8))
+		p1 = bxor(p1, lshift(p1, 16))
+		p1 = bxor(p1, arshift(p0, 31))
+		local p2 = bxor(k2, lshift(k2, 1))
+		p2 = bxor(p2, lshift(p2, 2))
+		p2 = bxor(p2, lshift(p2, 4))
+		p2 = bxor(p2, lshift(p2, 8))
+		p2 = bxor(p2, lshift(p2, 16))
+		p2 = bxor(p2, arshift(p1, 31))
+		local p3 = bxor(k3, lshift(k3, 1))
+		p3 = bxor(p3, lshift(p3, 2))
+		p3 = bxor(p3, lshift(p3, 4))
+		p3 = bxor(p3, lshift(p3, 8))
+		p3 = bxor(p3, lshift(p3, 16))
+		p3 = bxor(p3, arshift(p2, 31))
+		local v0 = band(p0, m0)
+		local v1 = band(p1, m1)
+		local v2 = band(p2, m2)
+		local v3 = band(p3, m3)
+		-- Bit i of d: whether word i takes word i + step.
+		local d0, d1, d2, d3
+		if step < 32 then
+			local back = 32 - step
+			d0 = bor(rshift(v0, step), lshift(v1, back))
+			d1 = bor(rshift(v1, step), lshift(v2, back))
+			d2 = bor(rshift(v2, step), lshift(v3, back))
+			d3 = rshift(v3, step)
+		elseif step == 32 then
+			d0, d1, d2, d3 = v1, v2, v3, 0
+		else
+			d0, d1, d2, d3 = v2, v3, 0, 0
+		end
+		m0 = bor(bxor(m0, v0), d0)
+		m1 = bor(bxor(m1, v1), d1)
+		m2 = bor(bxor(m2, v2), d2)
+		m3 = bor(bxor(m3, v3), d3)
+		k0 = band(k0, bnot(p0))
+		k1 = band(k1, bnot(p1))
+		k2 = band(k2, bnot(p2))
+		k3 = band(k3, bnot(p3))
+		writeu32(f, flagsAt + 0, d0)
+		writeu32(f, flagsAt + 4, d1)
+		writeu32(f, flagsAt + 8, d2)
+		writeu32(f, flagsAt + 12, d3)
+		local ahead = 4 * step
+		local stop = 4 * math.min(count - step, count - 2 * step + needed)
+		for at = 0, stop - 1, 32 do
+			local to = base + at
+			local from = to + ahead
+			local d = readu8(f, flagsAt + rshift(at, 5))
+			do
+				local here = readu32(f, to + 0)
+				local take = arshift(lshift(d, 31), 31)
+				writeu32(f, to + 0, bxor(here, band(bxor(here, readu32(f, from + 0)), take)))
+			end
+			do
+				local here = readu32(f, to + 4)
+				local take = arshift(lshift(d, 30), 31)
+				writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, from + 4)), take)))
+			end
+			do
+				local here = readu32(f, to + 8)
+				local take = arshift(lshift(d, 29), 31)
+				writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, from + 8)), take)))
+			end
+			do
+				local here = readu32(f, to + 12)
+				local take = arshift(lshift(d, 28), 31)
+				writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, from + 12)), take)))
+			end
+			do
+				local here = readu32(f, to + 16)
+				local take = arshift(lshift(d, 27), 31)
+				writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, from + 16)), take)))
+			end
+			do
+				local here = readu32(f, to + 20)
+				local take = arshift(lshift(d, 26), 31)
+				writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, from + 20)), take)))
+			end
+			do
+				local here = readu32(f, to + 24)
+				local take = arshift(lshift(d, 25), 31)
+				writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, from + 24)), take)))
+			end
+			do
+				local here = readu32(f, to + 28)
+				local take = arshift(lshift(d, 24), 31)
+				writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, from + 28)), take)))
+			end
+		end
+		step *= 2
+	end
+	return m0
+end
+
+-- Replaces the 32 words of nibbles z at f[base] by the 256 coefficients 2 - (z mod 5), and writes
+-- BitPack of them, 3 bits each, to out[at]. Going down, no word is overwritten before it is read.
+local function spreadEta2(f: buffer, base: number, out: buffer, at: number)
+	for w = 31, 0, -1 do
+		local x = readu32(f, base + w * 4)
+		-- floor(z / 5) = floor(13 z / 64) for z below 15, in four byte lanes at a time.
+		local even, odd = band(x, 0x0f0f0f0f), band(rshift(x, 4), 0x0f0f0f0f)
+		even -= band(rshift(even * 13, 6), 0x03030303) * 5
+		odd -= band(rshift(odd * 13, 6), 0x03030303) * 5
+		x = bor(even, lshift(odd, 4))
+		local y = bor(band(x, 0x07070707), band(rshift(x, 1), 0x38383838))
+		y = bor(band(y, 0x003f003f), band(rshift(y, 2), 0x0fc00fc0))
+		writeu16(out, at + w * 3, bor(band(y, 0xfff), rshift(band(y, 0x000f0000), 4)))
+		writeu8(out, at + w * 3 + 2, rshift(y, 20))
+		local o = base + w * 64
+		writef64(f, o + 0, 2 - band(x, 15))
+		writef64(f, o + 8, 2 - band(rshift(x, 4), 15))
+		writef64(f, o + 16, 2 - band(rshift(x, 8), 15))
+		writef64(f, o + 24, 2 - band(rshift(x, 12), 15))
+		writef64(f, o + 32, 2 - band(rshift(x, 16), 15))
+		writef64(f, o + 40, 2 - band(rshift(x, 20), 15))
+		writef64(f, o + 48, 2 - band(rshift(x, 24), 15))
+		writef64(f, o + 56, 2 - rshift(x, 28))
+	end
+end
+
+-- Replaces the 32 words of nibbles z at f[base] by the 256 coefficients 4 - z, and writes
+-- BitPack of them, 4 bits each, to out[at]. Going down, no word is overwritten before it is read.
+local function spreadEta4(f: buffer, base: number, out: buffer, at: number)
+	for w = 31, 0, -1 do
+		local x = readu32(f, base + w * 4)
+		writeu32(out, at + w * 4, x)
+		local o = base + w * 64
+		writef64(f, o + 0, 4 - band(x, 15))
+		writef64(f, o + 8, 4 - band(rshift(x, 4), 15))
+		writef64(f, o + 16, 4 - band(rshift(x, 8), 15))
+		writef64(f, o + 24, 4 - band(rshift(x, 12), 15))
+		writef64(f, o + 32, 4 - band(rshift(x, 16), 15))
+		writef64(f, o + 40, 4 - band(rshift(x, 20), 15))
+		writef64(f, o + 48, 4 - band(rshift(x, 24), 15))
+		writef64(f, o + 56, 4 - rshift(x, 28))
+	end
+end
+
 -- Packs with the kernel for `bits`, which is one of 3, 4, 6, 10, 13, 18, 20.
 local function pack(bits: number, out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	if bits == 3 then
@@ -1763,102 +2074,39 @@ local function rejNttPoly(f: buffer, base: number, rho: buffer, rhoAt: number, s
 	buffer.fill(input, 0, 0)
 end
 
--- Stable compaction in pairs of 16-bit lanes. Above each payload are the
--- bits of its number of preceding holes. Move left by that distance, low
--- bit first. After stride d the destination is rank + 2d * floor(holes / (2d)).
--- These destinations are strictly increasing with rank. A pair of isolated
--- bits times 65535 expands to independent masks (at most 0xffffffff).
--- Every pass reads and writes the same offsets whatever the lanes hold.
-local function compact(words: buffer, count: number, shift: number, needed: number)
-	local step = 2
-	while step < count * 2 do
-		-- Later moves are multiples of 2 * step bytes. Skip the final suffix
-		-- that cannot reach the requested prefix. All bounds are public.
-		local stop = count * 2 - math.max(0, 2 * step - needed * 2)
-		if step >= 4 and step <= 16 then
-			-- The word read as `nextWord` at `at` is the one at `at + step`, unchanged until
-			-- that iteration writes it. Walk each residue class in order and carry it with its
-			-- mask. Interpreted this saves a read and a mask a word; native code gains only
-			-- for short steps.
-			for start = 0, step - 4, 4 do
-				local here = readu32(words, start)
-				local leave = band(rshift(here, shift), 0x10001) * 65535
-				for at = start, stop - 4, step do
-					local nextWord = readu32(words, at + step)
-					local take = band(rshift(nextWord, shift), 0x10001) * 65535
-					writeu32(words, at, bor(band(here, bnot(leave)), band(nextWord, take)))
-					here, leave = nextWord, take
-				end
-			end
-		else
-			for at = 0, stop - 4, 4 do
-				local here = readu32(words, at)
-				local nextWord = readu32(words, at + step)
-				local leave = band(rshift(here, shift), 0x10001) * 65535
-				local take = band(rshift(nextWord, shift), 0x10001) * 65535
-				writeu32(words, at, bor(band(here, bnot(leave)), band(nextWord, take)))
-			end
-		end
-		step *= 2
-		shift += 1
-	end
-end
-
--- Algorithm 31. Take 512 bytes (Appendix C requires at least 481). Each byte gives two
--- candidates, written as one word of two lanes: the hole count (i - kept) above six bits of
--- value + 16, or zero when rejected.
-local function rejBoundedPoly(f: buffer, base: number, seed: buffer, seedAt: number, index: number, eta: number)
-	local input, state, block = SEED_INPUT, XOF_STATE, BLOCK256
+-- Algorithm 31, RejBoundedPoly: 256 coefficients at f[base], and BitPack of them at out[at].
+-- Takes 512 bytes (Appendix C requires at least 481) and returns 1 if fewer than 256 of their
+-- nibbles were accepted, otherwise 0. The steps and offsets are the same whatever they hold.
+local function rejBoundedPoly(
+	f: buffer,
+	base: number,
+	out: buffer,
+	at: number,
+	seed: buffer,
+	seedAt: number,
+	index: number,
+	eta: number
+): number
+	local input = SEED_INPUT
 	buffer.copy(input, 0, seed, seedAt, 64)
 	writeu8(input, 64, band(index, 255))
 	writeu8(input, 65, rshift(index, 8))
-	xofStart(state, input, 136, 0x1f)
-	local words = buffer.create((1024 + 512) * 2)
-	local kept = 0
-	for b = 0, 3 do
-		xofSqueeze(state, block, b == 0)
-		local i = b * 272
-		local last = if b == 3 then 103 else 135
-		if eta == 2 then
-			-- value = 2 - (z mod 5), with z mod 5 = z - 5 floor(z / 5) for z below 15.
-			for o = 0, last do
-				local byte = readu8(block, o)
-				local z0, z1 = band(byte, 15), rshift(byte, 4)
-				local value0 = 2 - z0 + 5 * rshift(z0 * 205, 10)
-				local value1 = 2 - z1 + 5 * rshift(z1 * 205, 10)
-				local live0 = arshift(z0 - 15, 31)
-				local lane0 = band(live0, (i - kept) * 64 + value0 + 16)
-				kept -= live0
-				local live1 = arshift(z1 - 15, 31)
-				local lane1 = band(live1, (i + 1 - kept) * 64 + value1 + 16)
-				kept -= live1
-				writeu32(words, i * 2, lane0 + lane1 * 65536)
-				i += 2
-			end
-		else
-			for o = 0, last do
-				local byte = readu8(block, o)
-				local z0, z1 = band(byte, 15), rshift(byte, 4)
-				local live0 = arshift(z0 - 9, 31)
-				local lane0 = band(live0, (i - kept) * 64 + 4 - z0 + 16)
-				kept -= live0
-				local live1 = arshift(z1 - 9, 31)
-				local lane1 = band(live1, (i + 1 - kept) * 64 + 4 - z1 + 16)
-				kept -= live1
-				writeu32(words, i * 2, lane0 + lane1 * 65536)
-				i += 2
-			end
-		end
+	local bytes = shake256(input, 512)
+	local first
+	if eta == 2 then
+		gatherEta2(f, base, bytes)
+		first = settle(f, base, 128, 32)
+		spreadEta2(f, base, out, at)
+	else
+		gatherEta4(f, base, bytes)
+		first = settle(f, base, 128, 32)
+		spreadEta4(f, base, out, at)
 	end
-	compact(words, 1024, 6, 256)
-	for i = 0, 255 do
-		writef64(f, base + i * 8, band(readu8(words, i * 2), 63) - 16)
-	end
-	buffer.fill(words, 0, 0)
-	-- keyPair immediately runs rejNttPoly on XOF_STATE, which overwrites and wipes it.
-	buffer.fill(block, 0, 0)
+	buffer.fill(bytes, 0, 0)
 	buffer.fill(input, 0, 0)
-	return rshift(kept - 256, 31)
+	-- 32 full words of eight nibbles, or not.
+	local missing = bnot(first)
+	return rshift(bor(missing, -missing), 31)
 end
 
 -- Algorithm 34, ExpandMask: y[r] = BitUnpack(SHAKE256(seed || (kappa + r)), gamma1 - 1, gamma1).
@@ -1876,40 +2124,26 @@ local function expandMask(set: Set, y: buffer, yAt: number, seed: buffer, kappa:
 	buffer.fill(input, 0, 0)
 end
 
--- Algorithm 29, SampleInBall: tau coefficients of +-1 from SHAKE256(challenge). When
--- `private`, as in signing, the challenge is built as 256 signed two-bit fields in 16 local
--- words, and each step reads and writes all 16 with masks instead of indexing by the sampled
--- position, with fixed work. Only the slot i written next is chosen by a branch, and i is the
--- loop counter. Verification has only public data and indexes directly, expecting
--- c[cAt .. cAt + POLY) to be zero.
-local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: number, private: boolean)
-	local state, block = XOF_STATE, BLOCK256
-	xofStart(state, challenge, 136, 0x1f)
-	xofSqueeze(state, block, true)
-	local low, high = readu32(block, 0), readu32(block, 4)
-	-- Two blocks supply the sign bits and 256 candidates. Once tau have
-	-- been accepted, any extra positions are ignored.
-	local positions = buffer.create((256 + 128) * 2)
-	local kept = 0
-	for b = 0, 1 do
-		if b > 0 then
-			xofSqueeze(state, block, false)
-		end
-		for o = if b == 0 then 8 else 0, if b == 0 then 135 else 127 do
-			local j = readu8(block, o)
-			local i = b * 136 + o - 8
-			local live = arshift(j - (257 - tau + kept), 31)
-			buffer.writeu16(positions, i * 2, band(live, (i - kept) * 256 + j))
-			kept += band(live, 1)
-		end
-	end
-	compact(positions, 256, 8, 60)
+-- Algorithm 29, SampleInBall: tau coefficients of +-1 from SHAKE256(challenge), which gives
+-- eight bytes of sign bits and then 256 candidates. When `private`, as in signing, the accepted
+-- positions are gathered as RejBoundedPoly's nibbles are, and the challenge is built as 256
+-- signed two-bit fields in 16 local words. Each step reads and writes all 16 with masks instead
+-- of indexing by the sampled position, with fixed work. Only the slot i written next is chosen
+-- by a branch, and i is the loop counter. Verification has only public data, so it stops at the
+-- last position it needs and indexes directly, expecting c[cAt .. cAt + POLY) to be zero.
+local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: number, private: boolean): boolean
 	if private then
+		local bytes = shake256(challenge, 264)
+		local low, high = readu32(bytes, 0), readu32(bytes, 4)
+		local limit = gatherPositions(c, cAt, bytes, tau)
+		buffer.fill(bytes, 0, 0)
+		settle(c, cAt, 64, rshift(tau + 3, 2))
+		local positions = cAt + band(-tau, 3)
 		local w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15 =
 			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
 		for i = 256 - tau, 255 do
-			local j = readu8(positions, (i + tau - 256) * 2)
 			local bit = i + tau - 256
+			local j = readu8(c, positions + bit)
 			local sign = 1 - 2 * band(rshift(if bit < 32 then low else high, band(bit, 31)), 1)
 			-- c_j moves to c_i, then c_j becomes the sign. Two-bit fields encode -1 as 3.
 			-- Bit q of `sel` is set for the word holding c_j; shifting it to bit 31 and back
@@ -2056,19 +2290,38 @@ local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: numb
 		for f = 0, 15 do
 			writef64(c, cAt + 1920 + f * 8, bxor(band(rshift(w15, 2 * f), 3), 2) - 2)
 		end
-	else
-		for i = 256 - tau, 255 do
-			local j = readu8(positions, (i + tau - 256) * 2)
-			local bit = i + tau - 256
-			local sign = 1 - 2 * band(rshift(if bit < 32 then low else high, band(bit, 31)), 1)
-			writef64(c, cAt + i * 8, readf64(c, cAt + j * 8))
-			writef64(c, cAt + j * 8, sign)
+		return limit > 256
+	end
+	local state, block = XOF_STATE, BLOCK256
+	xofStart(state, challenge, 136, 0x1f)
+	local signs, high = 0, 0
+	local i = 256 - tau
+	for b = 0, 1 do
+		xofSqueezePublic(state, block, b == 0)
+		if b == 0 then
+			signs, high = readu32(block, 0), readu32(block, 4)
+		end
+		for o = if b == 0 then 8 else 0, if b == 0 then 135 else 127 do
+			local j = readu8(block, o)
+			if j <= i then
+				writef64(c, cAt + i * 8, readf64(c, cAt + j * 8))
+				writef64(c, cAt + j * 8, 1 - 2 * band(signs, 1))
+				signs = rshift(signs, 1)
+				i += 1
+				if i == 288 - tau then
+					signs = high
+				elseif i == 256 then
+					break
+				end
+			end
+		end
+		if i == 256 then
+			break
 		end
 	end
-	buffer.fill(positions, 0, 0)
 	xofWipe(state)
 	buffer.fill(block, 0, 0)
-	return kept >= tau
+	return i == 256
 end
 
 -- Encodings ----------------------------------------------------------------------------------
@@ -2159,15 +2412,21 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	local s1, s1Hat, s2 = 0, l * POLY, 2 * l * POLY
 	local acc, entry = (2 * l + k) * POLY, (2 * l + k + 1) * POLY
 	local work = buffer.create((2 * l + k + 2) * POLY + SAMPLE_SLACK)
+	local pk = buffer.create(set.publicKeySize)
+	local sk = buffer.create(set.secretKeySize)
+	local etaSize = 32 * set.etaBits
+	local s1At = 128
+	local s2At = s1At + l * etaSize
+	local t0At = s2At + k * etaSize
 	local failed = 0
 	for r = 0, l - 1 do
-		failed += rejBoundedPoly(work, s1 + r * POLY, expanded, 32, r, eta)
+		failed += rejBoundedPoly(work, s1 + r * POLY, sk, s1At + r * etaSize, expanded, 32, r, eta)
 	end
 	for r = 0, k - 1 do
-		failed += rejBoundedPoly(work, s2 + r * POLY, expanded, 32, l + r, eta)
+		failed += rejBoundedPoly(work, s2 + r * POLY, sk, s2At + r * etaSize, expanded, 32, l + r, eta)
 	end
 	if failed ~= 0 then
-		xofWipe(XOF_STATE)
+		buffer.fill(sk, 0, 0)
 		buffer.fill(expanded, 0, 0)
 		buffer.fill(work, 0, 0)
 		return EMPTY, EMPTY
@@ -2177,21 +2436,9 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		ntt(work, s1Hat + r * POLY)
 	end
 
-	local pk = buffer.create(set.publicKeySize)
-	local sk = buffer.create(set.secretKeySize)
 	buffer.copy(pk, 0, expanded, 0, 32)
 	buffer.copy(sk, 0, expanded, 0, 32)
 	buffer.copy(sk, 32, expanded, 96, 32)
-	local etaBits = set.etaBits
-	local s1At = 128
-	local s2At = s1At + l * 32 * etaBits
-	local t0At = s2At + k * 32 * etaBits
-	for r = 0, l - 1 do
-		pack(etaBits, sk, s1At + r * 32 * etaBits, work, s1 + r * POLY, eta, -1)
-	end
-	for r = 0, k - 1 do
-		pack(etaBits, sk, s2At + r * 32 * etaBits, work, s2 + r * POLY, eta, -1)
-	end
 
 	-- t = NTT^-1(A s1) + s2, one row at a time, then Power2Round into t1 and t0.
 	for i = 0, k - 1 do

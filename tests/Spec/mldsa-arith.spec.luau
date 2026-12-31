@@ -101,9 +101,19 @@ for sum = 0, Q + 4 do
 	assert(t == sum % Q)
 end
 
--- RejBoundedPoly for eta = 2: 2 - (z mod 5) without division, for every accepted nibble 0..14.
+-- RejBoundedPoly for eta = 2: z mod 5 without division, in four byte lanes at once, for every
+-- pair of accepted nibbles 0..14 in neighbouring lanes and in lanes two apart.
 for z = 0, 14 do
-	assert(2 - z + 5 * rshift(z * 205, 10) == 2 - (z % 5))
+	for y = 0, 14 do
+		for _, lanes in { z + 256 * y + 65536 * z + 16777216 * y, z + 256 * z + 65536 * y + 16777216 * y } do
+			local even = lanes
+			even -= band(rshift(even * 13, 6), 0x03030303) * 5
+			for shift = 0, 24, 8 do
+				assert(band(rshift(even, shift), 255) == band(rshift(lanes, shift), 255) % 5)
+			end
+			checked += 4
+		end
+	end
 end
 
 -- Branchless infinity-norm check `rshift(bound - 1 - math.abs(x), 31)` around every ML-DSA bound.
