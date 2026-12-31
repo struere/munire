@@ -242,7 +242,8 @@ def generate():
     yield "-- XORs whole lanes of `data` into the state, without permuting."
     yield "local function absorb(state: buffer, data: buffer, offset: number, lanes: number)"
     yield "local done = 0"
-    yield from runs((4, 8, 9, 13, 17, 18, 21), lambda i: absorb_lane(f"offset + {8 * i}", 8 * i))
+    # The loop takes lanes 17 to 20, of the two largest rates, which only long inputs fill.
+    yield from runs((4, 8, 9, 13, 17), lambda i: absorb_lane(f"offset + {8 * i}", 8 * i))
     yield "for at = 8 * done, 8 * lanes - 8, 8 do"
     yield from absorb_lane("offset + at", "at")
     yield "end"
@@ -399,7 +400,7 @@ def interpreted():
     yield "-- squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of its even word with"
     yield "-- nibble k of its odd word, so each output halfword is two lookups. A complemented lane holds"
     yield "-- 255 - x where another holds x, so its lookups count down. That takes the interpreter 10"
-    yield "-- library calls a lane instead of 50, but indexes a table by the output: use it only where"
+    yield "-- library calls a lane instead of 34, but indexes a table by the output: use it only where"
     yield "-- the output is public, as in matrix sampling for ML-KEM and ML-DSA."
     yield "local function unpackPublic(state: buffer, out: buffer)"
     yield "local s = spread or build()"

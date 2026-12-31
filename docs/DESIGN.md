@@ -231,6 +231,23 @@ state starts as inverted zeros and absorbing by XOR keeps the inversion, so only
 squeezing undoes it. The final padding bit goes straight into the high bit of the last
 lane's odd word, and only the lanes up to the suffix byte are converted.
 
+**Converting lanes.** A bit's place in a lane is six index bits, one of which picks the word.
+Going from an even and an odd word to a low and a high one rotates those six. A rotation of
+six is five exchanges that all involve the same bit, here the one that picks the word, and
+each exchange is one swap of masked bits between the two words. So five swaps convert a
+whole lane, where shuffling each word on its own took eight: about 40 instructions a lane
+instead of 84 in native code, and 34 library calls instead of 50 in the interpreter. One
+unrolled function absorbs and one extracts, for every rate, length and kernel. The lanes are
+unrolled because a loop makes native code prove for every access that its offset is a whole
+number and in range: 21 lanes took 61 ns unrolled and 143 ns in a loop on an i7-12700F.
+
+**Seeded states.** ML-KEM and ML-DSA hash one seed with many short public suffixes, a nonce or
+a pair of indices. `xofSeed` absorbs the seed and the final padding bit once, and `xofFork`
+copies that 200-byte state, adds the suffix and permutes. Nothing allocates, pads or converts
+the seed again. `spongeInto` hashes a range of one buffer into another, which may be the same
+one, so digests of secrets need no buffer of their own. Every call sets the whole state
+first, so one that a script timeout stopped cannot affect the next.
+
 The 24 rounds alternate between two 200-byte buffers. A five-input XOR computes
 each theta column parity. The two corrections for the last column stay in locals
 and the other eight use scratch. This reduces interpreter work while limiting
@@ -260,14 +277,14 @@ The locals kernel never copies the state into the second buffer. Its locals rema
 interpreter's stack after a call, like every other Luau value. See
 [Safe usage](SAFE_USAGE.md#side-channels-and-memory).
 
-**Squeezing public output.** Turning a lane back into bytes takes eight shift-and-mask swaps,
-50 library calls with the reads and writes. With the locals kernel picked, matrix sampling in
+**Squeezing public output.** Turning a lane back into bytes takes 34 library calls with the
+swaps above, the reads and the writes. With the locals kernel picked, matrix sampling in
 ML-KEM and ML-DSA squeezes through `xofSqueezePublic` instead. Byte k of a lane interleaves
 nibble k of its even word with nibble k of its odd word, so `unpackPublic` in
 `src/KeccakInterpreted.luau` builds each output halfword from two entries of a 512-entry table
-that spreads a byte to the even bits. That takes 10 calls a lane. On an Apple M1 with
-Luau 0.751 at `-O2`, converting one 168-byte block took 2.0 µs this way against 7.6 µs with
-the swaps, interpreted. Native code took 0.48 µs against 0.13 µs, so it keeps the swaps. The
+that spreads a byte to the even bits. That takes 10 calls a lane. On an i7-12700F with
+Luau 0.751 at `-O2`, converting one 168-byte block took 1.8 µs this way against 4.6 µs with
+the swaps, interpreted. Native code takes 0.06 µs with the swaps, so it keeps them. The
 table is indexed by the output, so only output that depends on nothing but a public seed goes
 through it. Every other squeeze, and every absorb, uses the swaps. The table is built on first
 use, so code whose Keccak runs natively never builds it. `tests/Spec/keccak.spec.luau` checks
@@ -473,19 +490,36 @@ could reach 2^53 or a reduction could see 2^50 or more. Transform outputs are re
 the base-case products, at most 4,095 by 1,664 by 1,664, can be summed over a whole vector
 and reduced once, by the inverse transform as it loads them.
 
-**Sampling.** SHAKE128 absorbs the public matrix seed and indices with `xofStart`.
-Each `xofSqueezePublic` gives 168 bytes, exactly 14 groups of eight 12-bit candidates.
+**Sampling.** Each matrix entry forks the state that absorbed the public seed, with its two
+indices (see [SHA-3](#sha-3)). Each `xofSqueezePublic` gives 168 bytes, exactly 14 groups of
+eight 12-bit candidates.
 Two overlapping 16-bit reads decode each three-byte pair. The output advances by
 two bytes for values below 3,329 and by zero otherwise. Only public data controls
-the offset and number of blocks. Noise still uses fixed masks and shifts.
+the offset and number of blocks.
 
-The sampler checks for completion after each group. A group starts with at most
+Noise never becomes bytes. SamplePolyCBD adds up pairs or triples of neighbouring bits, and the
+Keccak state already keeps the even and odd bits of a lane in two words. For eta = 2,
+coefficient i is E[2i] + O[2i] - E[2i + 1] - O[2i + 1]. Adding the two words in 2-bit fields,
+spreading those to 4-bit fields and subtracting with 2 added to each gives 16 coefficients a
+lane, from 0 to 4, without a carry between fields. For eta = 3, three lanes give 32
+coefficients in 3-bit fields from 0 to 6. The masks and shifts are the same for every seed,
+and so are the offsets. The polynomials written this way replace what was in the workspace,
+so nothing is cleared for them first.
+`tools/tests/mlkem-sampling.spec.luau` checks all three kernels against Algorithm 8 on the
+bytes that `sponge` gives.
+
+The matrix sampler checks for completion after each group. A group starts with at most
 255 accepted values, so its final write can reach slot 262. Reserving 263 slots
 (526 bytes) at the end of the workspace covers that case. Multiplication reads
 only the first 256. The next entry overwrites them, and the entire allocation,
 including padding, is cleared before return. No expanded matrix survives a call, except in
 a prepared key (below).
 This saves 1,522 bytes per workspace compared with a 2,048-byte temporary.
+
+**Workspace.** As in [ML-DSA](#signing-workspace-and-hints), the polynomials of an operation
+share one buffer of 7 to 11 KiB that only a weak table holds between calls. The rules are the
+same: allocate and check first, never rely on zeros, clear it before returning. Reusing it
+made native operations 2.5 to 4% faster than making one for each call.
 
 **Decapsulation.** The re-encrypted ciphertext is compared word by word, OR-ing the
 differences without an early exit. The result becomes a 0 or all-ones mask by arithmetic,
@@ -503,15 +537,18 @@ cleared before it returns, including those that held only public data, so the ru
 to test. The public functions check every argument's type and length before they copy a
 string, and draw their randomness before copying anything, so an argument error or a random
 source that fails leaves nothing behind either. Its scratch, and the shared scratch of `Sha3`, is zero after every call.
+G, H and J write their output where it is used, so key material makes no extra copies.
 `tests/Spec/mlkem-cleanup.spec.luau` loads the modules with a recording `buffer` library and
 checks both after every operation, on every parameter set, interleaved, with each Keccak
-kernel. Its mutation check blanks each of the 44 wipes in turn and requires the check to fail.
+kernel. It also makes each allocation of an operation fail in turn, after which nothing may be
+left either, and runs each operation with junk in all scratch, as a script timeout could leave
+it, after which the results must be right. Its mutation check blanks each of the 33 wipes in
+turn and requires the check to fail. `tools/tests/sha3-cleanup.spec.luau` does the same for the
+67 wipes inside `Sha3`.
 
 **Speed.** Keccak dominates. Interpreted, one permutation takes about 23 µs on a Core
-i7-12700F with the locals kernel. In an ML-KEM-768 exchange, that is 59% of the time,
-converting between bytes and lanes in absorbing and squeezing another 16%, and the transforms,
-products, sampling and packing about a fifth. Native, the permutation takes about 0.7 µs and
-the polynomial work about a third. Reading the matrix's SHAKE128 output through a table in the
+i7-12700F with the locals kernel. An ML-KEM-768 exchange runs 131 of them, about two thirds of
+its time interpreted and half of it in native code, where one takes about 0.6 µs. Reading the matrix's SHAKE128 output through a table in the
 interpreter (see [SHA-3](#sha-3)) made interpreted ML-KEM 1.06 to 1.12 times as fast on an
 Apple M1 and 1.05 to 1.10 times on the i7-12700F, and left native code unchanged.
 rbx-cryptography's ML-KEM keeps the expanded matrix in its key objects between calls.
@@ -750,12 +787,22 @@ gamma2 - beta in magnitude, then adding or subtracting c s2 cannot leave the rou
 so the high parts of w and w - c s2 are the same and the two values are equal. The norm check
 therefore decides the same way on every attempt.
 
-The polynomials an operation works on share one buffer of 2 to 193 KiB. Making and collecting a
+The polynomials an ML-DSA operation works on share one buffer of 2 to 193 KiB. Making and collecting a
 new one for each call cost 10 to 57 µs in native code, more than the transforms of a key. The
 module holds the last one through a weak table and uses it again if it is large enough. The
 garbage collector frees it like any other garbage, so nothing is kept for long, and every
 operation clears all it used before returning. No operation yields or calls back while it
 works. The cleanup spec checks after every call that the buffers of earlier calls are still zero.
+
+Because the buffer outlives the call, an error part way would leave what it held. So the order
+is fixed: an operation first makes every buffer it needs, reads every argument that could
+raise and hashes what it can, and only then puts a secret in the workspace. Nothing after
+that allocates or can raise. In `sign`, mu and the mask seed come before the secret key is
+unpacked, and the challenge goes to one buffer made at the start, not one for each attempt. An
+operation also never relies on finding zeros, because a script timeout can stop a call
+anywhere. The cleanup spec calls `sign` with a short `rnd`, makes each allocation of `keyPair`
+and `sign` fail in turn, and requires the workspace and all other scratch to be zero after
+each. It then runs every operation with junk in all of them and compares the results.
 
 On an accepted attempt, r0 = LowBits(w - cs2) has absolute value strictly below
 gamma2 - beta. Each coefficient of cs2 has magnitude at most tau times eta = beta,

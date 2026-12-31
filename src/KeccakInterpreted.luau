@@ -261,7 +261,7 @@ end
 -- squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of its even word with
 -- nibble k of its odd word, so each output halfword is two lookups. A complemented lane holds
 -- 255 - x where another holds x, so its lookups count down. That takes the interpreter 10
--- library calls a lane instead of 50, but indexes a table by the output: use it only where
+-- library calls a lane instead of 34, but indexes a table by the output: use it only where
 -- the output is public, as in matrix sampling for ML-KEM and ML-DSA.
 local function unpackPublic(state: buffer, out: buffer)
 	local s = spread or build()
