@@ -1016,9 +1016,14 @@ local function sampleNtt(f: buffer, base: number, rho: buffer, rhoAt: number, i:
 			end
 		end
 	end
-	xofWipe(state)
-	buffer.fill(block, 0, 0)
-	buffer.fill(input, 0, 0)
+end
+
+-- The XOF input, state and output block contain only public matrix data. Each
+-- sample overwrites them in full. Clear them once after the last matrix entry.
+local function wipeMatrix()
+	xofWipe(XOF_STATE)
+	buffer.fill(XOF_BLOCK, 0, 0)
+	buffer.fill(XOF_INPUT, 0, 0)
 end
 
 -- Algorithm 8, SamplePolyCBD, with PRF(s, n) = SHAKE256(s || n), added to the coefficients of f.
@@ -1190,6 +1195,9 @@ local function encrypt(
 		sampleCbd(work, acc, r, rAt, k + i, 2)
 		compress(du, out, i * 32 * du, work, acc)
 	end
+	if not prepared then
+		wipeMatrix()
+	end
 	buffer.fill(work, acc, 0, POLY)
 	if prepared then
 		for i = 0, k - 1 do
@@ -1258,6 +1266,7 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		end
 		encode12(ek, 384 * i, work, acc)
 	end
+	wipeMatrix()
 	buffer.copy(ek, 384 * k, rhoSigma, 0, 32)
 	buffer.fill(rhoSigma, 0, 0)
 	buffer.fill(work, 0, 0)
@@ -1323,6 +1332,7 @@ local function prepare(set: Set, ek: buffer): buffer
 			sampleNtt(prepared, (i * k + j) * 512, ek, 384 * k, j, i)
 		end
 	end
+	wipeMatrix()
 	for i = 0, k - 1 do
 		decode12(prepared, (k * k + i) * 512, ek, 384 * i)
 	end
