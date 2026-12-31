@@ -1,7 +1,7 @@
 """Generate the ML-KEM polynomial kernels in src/MlKem.luau, then run stylua src.
 
-Emits the forward and inverse number-theoretic transforms (FIPS 203, Algorithms 9 and 10),
-their constant tables, and the fused compress-and-pack and unpack-and-decompress kernels
+Emits the transforms, base multiplication and constant tables (FIPS 203, Algorithms 9 to 11),
+key and message encoding, and the fused compress-and-pack and unpack-and-decompress kernels
 (Algorithms 4 to 6 with the Compress and Decompress maps of section 4.2.1).
 
 Coefficients are doubles holding exact integers. Every value is tracked as an interval
@@ -88,29 +88,41 @@ def ntt():
     yield "local function ntt(f: buffer, base: number)"
     yield "for j = base, base + 120, 8 do"
     bounds = [NTT_INPUT] * 16
-    for m in range(16):
-        yield f"local c{m} = readf64(f, j + {128 * m})"
+    # Fuse the final two layers of each four-coefficient group. Expanding their
+    # products lets us center the combined twiddles at generation time, so no
+    # product in the first two layers needs reduction. Keep four outputs live.
     yield "local t"
-    # Layers with length 128, 64, 32 and 16. Layer one reduces its products.
-    zeta_index = 1
-    for span in (8, 4, 2, 1):
-        for start in range(0, 16, 2 * span):
-            zeta = ZETAS[zeta_index]
-            zeta_index += 1
-            for m in range(start, start + span):
-                low, high = m, m + span
-                product = check(bounds[high] * abs(zeta), EXACT, "ntt product")
-                yield f"t = c{high} * {zeta}"
-                if span == 8:
-                    line, product = reduce_line("t", product, "ntt layer 1 product")
+    for m in range(8):
+        yield f"local c{m} = readf64(f, j + {128 * m})"
+        yield f"t = readf64(f, j + {128 * (m + 8)}) * {ZETAS[1]}"
+        yield f"local c{m + 8} = c{m} - t"
+        yield f"c{m} += t"
+        bounds[m] = bounds[m + 8] = check(NTT_INPUT * (1 + abs(ZETAS[1])), EXACT, "ntt layer 1")
+    for start in (0, 8):
+        z = ZETAS[2 + start // 8]
+        for m in range(start, start + 4):
+            yield f"t = c{m + 4} * {z}"
+            yield f"c{m + 4} = c{m} - t"
+            yield f"c{m} += t"
+            bounds[m] = bounds[m + 4] = check(bounds[m] * (1 + abs(z)), EXACT, "ntt layer 2")
+        for lo in (start, start + 4):
+            z = ZETAS[4 + lo // 4]
+            a, b = ZETAS[8 + lo // 2 : 10 + lo // 2]
+            yield "do"
+            yield f"t = c{lo + 2} * {z}"
+            for i, (sign, factor) in enumerate((("+", a), ("-", b))):
+                # Even part c0 +/- z*c2, odd part w*(c1 +/- z*c3).
+                cross = centered((z if i == 0 else -z) * factor)
+                yield f"local e{i} = c{lo} {sign} t"
+                yield f"local v{i} = c{lo + 1} * {factor} + c{lo + 3} * {cross}"
+                bound = check(bounds[lo] * (1 + abs(z) + abs(factor) + abs(cross)), EXACT, "ntt fused layers")
+                for u, op in enumerate(("+", "-")):
+                    idx = lo + 2 * i + u
+                    yield f"local r{idx} = e{i} {op} v{i}"
+                    line, _ = reduce_line(f"r{idx}", bound, "ntt pass one output")
                     yield line
-                yield f"c{high} = c{low} - t"
-                yield f"c{low} += t"
-                bounds[low] = bounds[high] = check(bounds[low] + product, EXACT, "ntt sum")
-    for m in range(16):
-        line, bounds[m] = reduce_line(f"c{m}", bounds[m], "ntt pass one output")
-        yield line
-        yield f"writef64(f, j + {128 * m}, c{m})"
+                    yield f"writef64(f, j + {128 * idx}, r{idx})"
+            yield "end"
     yield "end"
     # Layers with length 8, 4 and 2. Block b uses zetas 16 + b, 32 + 2b, 33 + 2b and 64 + 4b to
     # 67 + 4b, stored in that order.
@@ -158,6 +170,10 @@ def forward_table() -> list[int]:
 
 # Callers pass sums of products. The first pass reduces them as it loads them.
 INTT_INPUT = 2**48
+# Up to four products plus the centered error term in key generation. A decoded
+# key coefficient fits in 12 bits, including a noncanonical secret coefficient.
+ACC_BOUND = HALF + 4 * 4095 * HALF * (1 + max(map(abs, GAMMAS)))
+check(ACC_BOUND, INTT_INPUT, "base multiplication and accumulation")
 
 
 def inverse_table() -> list[int]:
@@ -225,23 +241,25 @@ def intt():
                 yield f"c{high} = (c{high} - t) * {zeta}"
                 bounds[low] = total
                 bounds[high] = check(total * abs(zeta), EXACT, "intt product")
-                if span == 4:
-                    line, bounds[high] = reduce_line(f"c{high}", bounds[high], "intt layer 6 product")
-                    yield line
     # Length 128, scaled by 128^-1.
     top = scale if scale <= HALF else scale - Q
     bottom = centered(ZETAS[1] * scale)
     for m in range(8):
         low, high = m, m + 8
+        # Only the paths through three consecutive products can exceed the
+        # reduction limit after scaling. Decide once here, never at runtime.
+        if (bounds[low] + bounds[high]) * max(abs(top), abs(bottom)) >= REDUCE_LIMIT:
+            for index in (low, high):
+                line, bounds[index] = reduce_line(f"c{index}", bounds[index], "intt before scaling")
+                yield line
         total = check(bounds[low] + bounds[high], EXACT, "intt sum")
         yield f"t = c{low}"
         yield f"c{low} = (t + c{high}) * {top}"
         yield f"c{high} = (c{high} - t) * {bottom}"
-        for name, factor in ((f"c{low}", top), (f"c{high}", bottom)):
-            line, _ = reduce_line(name, check(total * abs(factor), EXACT, "intt scale"), "intt output")
+        for index, factor in ((low, top), (high, bottom)):
+            line, _ = reduce_line(f"c{index}", check(total * abs(factor), EXACT, "intt scale"), "intt output")
             yield line
-    for m in range(16):
-        yield f"writef64(f, j + {128 * m}, c{m})"
+            yield f"writef64(f, j + {128 * index}, c{index})"
     yield "end"
     yield "end"
 
@@ -249,69 +267,152 @@ def intt():
 # Compression and byte packing -------------------------------------------------------------
 
 
-def pieces(d: int):
-    """For 8 coefficients of d bits, the bits each output byte takes from each coefficient."""
-    for byte in range(d):
-        parts = []
-        for bit in range(8 * byte, 8 * byte + 8):
-            coefficient, offset = divmod(bit, d)
-            if parts and parts[-1][0] == coefficient:
-                parts[-1][2] += 1
-            else:
-                parts.append([coefficient, offset, 1, bit - 8 * byte])
-        yield byte, parts
+def packed_group(d: int):
+    # 16 coefficients end on a 16-bit boundary even at odd widths. The final
+    # halfword is accessed at its true width, including at the end of a buffer.
+    count = 8 if d == 4 else 16
+    bits = count * d
+    words = [(at, min(32, bits - at)) for at in range(0, bits, 32)]
+    assert sum(width for _, width in words) == bits
+    assert all(width in (16, 32) for _, width in words)
+    return count, words
 
 
 def compress(d: int):
+    # The centered inverse output receives eta2 noise and, in v, a message bit.
+    check(HALF + 2 + (1665 if d in (4, 5) else 0), REDUCE_LIMIT >> d, "compression input")
+    count, words = packed_group(d)
     mask = (1 << d) - 1
     yield f"-- Compress_{d}, then ByteEncode_{d}, for one polynomial. Inputs below 2^{50 - d} in magnitude."
     yield f"local function compress{d}(out: buffer, at: number, f: buffer, base: number)"
-    yield f"for g = 0, 31 do"
-    yield "local j = base + g * 64"
-    for i in range(8):
-        yield f"local c{i} = band(readf64(f, j + {8 * i}) * COMPRESS{d} + ROUND - ROUND, {mask})"
-    yield f"local o = at + g * {d}"
-    for byte, parts in pieces(d):
+    yield f"for g = 0, {256 // count - 1} do"
+    yield f"local j, o = base + g * {count * 8}, at + g * {count * d // 8}"
+    for start, width in words:
         terms = []
-        for coefficient, offset, length, position in parts:
-            term = f"c{coefficient}"
-            if offset:
-                term = f"rshift({term}, {offset})"
-            if offset + length < d:
-                term = f"band({term}, {(1 << length) - 1})"
-            if position:
-                term = f"lshift({term}, {position})"
-            terms.append(term)
-        value = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
-        yield f"writeu8(out, o + {byte}, {value})"
+        for i in range(start // d, (start + width - 1) // d + 1):
+            shift = i * d - start
+            if shift >= 0:
+                yield f"local c{i} = band(readf64(f, j + {8 * i}) * COMPRESS{d} + ROUND - ROUND, {mask})"
+            if shift < 0:
+                terms.append(f"rshift(c{i}, {-shift})")
+            elif shift > 0:
+                terms.append(f"lshift(c{i}, {shift})")
+            else:
+                terms.append(f"c{i}")
+        yield f"writeu{width}(out, o + {start // 8}, bor({', '.join(terms)}))"
     yield "end"
     yield "end"
 
 
 def decompress(d: int):
     half = 1 << (d - 1)
+    check(Q * ((1 << d) - 1) + half, 2**32, "decompression numerator")
     yield f"-- ByteDecode_{d}, then Decompress_{d}, for one polynomial. Outputs in [0, {Q}]."
     yield f"local function decompress{d}(f: buffer, base: number, data: buffer, at: number)"
     yield "for g = 0, 31 do"
-    yield f"local o = at + g * {d}"
-    yield "local j = base + g * 64"
-    contributions: dict[int, list[str]] = {i: [] for i in range(8)}
-    for byte, parts in pieces(d):
-        for coefficient, offset, length, position in parts:
-            term = f"b{byte}"
-            if position:
-                term = f"rshift({term}, {position})"
-            if position + length < 8:
-                term = f"band({term}, {(1 << length) - 1})"
-            if offset:
-                term = f"lshift({term}, {offset})"
-            contributions[coefficient].append(term)
-    for byte in range(d):
-        yield f"local b{byte} = readu8(data, o + {byte})"
+    yield f"local j, o = base + g * 64, at + g * {d}"
     for i in range(8):
-        terms = contributions[i]
-        value = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
+        # Use the narrowest load that covers this field. Move a final load
+        # back if necessary so it never reaches into the next group.
+        byte, shift = divmod(i * d, 8)
+        width = next(w for w in (8, 16, 32) if shift + d <= w)
+        byte = min(byte, d - width // 8)
+        shift = i * d - 8 * byte
+        assert 0 <= shift <= width - d
+        value = f"readu{width}(data, o + {byte})"
+        if shift:
+            value = f"rshift({value}, {shift})"
+        if shift + d < width:
+            value = f"band({value}, {(1 << d) - 1})"
         yield f"writef64(f, j + {8 * i}, rshift({Q} * {value} + {half}, {d}))"
+    yield "end"
+    yield "end"
+
+
+def multiply_add():
+    # Algorithm 11. The same gamma is used once with each sign, and a vector
+    # contributes at most four products on top of the centered error polynomial.
+    yield "-- Algorithm 11, accumulating eight coefficient pairs per group."
+    yield "local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)"
+    yield "local gammas = GAMMAS"
+    yield "for i = 0, 15 do"
+    yield "local x, y, h = aAt + i * 32, bAt + i * 128, accAt + i * 128"
+    for block in range(4):
+        yield "do"
+        yield f"local gamma = readi16(gammas, i * 8 + {block * 2})"
+        for pair, sign in enumerate(("+", "-")):
+            j = 4 * block + 2 * pair
+            yield "do"
+            yield f"local a0, a1 = readu16(a, x + {2 * j}), readu16(a, x + {2 * j + 2})"
+            yield f"local b0, b1 = readf64(b, y + {8 * j}), readf64(b, y + {8 * j + 8})"
+            yield f"writef64(acc, h + {8 * j}, readf64(acc, h + {8 * j}) + a0 * b0 {sign} a1 * b1 * gamma)"
+            yield f"writef64(acc, h + {8 * j + 8}, readf64(acc, h + {8 * j + 8}) + a0 * b1 + a1 * b0)"
+            yield "end"
+        yield "end"
+    yield "end"
+    yield "end"
+
+
+def encode12(secret: bool):
+    # A secret polynomial came straight from ntt and is already centered. The public
+    # polynomial also includes the sum of up to four products (see multiplyAdd).
+    if secret:
+        yield "-- ByteEncode_12 of a centered transform output."
+    else:
+        yield "-- ByteEncode_12 of the accumulated public polynomial, reduced here once."
+    name = "encodeSecret12" if secret else "encode12"
+    yield f"local function {name}(out: buffer, at: number, f: buffer, base: number)"
+    yield "for i = 0, 31 do"
+    yield "local j, o = base + i * 64, at + i * 12"
+    for i in range(8):
+        yield f"local x{i} = readf64(f, j + {8 * i})"
+        if not secret:
+            yield reduce_line(f"x{i}", ACC_BOUND, "encode12")[0]
+        yield f"local c{i} = bor(x{i} + band(arshift(x{i}, 31), Q), 0)"
+    yield "writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))"
+    yield "writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))"
+    yield "writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))"
+    yield "end"
+    yield "end"
+
+
+def decode12():
+    yield "-- ByteDecode_12 into pairs of 16-bit slots, preserving all 12 bits of each value."
+    yield "local function decode12(f: buffer, base: number, data: buffer, at: number)"
+    yield "for i = 0, 31 do"
+    yield "local j, o = base + i * 16, at + i * 12"
+    for i in range(3):
+        yield f"local w{i} = readu32(data, o + {i * 3})"
+        yield f"writeu32(f, j + {i * 4}, bor(band(w{i}, 4095), lshift(band(w{i}, 0xfff000), 4)))"
+    # Finish with overlapping halfwords to stay inside the last 12-byte group.
+    yield "writeu16(f, j + 12, band(readu16(data, o + 9), 4095))"
+    yield "writeu16(f, j + 14, rshift(readu16(data, o + 10), 4))"
+    yield "end"
+    yield "end"
+
+
+def message():
+    yield "-- Add Decompress_1(ByteDecode_1(m)) to f, 1665 for each set bit."
+    yield "local function addMessage(f: buffer, base: number, m: buffer)"
+    yield "for i = 0, 31 do"
+    yield "local byte, j = readu8(m, i), base + i * 64"
+    for bit in range(8):
+        term = "byte" if not bit else f"rshift(byte, {bit})"
+        yield f"writef64(f, j + {bit * 8}, readf64(f, j + {bit * 8}) + band({term}, 1) * 1665)"
+    yield "end"
+    yield "end"
+    yield ""
+    # Subtract the inverse-transform output directly when compressing the message.
+    check(Q + HALF, REDUCE_LIMIT // 2, "Compress_1 input")
+    yield "-- ByteEncode_1(Compress_1(v - product)), with no intermediate polynomial."
+    yield "local function compressMessage(m: buffer, f: buffer, v: number, product: number)"
+    yield "for i = 0, 31 do"
+    yield "local j, h = v + i * 64, product + i * 64"
+    for bit in range(8):
+        yield f"local x{bit} = readf64(f, j + {bit * 8}) - readf64(f, h + {bit * 8})"
+        yield f"local c{bit} = band(x{bit} * COMPRESS1 + ROUND - ROUND, 1)"
+    terms = ["c0"] + [f"lshift(c{bit}, {bit})" for bit in range(1, 8)]
+    yield f"writeu8(m, i, bor({', '.join(terms)}))"
     yield "end"
     yield "end"
 
@@ -325,6 +426,16 @@ def generate():
     yield from ntt()
     yield ""
     yield from intt()
+    yield ""
+    yield from message()
+    yield ""
+    yield from multiply_add()
+    yield ""
+    yield from encode12(True)
+    yield ""
+    yield from encode12(False)
+    yield ""
+    yield from decode12()
     for d in (4, 5, 10, 11):
         yield ""
         yield from compress(d)
