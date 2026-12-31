@@ -5,7 +5,6 @@ local luau = require("@lune/luau")
 local Csprng = require("../../src/Csprng")
 local modules: { [string]: any } = {
 	["./Blake3"] = require("../../src/Blake3"),
-	["./ChaCha20Poly1305"] = require("../../src/ChaCha20Poly1305"),
 	["./Input"] = require("../../src/Input"),
 	["./Native"] = require("../../src/Native"),
 }
@@ -44,6 +43,18 @@ local function clean(label: string)
 end
 
 local generator = system.fromSeed("cleanup")
+local beforeProbe = #buffers
+local firstDraw = generator.nextBytes(1)
+assert(
+	#buffers == beforeProbe + 3 and buffers[beforeProbe + 1] == firstDraw,
+	"first draw allocates its result and probe"
+)
+for i = beforeProbe + 2, #buffers do
+	local made = buffers[i]
+	assert(buffer.tostring(made) == string.rep("\0", buffer.len(made)), "probe buffers remain public and zeroed")
+end
+clean("first draw")
+
 for _, size in { 0, 992, 993, 1984, 26, 65, 65536 } do
 	local before = #buffers
 	local out = generator.nextBytes(size)
@@ -53,9 +64,10 @@ for _, size in { 0, 992, 993, 1984, 26, 65, 65536 } do
 	)
 	clean(`nextBytes({size})`)
 end
-generator.nextBytes(992)
+generator.reseed("number")
+generator.nextBytes(988)
 generator.nextNumber()
-clean("nextNumber")
+clean("nextNumber after discarding a short tail")
 generator.reseed("integer")
 generator.nextInteger(1, 100)
 clean("32-bit nextInteger")

@@ -1,4 +1,4 @@
-"""Regenerates the unrolled rounds in Blake2s, Blake3 and ChaCha20Poly1305.
+"""Regenerates ARX rounds in Blake2s, Blake3, ChaCha20Poly1305 and Csprng.
 
 All three mix sixteen words with the same add, rotate and XOR function. Native kernels
 unroll the rounds to avoid loop spills and wrap each addition immediately. The CSPRNG's
@@ -129,7 +129,7 @@ def main():
     replace_region(chacha, BEGIN, unroll([None] * 10, (16, 12, 8, 7), "lrotate"))
     replace_region(chacha, "-- BEGIN GENERATED: tools/gen_arx.py chacha8\n", unroll([None] * 4, (16, 12, 8, 7), "lrotate"))
     replace_region(chacha, "-- BEGIN GENERATED: tools/gen_arx.py chacha12\n", unroll([None] * 6, (16, 12, 8, 7), "lrotate"))
-    replace_region(chacha, "-- BEGIN GENERATED: tools/gen_arx.py csprng\n", csprng_kernels())
+    replace_region(SOURCES / "Csprng.luau", "-- BEGIN GENERATED: tools/gen_arx.py csprng\n", csprng_kernels())
 
 
 if __name__ == "__main__":
