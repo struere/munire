@@ -12,7 +12,7 @@ init ── Lite ── Envelope ── ChaCha20Poly1305
   ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
   │                       └──────── Quartic25519
   ├── X25519 ──────── ┘
-  ├── Csprng ── ChaCha20Poly1305, Blake3, Native, Input
+  ├── Csprng ── Blake3, Native, Input
   ├── MlKem, MlDsa ─── Sha3, Input (init passes Csprng in)
   │                     └── KeccakInterpreted
   ├── AesGcm, Ascon, Blake2b, Blake2s, Blake3, Chaskey, Sha3, Sparkle, Xoodyak
@@ -69,11 +69,19 @@ explicit extra bytes. BLAKE3 cannot supply missing entropy. Roblox promises no r
 for GUIDs. See [Random numbers](API.md#random-numbers) for seeding advice.
 
 Each refill generates 1,024 bytes of RFC 8439 ChaCha20 under `K` with an all-zero nonce and
-counter zero. The first 32 bytes replace `K` and are cleared from the pool before any draw.
+counter zero. The first 32 bytes replace `K`.
 Byte requests consume the remaining 992 bytes in order, across refills as needed. Consumed
 bytes are zeroed. A 4- or 8-byte word first discards any tail too short to hold it. Words
 are little-endian. For `nextNumber`, the two halves of an 8-byte word give
 `((hi >> 11) * 2^32 + lo) * 2^-53`.
+
+The first refill times two ChaCha20 kernels on a public zero-key block and keeps the faster
+one. The unrolled kernel wraps every addition for native code. The interpreter kernel
+loops over double rounds, letting XOR and the final stores take the low 32 bits of the
+sums. `tools/gen_arx.py` bounds each sum, including feedforward, by `42 × (2^32 − 1)`, below
+the exact integer limit of a double. The block holding the next key goes into the 64-byte
+`FIRST` scratch. The other fifteen blocks go straight into the pool or caller's output.
+After copying out the next key and the first block's 32 output bytes, the refill clears `FIRST`.
 
 For `nextInteger`, let `r = max - min + 1`. Add `min` to the following unbiased offset.
 

@@ -6,7 +6,34 @@ local mode, rounds, ms, snapshot = ...
 local load = require
 local baseline: typeof(candidate) = load("../build/pass15/" .. (snapshot or "base") .. "/Csprng")
 
-local byteSizes = { 0, 1, 3, 4, 7, 8, 31, 32, 33, 63, 64, 65, 991, 992, 993, 1024, 1984, 1985, 4096, 65536 }
+local POOL = 992
+local byteSizes = {
+	0,
+	1,
+	3,
+	4,
+	7,
+	8,
+	31,
+	32,
+	33,
+	63,
+	64,
+	65,
+	991,
+	992,
+	993,
+	1023,
+	1024,
+	1025,
+	1983,
+	1984,
+	1985,
+	2048,
+	2976,
+	4096,
+	65536,
+}
 local ranges = {
 	{ 0, 0 },
 	{ 1, 100 },
@@ -28,6 +55,13 @@ local function check()
 	end
 	local function sameBytes(a: buffer, b: buffer, label: string)
 		assert(buffer.tostring(a) == buffer.tostring(b), label)
+	end
+	local function sameState(a: candidate.Random, b: candidate.Random, label: string)
+		local aKey, aPool, aPos = baseline.inspect(a)
+		local bKey, bPool, bPos = candidate.inspect(b)
+		assert(aPos == bPos, `{label}, pool cursor`)
+		sameBytes(aKey, bKey, `{label}, key`)
+		sameBytes(aPool, bPool, `{label}, pool`)
 	end
 	for case = 1, 8 do
 		local seed = string.rep(string.char(case), case * 11)
@@ -61,15 +95,26 @@ local function check()
 				a.reseed(entropy)
 				b.reseed(entropy)
 			end
-			local aKey, aPool, aPos = baseline.inspect(a)
-			local bKey, bPool, bPos = candidate.inspect(b)
-			assert(aPos == bPos, `{label}, pool cursor`)
-			sameBytes(aKey, bKey, `{label}, key`)
-			sameBytes(aPool, bPool, `{label}, pool`)
+			sameState(a, b, label)
 		end
 		a.wipe()
 		b.wipe()
 	end
+	local a, b = baseline.system.fromSeed("alignment sweep"), candidate.system.fromSeed("alignment sweep")
+	for consumed = 1, POOL - 1 do
+		local rem = POOL - consumed
+		for _, n in { rem + POOL, rem + POOL + 1 } do
+			a.reseed("")
+			b.reseed("")
+			local label = `unaligned refill after {consumed} bytes, nextBytes({n})`
+			sameBytes(a.nextBytes(consumed), b.nextBytes(consumed), `{label}, prefix`)
+			sameState(a, b, `{label}, before refill`)
+			sameBytes(a.nextBytes(n), b.nextBytes(n), label)
+			sameState(a, b, label)
+		end
+	end
+	a.wipe()
+	b.wipe()
 end
 
 type Draw = () -> any
@@ -128,7 +173,7 @@ local function benchmark(rounds: number, seconds: number)
 end
 
 check()
-print("CSPRNG differential passed (4,800 mixed operations and state checks)")
+print("CSPRNG differential passed (4,800 mixed operations and 1,982 unaligned refill cases)")
 if mode == "bench" then
 	benchmark(tonumber(rounds) or 11, (tonumber(ms) or 35) / 1000)
 end

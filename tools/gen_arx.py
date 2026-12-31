@@ -80,7 +80,7 @@ def csprng_kernels():
                 bounds[d] = word  # rotate(xor(d, a)) uses the low 32 bits of a.
                 bounds[c] += bounds[d]
                 bounds[b] = word
-                assert max(bounds) + word < 1 << 53  # Allow for feedforward too.
+                assert max(bounds) + word <= 42 * word  # Include feedforward, below 2^38.
 
     template = """local function {name}(key: buffer, first: buffer, output: buffer, offset: number, blocks: number)
     local destination = first

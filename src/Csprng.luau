@@ -850,6 +850,29 @@ local function randomBlock(key: buffer, first: buffer, output: buffer, offset: n
 	randomBlocks(key, first, output, offset, BLOCK // BLOCK_SIZE)
 end
 
+-- Only for the specs. The whole 1,024-byte refill for `key`, blocks 0 to 15 of RFC 8439
+-- ChaCha20 with a zero nonce, from the kernel in use, called exactly as a refill calls it.
+local function testStream(key: buffer): buffer
+	local out = buffer.create(BLOCK)
+	randomBlocks(key, out, out, BLOCK_SIZE, BLOCK // BLOCK_SIZE)
+	return out
+end
+
+local function useKernel(name: string?)
+	assert(name == nil or name == "native" or name == "interpreted", "unknown CSPRNG kernel")
+	randomBlocks = if name == "native"
+		then randomBlocksNative
+		elseif name == "interpreted" then randomBlocksInterpreted
+		else pickRandomBlocks
+end
+
+local function kernel(): string?
+	return if randomBlocks == randomBlocksNative
+		then "native"
+		elseif randomBlocks == randomBlocksInterpreted then "interpreted"
+		else nil
+end
+
 -- Only for the internal specs. A reader captures the live buffers and cursor,
 -- without retaining the public generator used as its weak key.
 type Reader = () -> (buffer, buffer, number)
@@ -1191,4 +1214,11 @@ local function create(seed: buffer?): Random | SystemRandom
 	return system
 end
 
-return table.freeze({ system = create(nil) :: SystemRandom, inspect = inspect })
+return table.freeze({
+	system = create(nil) :: SystemRandom,
+	-- Only for the specs.
+	inspect = inspect,
+	testStream = testStream,
+	useKernel = useKernel,
+	kernel = kernel,
+})

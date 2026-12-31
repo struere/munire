@@ -9,85 +9,130 @@ local modules: { [string]: any } = {
 	["./Native"] = require("../../src/Native"),
 }
 
-local buffers: { buffer } = {}
-local recorded = table.clone(buffer)
-recorded.create = function(size: number): buffer
-	local made = buffer.create(size)
-	table.insert(buffers, made)
-	return made
-end
+local source = fs.readFile("src/Csprng.luau")
+local POOL = 992
+local ZERO_POOL = string.rep("\0", POOL)
+local ZERO_BLOCK = string.rep("\0", 64)
 
-local instrumented: typeof(Csprng) = luau.load(fs.readFile("src/Csprng.luau"), {
-	environment = {
-		buffer = recorded,
-		require = function(path: string)
-			return assert(modules[path], path)
-		end,
-	},
-})()
+local function check(mode: string)
+	local buffers: { buffer } = {}
+	local recorded = table.clone(buffer)
+	recorded.create = function(size: number): buffer
+		local made = buffer.create(size)
+		table.insert(buffers, made)
+		return made
+	end
 
-local system = instrumented.system
-local key, pool = instrumented.inspect(system)
-local scratch: buffer? = nil
-for _, made in buffers do
-	if made ~= key and made ~= pool then
-		assert(scratch == nil, "new CSPRNG scratch buffer is unaccounted for")
-		scratch = made
+	local instrumented: typeof(Csprng) = luau.load(source, {
+		environment = {
+			buffer = recorded,
+			require = function(path: string)
+				return assert(modules[path], path)
+			end,
+		},
+	})()
+	local system = instrumented.system
+	local key, pool = instrumented.inspect(system)
+	local scratch: buffer? = nil
+	for _, made in buffers do
+		if made ~= key and made ~= pool then
+			assert(scratch == nil, "new CSPRNG scratch buffer is unaccounted for")
+			scratch = made
+		end
+	end
+	local first = assert(scratch, "missing CSPRNG block scratch")
+	assert(buffer.len(first) == 64, "scratch must hold only the key-bearing block")
+	local forced = if mode == "pick" then nil else mode
+	instrumented.useKernel(forced)
+	assert(instrumented.kernel() == forced, `{mode}: kernel before the first draw`)
+
+	local generator = system.fromSeed("cleanup")
+	local other = system.fromSeed("interleaved cleanup")
+	local generators: { Csprng.Random | Csprng.SystemRandom } = { generator, other, system }
+	local function clean(label: string)
+		assert(buffer.tostring(first) == ZERO_BLOCK, `{mode}: CSPRNG scratch after {label}`)
+		for i, current in generators do
+			local _, currentPool, position = instrumented.inspect(current)
+			assert(position >= 0 and position <= POOL, `{mode}: pool {i} position after {label}`)
+			assert(
+				buffer.readstring(currentPool, 0, position) == string.sub(ZERO_POOL, 1, position),
+				`{mode}: consumed bytes remain in pool {i} after {label}`
+			)
+		end
+	end
+
+	local beforeProbe = #buffers
+	local firstDraw = generator.nextBytes(1)
+	local expectedAllocations = if forced then 1 else 3
+	assert(
+		#buffers == beforeProbe + expectedAllocations and buffers[beforeProbe + 1] == firstDraw,
+		`{mode}: first draw allocation count`
+	)
+	for i = beforeProbe + 2, #buffers do
+		local made = buffers[i]
+		assert(buffer.tostring(made) == string.rep("\0", buffer.len(made)), "probe buffers remain public and zeroed")
+	end
+	local picked = instrumented.kernel()
+	assert(if forced then picked == forced else picked == "native" or picked == "interpreted", `{mode}: selection`)
+	clean("first draw")
+
+	for _, size in { 0, 992, 993, 1984, 26, 65, 65536 } do
+		local before = #buffers
+		local out = generator.nextBytes(size)
+		assert(
+			buffer.len(out) == size and #buffers == before + 1 and buffers[#buffers] == out,
+			`{mode}: draw allocates only its result`
+		)
+		clean(`nextBytes({size})`)
+		other.nextBytes(size + 1)
+		clean(`interleaved nextBytes({size + 1})`)
+	end
+	generator.reseed("number")
+	generator.nextBytes(988)
+	generator.nextNumber()
+	clean("nextNumber after discarding a short tail")
+	other.nextNumber()
+	clean("interleaved nextNumber")
+	generator.reseed("integer")
+	generator.nextInteger(1, 100)
+	clean("32-bit nextInteger")
+	other.reseed("wide integer")
+	other.nextInteger(1, 2 ^ 40)
+	clean("interleaved 64-bit nextInteger")
+
+	local errored, yielded, traversals = 0, 0, 0
+	local resumed = false
+	system.addEntropyProvider(function()
+		clean("entering the erroring provider")
+		errored += 1
+		error("test provider error")
+	end)
+	system.addEntropyProvider(function()
+		clean("entering the yielding provider")
+		yielded += 1
+		coroutine.yield()
+		resumed = true
+		return "unexpected continuation"
+	end)
+	system.addEntropyProvider(function()
+		clean("entering the next provider after the error and yield")
+		local entropy = generator.nextBytes(POOL)
+		clean("seeded draw inside the entropy provider")
+		traversals += 1
+		return entropy
+	end)
+	system.nextBytes(POOL * 4096 + 1)
+	assert(errored == 2 and yielded == 2 and traversals == 2, `{mode}: expected initial and interval seeding`)
+	assert(not resumed, `{mode}: yielded provider resumed`)
+	clean("system draw across the reseed interval")
+	for _, current in generators do
+		current.wipe()
+		clean("wipe")
 	end
 end
-local first = assert(scratch, "missing CSPRNG block scratch")
-assert(buffer.len(first) == 64, "scratch must hold only the key-bearing block")
-local zero = string.rep("\0", 64)
-local function clean(label: string)
-	assert(buffer.tostring(first) == zero, `CSPRNG scratch after {label}`)
+
+for _, mode in { "pick", "native", "interpreted" } do
+	check(mode)
 end
 
-local generator = system.fromSeed("cleanup")
-local beforeProbe = #buffers
-local firstDraw = generator.nextBytes(1)
-assert(
-	#buffers == beforeProbe + 3 and buffers[beforeProbe + 1] == firstDraw,
-	"first draw allocates its result and probe"
-)
-for i = beforeProbe + 2, #buffers do
-	local made = buffers[i]
-	assert(buffer.tostring(made) == string.rep("\0", buffer.len(made)), "probe buffers remain public and zeroed")
-end
-clean("first draw")
-
-for _, size in { 0, 992, 993, 1984, 26, 65, 65536 } do
-	local before = #buffers
-	local out = generator.nextBytes(size)
-	assert(
-		buffer.len(out) == size and #buffers == before + 1 and buffers[#buffers] == out,
-		"draw allocates only its result"
-	)
-	clean(`nextBytes({size})`)
-end
-generator.reseed("number")
-generator.nextBytes(988)
-generator.nextNumber()
-clean("nextNumber after discarding a short tail")
-generator.reseed("integer")
-generator.nextInteger(1, 100)
-clean("32-bit nextInteger")
-generator.reseed("wide integer")
-generator.nextInteger(1, 2 ^ 40)
-clean("64-bit nextInteger")
-
-local traversals = 0
-system.addEntropyProvider(function()
-	clean("entering the entropy provider")
-	local entropy = generator.nextBytes(992)
-	clean("seeded draw inside the entropy provider")
-	traversals += 1
-	return entropy
-end)
-system.nextBytes(992 * 4096 + 1)
-assert(traversals == 2, "expected both initial seeding and interval reseeding")
-clean("system draw across the reseed interval")
-generator.wipe()
-system.wipe()
-clean("wipe")
-
-print("CSPRNG cleanup spec passed")
+print("CSPRNG cleanup spec passed (picked and both forced kernels)")

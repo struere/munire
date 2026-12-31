@@ -69,10 +69,102 @@ local function assertPoolPrefixZero(g: any, label: string)
 	assert(isAllZero(pool, 0, pos), `{label}: non-zero byte found before position {pos}`)
 end
 
+-- Both refill kernels run in every runtime, including interpreted and native Luau.
+do
+	-- RFC 8439 Appendix A.1, test vectors 1 to 4: zero nonce, so each is one block of a refill.
+	local function keyWith(at: number, value: number): buffer
+		local key = buffer.create(32)
+		buffer.writeu8(key, at, value)
+		return key
+	end
+	local rfcVectors: { { any } } = {
+		{
+			buffer.create(32),
+			0,
+			"76b8e0ada0f13d90405d6ae55386bd28bdd219b8a08ded1aa836efcc8b770dc7"
+				.. "da41597c5157488d7724e03fb8d84a376a43b8f41518a11cc387b669b2ee6586",
+		},
+		{
+			buffer.create(32),
+			1,
+			"9f07e7be5551387a98ba977c732d080dcb0f29a048e3656912c6533e32ee7aed"
+				.. "29b721769ce64e43d57133b074d839d531ed1f28510afb45ace10a1f4b794d6f",
+		},
+		{
+			keyWith(31, 1),
+			1,
+			"3aeb5224ecf849929b9d828db1ced4dd832025e8018b8160b82284f3c949aa5a"
+				.. "8eca00bbb4a73bdad192b5c42f73f2fd4e273644c8b36125a64addeb006c13a0",
+		},
+		{
+			keyWith(1, 0xff),
+			2,
+			"72d54dfbf12ec44b362692df94137f328fea8da73990265ec1bbbea1ae9af0ca"
+				.. "13b25aa26cb4a648cb9b9d1be65b2c0924a66c54d545ec1b7374f4872e99f096",
+		},
+	}
+	local zeroStream, zeroNonce = buffer.create(1024), buffer.create(12)
+	local ones = buffer.create(32)
+	buffer.fill(ones, 0, 0xff)
+	local keys = { buffer.create(32), ones }
+	local state = 0x7e34da1c
+	for _ = 1, 32 do
+		local key = buffer.create(32)
+		for offset = 0, 28, 4 do
+			state = (state * 1664525 + 1013904223) % 2 ^ 32
+			buffer.writeu32(key, offset, state)
+		end
+		table.insert(keys, key)
+	end
+
+	local function stream(key: buffer): string
+		local g = csprng.fromSeed(key)
+		local pieces = {}
+		for _, size in { 1, 991, 993, 32, 1984 } do
+			table.insert(pieces, buffer.tostring(g.nextBytes(size)))
+		end
+		g.wipe()
+		return table.concat(pieces)
+	end
+
+	local nativeStreams = {}
+	for _, name in { "native", "interpreted" } do
+		CsprngInternal.useKernel(name)
+		assert(CsprngInternal.kernel() == name, `useKernel did not select {name}`)
+		for i, vector in rfcVectors do
+			local block = buffer.create(64)
+			buffer.copy(block, 0, CsprngInternal.testStream(vector[1]), vector[2] * 64, 64)
+			assert(hex(block) == vector[3], `{name}: RFC 8439 A.1 test vector {i}`)
+		end
+		for i, key in keys do
+			-- The AEAD module's ChaCha20 is checked against RFC 8439 on its own.
+			assertBufEq(
+				CsprngInternal.testStream(key),
+				Munire.chacha20.xor(key, zeroNonce, zeroStream, 0),
+				`{name}, key {i}`
+			)
+			local actual = stream(key)
+			if name == "native" then
+				nativeStreams[i] = actual
+			else
+				assert(actual == nativeStreams[i], `kernels differ on fromSeed stream {i}`)
+			end
+		end
+	end
+	assert(not pcall(CsprngInternal.useKernel, "other"), "an unknown kernel is refused")
+	CsprngInternal.useKernel(nil)
+	assert(CsprngInternal.kernel() == nil, "useKernel(nil) did not reset the pick")
+	assert(stream(keys[1]) == nativeStreams[1], "fromSeed through the pick")
+	local picked = CsprngInternal.kernel()
+	assert(picked == "native" or picked == "interpreted", "the first refill did not pick a kernel")
+end
+
 -- 1. API surface and freezing ---------------------------------------------------------------
 
 do
 	assert(table.isfrozen(csprng), "Munire.csprng must be frozen")
+	local api = csprng :: any
+	assert(api.useKernel == nil and api.kernel == nil and api.testStream == nil, "kernel controls are internal")
 	local g = csprng.fromSeed("freeze-check")
 	assert(table.isfrozen(g), "fromSeed generator must be frozen")
 end
