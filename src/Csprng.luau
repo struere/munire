@@ -29,9 +29,10 @@ local KEY = 32
 local BLOCK = 1024
 local POOL = BLOCK - KEY
 local RESEED_INTERVAL = 4096
-local ZERO_NONCE = buffer.create(12)
-local ZEROS = buffer.create(BLOCK)
-local xor20 = ChaCha20Poly1305.xor20
+local randomBlock = ChaCha20Poly1305.randomBlock
+-- Only advance writes here. It calls providers before touching this buffer and
+-- completes generation, rekeying and erasure without yielding or calling user code.
+local FIRST = buffer.create(64)
 
 -- Only for the internal specs. A reader captures the live buffers and cursor,
 -- without retaining the public generator used as its weak key.
@@ -148,37 +149,23 @@ local function create(seed: buffer?): Random | SystemRandom
 		end
 	end
 
-	-- Generates the next 1,024-byte block and moves its first 32 bytes into `key`. The caller
-	-- takes the other 992 and wipes the block.
-	local function advance(): buffer
+	-- Advances the key and writes the 992 output bytes to their final destination.
+	local function advance(out: buffer, offset: number)
 		if providers then
 			if not seeded or refills == RESEED_INTERVAL then
 				reseedSystem(nil)
 			end
 			refills += 1
 		end
-		local stream = xor20(key, ZERO_NONCE, ZEROS, 0)
-		buffer.copy(key, 0, stream, 0, KEY)
-		return stream
+		randomBlock(key, FIRST, out, offset + KEY)
+		buffer.copy(key, 0, FIRST, 0, KEY)
+		buffer.copy(out, offset, FIRST, KEY, KEY)
+		buffer.fill(FIRST, 0, 0)
 	end
 
 	local function refill()
-		local stream = advance()
-		buffer.copy(pool, 0, stream, KEY, POOL)
-		buffer.fill(stream, 0, 0)
+		advance(pool, 0)
 		position = 0
-	end
-
-	-- Refills an empty pool (all zero, `position == POOL`), writing the first `take` bytes
-	-- (1..POOL) straight to `out` and keeping only the unread rest in the pool.
-	local function refillInto(out: buffer, offset: number, take: number)
-		local stream = advance()
-		buffer.copy(out, offset, stream, KEY, take)
-		if take < POOL then
-			buffer.copy(pool, take, stream, KEY + take, POOL - take)
-			position = take
-		end
-		buffer.fill(stream, 0, 0)
 	end
 
 	local function nextBytes(n: number): buffer
@@ -206,12 +193,15 @@ local function create(seed: buffer?): Random | SystemRandom
 			n -= rem
 		end
 		while n >= POOL do
-			refillInto(out, offset, POOL)
+			advance(out, offset)
 			offset += POOL
 			n -= POOL
 		end
 		if n > 0 then
-			refillInto(out, offset, n)
+			advance(pool, 0)
+			buffer.copy(out, offset, pool, 0, n)
+			buffer.fill(pool, 0, 0, n)
+			position = n
 		end
 		return out
 	end
