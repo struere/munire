@@ -11,6 +11,7 @@ it is proven exact. See the comment above `REDUCE_LIMIT`.
 """
 
 import re
+import struct
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/MlKem.luau"
@@ -63,12 +64,8 @@ def check(bound: int, limit: int, what: str) -> int:
     return bound
 
 
-def int16_string(values: list[int]) -> str:
-    out = []
-    for value in values:
-        raw = value & 0xFFFF
-        out.append(f"\\{raw & 0xFF}\\{raw >> 8}")
-    return '"' + "".join(out) + '"'
+def f64_string(values: list[int]) -> str:
+    return '"' + "".join("".join(f"\\{b}" for b in struct.pack("<d", float(v))) for v in values) + '"'
 
 
 def reduce_line(name: str, bound: int, what: str) -> tuple[str, int]:
@@ -130,7 +127,7 @@ def ntt():
     yield "local zetas = FORWARD_ZETAS"
     yield "for at = 0, 15 do"
     yield "local j = base + at * 128"
-    yield "local z = at * 14"
+    yield "local z = at * 56"
     bounds = [HALF] * 16
     for m in range(16):
         yield f"local c{m} = readf64(f, j + {8 * m})"
@@ -141,7 +138,7 @@ def ntt():
     largest.append(max(abs(ZETAS[i]) for i in range(64, 128)))
     for layer, span in enumerate((8, 4, 2)):
         for start in range(0, 16, 2 * span):
-            yield f"zeta = readi16(zetas, z + {2 * slot})"
+            yield f"zeta = readf64(zetas, z + {8 * slot})"
             slot += 1
             for m in range(start, start + span):
                 low, high = m, m + span
@@ -195,7 +192,7 @@ def intt():
     yield "local zetas = INVERSE_ZETAS"
     yield "for at = 0, 15 do"
     yield "local j = base + at * 128"
-    yield "local z = at * 14"
+    yield "local z = at * 56"
     bounds = [INTT_INPUT] * 16
     for m in range(16):
         yield f"local c{m} = readf64(f, j + {8 * m})"
@@ -208,7 +205,7 @@ def intt():
     largest.append(max(abs(ZETAS[i]) for i in range(16, 32)))
     for layer, span in enumerate((2, 4, 8)):
         for start in range(0, 16, 2 * span):
-            yield f"zeta = readi16(zetas, z + {2 * slot})"
+            yield f"zeta = readf64(zetas, z + {8 * slot})"
             slot += 1
             for m in range(start, start + span):
                 low, high = m, m + span
@@ -340,7 +337,7 @@ def multiply_add():
     yield "local x, y, h = aAt + i * 32, bAt + i * 128, accAt + i * 128"
     for block in range(4):
         yield "do"
-        yield f"local gamma = readi16(gammas, i * 8 + {block * 2})"
+        yield f"local gamma = readf64(gammas, i * 32 + {block * 8})"
         for pair, sign in enumerate(("+", "-")):
             j = 4 * block + 2 * pair
             yield "do"
@@ -352,6 +349,69 @@ def multiply_add():
         yield "end"
     yield "end"
     yield "end"
+    gamma_max = max(map(abs, GAMMAS))
+    for k in (2, 3, 4):
+        s_bound = check(HALF + k * 4095 * HALF, EXACT, f"multiplyRow{k} s0")
+        p_bound = check(k * 4095 * HALF, EXACT, f"multiplyRow{k} p0")
+        s0_bound = check(s_bound + p_bound * gamma_max, REDUCE_LIMIT, f"multiplyRow{k} out0")
+        s1_bound = check(HALF + k * 2 * 4095 * HALF, REDUCE_LIMIT, f"multiplyRow{k} out1")
+        yield ""
+        yield f"-- Fused row product for k = {k}: acc = sum_j a[j] * b[j] with 16-bit a entries 512 bytes apart."
+        yield f"local function multiplyRow{k}(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)"
+        yield "local gammas = GAMMAS"
+        yield "for i = 0, 31 do"
+        yield "local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)"
+        yield "local x, y, h = aAt + i * 16, bAt + i * 64, accAt + i * 64"
+        for pair in range(4):
+            sign = "+" if pair % 2 == 0 else "-"
+            gname = "g0" if pair < 2 else "g1"
+            yield "do"
+            yield "local s0, s1, p0 = 0, 0, 0"
+            for j in range(k):
+                yield f"local a0, a1 = readu16(a, x + {j * 512 + pair * 4}), readu16(a, x + {j * 512 + pair * 4 + 2})"
+                yield f"local b0, b1 = readf64(b, y + {j * 2048 + pair * 16}), readf64(b, y + {j * 2048 + pair * 16 + 8})"
+                yield "s0 += a0 * b0"
+                yield "p0 += a1 * b1"
+                yield "s1 += a0 * b1 + a1 * b0"
+            yield f"writef64(acc, h + {pair * 16}, s0 {sign} p0 * {gname})"
+            yield f"writef64(acc, h + {pair * 16 + 8}, s1)"
+            yield "end"
+        yield "end"
+        yield "end"
+        yield ""
+        yield f"-- Fused row product, add e, reduce and ByteEncode_12 for k = {k} (peak {max(s0_bound, s1_bound)})."
+        yield f"local function multiplyEncodeRow{k}(out: buffer, at: number, f: buffer, eAt: number, aBase: number)"
+        yield "local gammas = GAMMAS"
+        yield "for i = 0, 31 do"
+        yield "local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)"
+        yield "local y, x, o = i * 64, aBase + i * 16, at + i * 12"
+        yield "local e = eAt + y"
+        for pair in range(4):
+            sign = "+" if pair % 2 == 0 else "-"
+            gname = "g0" if pair < 2 else "g1"
+            c0, c1 = 2 * pair, 2 * pair + 1
+            yield f"local s{c0}, s{c1}, p{pair} = readf64(f, e + {pair * 16}), readf64(f, e + {pair * 16 + 8}), 0"
+            yield "do"
+            yield "local a0, a1, b0, b1"
+            for j in range(k):
+                yield f"a0, a1 = readu16(f, x + {j * 512 + pair * 4}), readu16(f, x + {j * 512 + pair * 4 + 2})"
+                yield f"b0, b1 = readf64(f, y + {j * 2048 + pair * 16}), readf64(f, y + {j * 2048 + pair * 16 + 8})"
+                yield f"s{c0} += a0 * b0"
+                yield f"p{pair} += a1 * b1"
+                yield f"s{c1} += a0 * b1 + a1 * b0"
+            yield "end"
+            yield f"s{c0} {sign}= p{pair} * {gname}"
+            yield reduce_line(f"s{c0}", s0_bound, f"multiplyEncodeRow{k}")[0]
+            yield f"local n{c0} = bor(s{c0}, 0)"
+            yield f"local c{c0} = bor(n{c0} + band(arshift(n{c0}, 31), Q), 0)"
+            yield reduce_line(f"s{c1}", s1_bound, f"multiplyEncodeRow{k}")[0]
+            yield f"local n{c1} = bor(s{c1}, 0)"
+            yield f"local c{c1} = bor(n{c1} + band(arshift(n{c1}, 31), Q), 0)"
+        yield "writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))"
+        yield "writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))"
+        yield "writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))"
+        yield "end"
+        yield "end"
 
 
 def encode12(secret: bool):
@@ -369,7 +429,8 @@ def encode12(secret: bool):
         yield f"local x{i} = readf64(f, j + {8 * i})"
         if not secret:
             yield reduce_line(f"x{i}", ACC_BOUND, "encode12")[0]
-        yield f"local c{i} = bor(x{i} + band(arshift(x{i}, 31), Q), 0)"
+        yield f"local n{i} = bor(x{i}, 0)"
+        yield f"local c{i} = bor(n{i} + band(arshift(n{i}, 31), Q), 0)"
     yield "writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))"
     yield "writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))"
     yield "writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))"
@@ -499,10 +560,10 @@ def noise():
 
 
 def generate():
-    yield f"local FORWARD_ZETAS = buffer.fromstring({int16_string(forward_table())})"
-    yield f"local INVERSE_ZETAS = buffer.fromstring({int16_string(inverse_table())})"
+    yield f"local FORWARD_ZETAS = buffer.fromstring({f64_string(forward_table())})"
+    yield f"local INVERSE_ZETAS = buffer.fromstring({f64_string(inverse_table())})"
     yield "-- 17^(2 BitRev7(i) + 1) for even i. The odd pair that follows uses its negation."
-    yield f"local GAMMAS = buffer.fromstring({int16_string([GAMMAS[2 * i] for i in range(64)])})"
+    yield f"local GAMMAS = buffer.fromstring({f64_string([GAMMAS[2 * i] for i in range(64)])})"
     yield ""
     yield from ntt()
     yield ""

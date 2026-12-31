@@ -11,8 +11,12 @@ local src, changed = string.gsub(
 assert(changed == 1)
 local stream = buffer.create(168 * 5)
 local consumed = 0
+local activeKernel = "buffer"
 -- Only the squeeze for public output is offered, so the sampler must use it.
 local fake = {
+	kernel = function()
+		return activeKernel
+	end,
 	xofFork = function(_: buffer, _: buffer, at: number, tail: number)
 		-- The entry's indices, j = 0 then i = 1, then the SHAKE suffix, all after rho.
 		assert(at == 32 and tail == 0x1f0100)
@@ -35,25 +39,28 @@ local kernel = luau.load(src, {
 })()
 local out = buffer.create(8 + 526 + 8)
 -- Force every possible stopping position in a group, including all seven
--- spill slots, with and without entire rejected blocks.
-for _, rejected in { 0, 112, 224 } do
-	for offset = 0, 7 do
-		local skip = rejected + offset
-		for i = 0, 559 do
-			local value = if i < skip then 3329 + i % 767 else (i - skip + 3328) % 3329
-			buffer.writebits(stream, i * 12, 12, value)
-		end
-		buffer.fill(out, 0, 0xaa)
-		kernel.sampleNtt(out, 8, 1, 0)
-		assert(consumed == 168 * math.ceil((skip + 256) / 112))
-		for i = 0, 255 do
-			assert(buffer.readu16(out, 8 + i * 2) == (i + 3328) % 3329)
-		end
-		for i = 0, 7 do
-			assert(buffer.readu8(out, i) == 0xaa and buffer.readu8(out, 534 + i) == 0xaa)
-		end
-		if offset == 1 then
-			assert(buffer.readu16(out, 532) == 261)
+-- spill slots, with and without entire rejected blocks, under both sampleNtt paths.
+for _, kname in { "buffer", "locals" } do
+	activeKernel = kname
+	for _, rejected in { 0, 112, 224 } do
+		for offset = 0, 7 do
+			local skip = rejected + offset
+			for i = 0, 559 do
+				local value = if i < skip then 3329 + i % 767 else (i - skip + 3328) % 3329
+				buffer.writebits(stream, i * 12, 12, value)
+			end
+			buffer.fill(out, 0, 0xaa)
+			kernel.sampleNtt(out, 8, 1, 0)
+			assert(consumed == 168 * math.ceil((skip + 256) / 112))
+			for i = 0, 255 do
+				assert(buffer.readu16(out, 8 + i * 2) == (i + 3328) % 3329)
+			end
+			for i = 0, 7 do
+				assert(buffer.readu8(out, i) == 0xaa and buffer.readu8(out, 534 + i) == 0xaa)
+			end
+			if offset == 1 then
+				assert(buffer.readu16(out, 532) == 261)
+			end
 		end
 	end
 end

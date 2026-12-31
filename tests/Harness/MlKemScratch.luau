@@ -35,9 +35,9 @@ MlKemScratch.LAYOUT = {
 	{ "NOISE_WORDS", 192 },
 	{ "SEEDS", 64 },
 	{ "MESSAGE", 32 },
-	{ "FORWARD_ZETAS", 224 },
-	{ "INVERSE_ZETAS", 224 },
-	{ "GAMMAS", 128 },
+	{ "FORWARD_ZETAS", 896 },
+	{ "INVERSE_ZETAS", 896 },
+	{ "GAMMAS", 512 },
 }
 
 export type Instrumented = {
