@@ -7,7 +7,11 @@
 --   * each buffer made while loading is back to its state after load: tables unchanged, and
 --     scratch (Sha3's state and padding, ML-KEM's sampling states and hash inputs) all zero;
 --   * each buffer made during the call is either one the call returned or all zero;
+--   * each buffer an earlier call made and did not return is still all zero, since the module
+--     may work in one again;
 --   * each buffer the random source handed out is all zero again.
+-- `soiled` runs a call with junk in all of that scratch, as one that a script timeout stopped
+-- would leave it, where only the results matter.
 -- Buffers are found by when they were made, not by name, so the same check runs on the
 -- minified source, whose locals Darklua renames.
 --
@@ -29,8 +33,7 @@ MlKemScratch.LAYOUT = {
 	{ "MATRIX_SEEDED", 200 },
 	{ "NOISE_SEEDED", 200 },
 	{ "NOISE_WORDS", 192 },
-	{ "PRF_INPUT", 33 },
-	{ "G_INPUT", 64 },
+	{ "SEEDS", 64 },
 	{ "MESSAGE", 32 },
 	{ "FORWARD_ZETAS", 224 },
 	{ "INVERSE_ZETAS", 224 },
@@ -47,6 +50,8 @@ export type Instrumented = {
 	-- the call may keep without returning them, such as a prepared key's expansion: each must
 	-- be made exactly once.
 	check: (label: string, call: () -> ...any, keep: { number }?) -> { string },
+	-- Runs `call` with every scratch buffer and earlier workspace full of junk, then clears them.
+	soiled: (call: () -> ()) -> (),
 }
 
 -- Loads the modules from `folder`, which holds them as .luau files or their minified forms,
@@ -128,6 +133,9 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 		return true
 	end
 
+	-- Workspaces from earlier calls, held here so that the module keeps using them.
+	local earlier: { buffer } = {}
+
 	local function check(label: string, call: () -> ...any, keep: { number }?): { string }
 		table.clear(during)
 		table.clear(handed)
@@ -144,6 +152,14 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 				table.insert(problems, `{label}: {MlKemScratch.LAYOUT[index][1]} differs from its state after load`)
 			end
 		end
+		for index, made in earlier do
+			if not zero(made) then
+				table.insert(
+					problems,
+					`{label}: workspace {index} of an earlier call ({buffer.len(made)} bytes) is not zero`
+				)
+			end
+		end
 		local kept = if keep then table.clone(keep) else {}
 		for index, made in during do
 			local at = if returned[made] then nil else table.find(kept, buffer.len(made))
@@ -154,6 +170,8 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 					problems,
 					`{label}: buffer {index} made during the call ({buffer.len(made)} bytes) is not zero`
 				)
+			elseif not returned[made] and buffer.len(made) >= 4096 then
+				table.insert(earlier, made)
 			end
 		end
 		for _, size in kept do
@@ -167,11 +185,42 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 		return problems
 	end
 
+	local function soiled(call: () -> ())
+		local junk: { { any } } = {}
+		for index, made in loaded do
+			if zero(made) then
+				table.insert(junk, { made, buffer.len(made) })
+			elseif MlKemScratch.LAYOUT[index][1] == "Sha3 RC" then
+				table.insert(junk, { made, 40 })
+			end
+		end
+		for _, made in earlier do
+			table.insert(junk, { made, buffer.len(made) })
+		end
+		-- Doubles of ordinary size, so that junk left in a sum shows in the result.
+		for _, item in junk do
+			for offset = 0, item[2] - 8, 8 do
+				buffer.writef64(item[1], offset, 1001 + offset)
+			end
+		end
+		call()
+		for _, item in junk do
+			buffer.fill(item[1], 0, 0, item[2])
+		end
+	end
+
 	local function misbehave(length: number?, raise: boolean?)
 		wrongLength, raising = length, raise == true
 	end
 
-	return { module = module, sha3 = load("Sha3"), kems = kems, check = check, misbehave = misbehave }
+	return {
+		module = module,
+		sha3 = load("Sha3"),
+		kems = kems,
+		check = check,
+		soiled = soiled,
+		misbehave = misbehave,
+	}
 end
 
 local function pattern(length: number, start: number): buffer
@@ -283,6 +332,34 @@ function MlKemScratch.run(instrumented: Instrumented, reference: any, stopEarly:
 			same(a, c, "encapsulatePrepared")
 			same(b, k, "encapsulatePrepared")
 			return a, b
+		end)
+		-- Whatever an interrupted call left in the scratch, the next one gives the right result.
+		instrumented.soiled(function()
+			local a, b = module.keyPair(set, seed)
+			same(a, ek, "keyPair on soiled scratch")
+			same(b, dk, "keyPair on soiled scratch")
+		end)
+		instrumented.soiled(function()
+			local a, b = module.encapsulate(set, ek, m)
+			same(a, c, "encapsulate on soiled scratch")
+			same(b, k, "encapsulate on soiled scratch")
+		end)
+		instrumented.soiled(function()
+			same(module.decapsulate(set, dk, c), k, "decapsulate on soiled scratch")
+			same(
+				module.decapsulate(set, dk, flip(c, 1)),
+				reference.decapsulate(refSet, dk, flip(c, 1)),
+				"rejection on soiled scratch"
+			)
+		end)
+		instrumented.soiled(function()
+			same(module.prepare(set, ek), refPrepared, "prepare on soiled scratch")
+			local a, b = module.encapsulatePrepared(set, refPrepared, m)
+			same(a, c, "encapsulatePrepared on soiled scratch")
+			same(b, k, "encapsulatePrepared on soiled scratch")
+			if not module.checkSecretKey(set, dk) then
+				table.insert(problems, `ML-KEM-{name} checkSecretKey on soiled scratch: wrong result`)
+			end
 		end)
 		for _, form in { "buffer", "string" } do
 			local encapsulate

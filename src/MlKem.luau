@@ -36,7 +36,7 @@ local POLY = 2048
 -- seven extra coefficients. They are ignored and wiped with the workspace.
 local SAMPLE_BYTES = (256 + 7) * 2
 
-local sponge, xofSeed, xofFork = Sha3.sponge, Sha3.xofSeed, Sha3.xofFork
+local spongeInto, xofSeed, xofFork = Sha3.spongeInto, Sha3.xofSeed, Sha3.xofFork
 local xofSqueezePublic, permute, xofWipe = Sha3.xofSqueezePublic, Sha3.permute, Sha3.xofWipe
 
 -- Scratch for sampling and the fixed-size hash inputs. No operation yields, and each is
@@ -47,9 +47,25 @@ local XOF_BLOCK = buffer.create(168)
 local MATRIX_SEEDED = buffer.create(200)
 local NOISE_SEEDED = buffer.create(200)
 local NOISE_WORDS = buffer.create(192)
-local PRF_INPUT = buffer.create(33)
-local G_INPUT = buffer.create(64)
+-- The input of G, then its output in the same place: K || r, or rho || sigma.
+local SEEDS = buffer.create(64)
 local MESSAGE = buffer.create(32)
+
+-- The polynomials an operation works on, 6 to 11 KiB, in one buffer that the next operation may
+-- use again. Only this weak table holds it between calls, so the garbage collector frees it.
+-- Every operation makes its other buffers before it puts a secret here, clears what it used
+-- before it returns, and never relies on finding zeros, since a script timeout can stop it.
+local HELD: { buffer } = setmetatable({}, { __mode = "v" }) :: any
+local function workspace(k: number): buffer
+	local size = (k + 1) * POLY + SAMPLE_BYTES
+	local held = HELD[1]
+	if held and buffer.len(held) >= size then
+		return held
+	end
+	local made = buffer.create(size)
+	HELD[1] = made
+	return made
+end
 
 -- BEGIN GENERATED: tools/gen_mlkem.py
 local FORWARD_ZETAS = buffer.fromstring(
@@ -1310,24 +1326,14 @@ local function parameters(name: string, k: number, eta1: number, du: number, dv:
 	})
 end
 
--- Encrypts m under the public key at ek[ekAt...] with randomness r[rAt...] into out, using
+-- Encrypts m under the public key at ek[ekAt...] with the randomness SEEDS[32...] into out, using
 -- k + 1 double polynomials and a padded 16-bit polynomial. With `prepared` from `prepare`,
 -- the matrix and t come from it, and ek is not read.
-local function encrypt(
-	set: Set,
-	ek: buffer,
-	ekAt: number,
-	m: buffer,
-	r: buffer,
-	rAt: number,
-	out: buffer,
-	work: buffer,
-	prepared: buffer?
-)
+local function encrypt(set: Set, ek: buffer, ekAt: number, m: buffer, out: buffer, work: buffer, prepared: buffer?)
 	local k, du = set.k, set.du
 	local acc, tmp = k * POLY, (k + 1) * POLY
 	local rhoAt = ekAt + 384 * k
-	xofSeed(NOISE_SEEDED, r, rAt, 32, 136)
+	xofSeed(NOISE_SEEDED, SEEDS, 32, 32, 136)
 	if not prepared then
 		xofSeed(MATRIX_SEEDED, ek, rhoAt, 32, 168)
 	end
@@ -1371,10 +1377,11 @@ local function encrypt(
 end
 
 -- Decrypts c with the secret vector at dk[0...] into MESSAGE. The workspace
--- starts zeroed and holds two double polynomials and one 16-bit polynomial.
+-- holds two double polynomials and one 16-bit polynomial.
 local function decrypt(set: Set, dk: buffer, c: buffer, work: buffer)
 	local k, du = set.k, set.du
 	local acc, u, s = 0, POLY, 2 * POLY
+	buffer.fill(work, acc, 0, POLY)
 	for i = 0, k - 1 do
 		decompress(du, work, u, c, i * 32 * du)
 		ntt(work, u)
@@ -1388,23 +1395,30 @@ end
 
 -- ML-KEM (Algorithms 16 to 18) ---------------------------------------------------------------
 
-local function hashH(data: buffer): buffer
-	return sponge(data, 136, 0x06, 32)
+-- H = SHA3-256 of the first `size` bytes at data[from], to out[at].
+local function hashH(out: buffer, at: number, data: buffer, from: number, size: number)
+	spongeInto(out, at, 32, data, from, size, 136, 0x06)
+end
+
+-- G = SHA3-512 of the first `size` bytes of SEEDS, in place.
+local function hashG(size: number)
+	spongeInto(SEEDS, 0, 64, SEEDS, 0, size, 72, 0x06)
 end
 
 -- Algorithm 16 with d = seed[0..32] and z = seed[32..64].
 local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	local k = set.k
 	local ek, dk = buffer.create(set.publicKeySize), buffer.create(set.secretKeySize)
-	-- G(d || k).
-	local input = PRF_INPUT
-	buffer.copy(input, 0, seed, 0, 32)
-	writeu8(input, 32, k)
-	local rhoSigma = sponge(input, 72, 0x06, 64)
-	buffer.fill(input, 0, 0)
-	xofSeed(MATRIX_SEEDED, rhoSigma, 0, 32, 168)
-	xofSeed(NOISE_SEEDED, rhoSigma, 32, 32, 136)
-	local work = buffer.create((k + 1) * POLY + SAMPLE_BYTES)
+	local work = workspace(k)
+	buffer.copy(dk, 768 * k + 64, seed, 32, 32)
+	-- (rho, sigma) = G(d || k).
+	buffer.copy(SEEDS, 0, seed, 0, 32)
+	writeu8(SEEDS, 32, k)
+	hashG(33)
+	xofSeed(MATRIX_SEEDED, SEEDS, 0, 32, 168)
+	xofSeed(NOISE_SEEDED, SEEDS, 32, 32, 136)
+	buffer.copy(ek, 384 * k, SEEDS, 0, 32)
+	buffer.fill(SEEDS, 0, 0)
 	local acc, tmp = k * POLY, (k + 1) * POLY
 	for j = 0, k - 1 do
 		sampleNoise(work, j * POLY, j, set.eta1)
@@ -1421,14 +1435,9 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		encode12(ek, 384 * i, work, acc)
 	end
 	wipeSampling()
-	buffer.copy(ek, 384 * k, rhoSigma, 0, 32)
-	buffer.fill(rhoSigma, 0, 0)
 	buffer.fill(work, 0, 0)
 	buffer.copy(dk, 384 * k, ek)
-	local h = hashH(ek)
-	buffer.copy(dk, 768 * k + 32, h)
-	buffer.fill(h, 0, 0)
-	buffer.copy(dk, 768 * k + 64, seed, 32, 32)
+	hashH(dk, 768 * k + 32, ek, 0, set.publicKeySize)
 	return ek, dk
 end
 
@@ -1443,10 +1452,8 @@ local function checkSecretKey(set: Set, dk: buffer): boolean
 	if buffer.len(dk) ~= set.secretKeySize then
 		return false
 	end
-	local ek = buffer.create(set.publicKeySize)
-	buffer.copy(ek, 0, dk, 384 * k, set.publicKeySize)
-	local h = hashH(ek)
-	buffer.fill(ek, 0, 0)
+	local h = buffer.create(32)
+	hashH(h, 0, dk, 384 * k, set.publicKeySize)
 	local difference = 0
 	for o = 0, 28, 4 do
 		difference = bor(difference, bxor(readu32(h, o), readu32(dk, 768 * k + 32 + o)))
@@ -1457,20 +1464,16 @@ end
 
 -- Algorithm 17 with a checked key and the message m. Returns the ciphertext and secret.
 local function encapsulate(set: Set, ek: buffer, m: buffer): (buffer, buffer)
-	local input = G_INPUT
-	buffer.copy(input, 0, m, 0, 32)
-	local h = hashH(ek)
-	buffer.copy(input, 32, h)
-	buffer.fill(h, 0, 0)
-	local kr = sponge(input, 72, 0x06, 64)
-	buffer.fill(input, 0, 0)
-	local c = buffer.create(set.ciphertextSize)
-	local work = buffer.create((set.k + 1) * POLY + SAMPLE_BYTES)
-	encrypt(set, ek, 0, m, kr, 32, c, work)
+	local c, secret = buffer.create(set.ciphertextSize), buffer.create(32)
+	local work = workspace(set.k)
+	-- (K, r) = G(m || H(ek)).
+	hashH(SEEDS, 32, ek, 0, set.publicKeySize)
+	buffer.copy(SEEDS, 0, m, 0, 32)
+	hashG(64)
+	buffer.copy(secret, 0, SEEDS, 0, 32)
+	encrypt(set, ek, 0, m, c, work)
+	buffer.fill(SEEDS, 0, 0)
 	buffer.fill(work, 0, 0)
-	local secret = buffer.create(32)
-	buffer.copy(secret, 0, kr, 0, 32)
-	buffer.fill(kr, 0, 0)
 	return c, secret
 end
 
@@ -1491,27 +1494,22 @@ local function prepare(set: Set, ek: buffer): buffer
 	for i = 0, k - 1 do
 		decode12(prepared, (k * k + i) * 512, ek, 384 * i)
 	end
-	local h = hashH(ek)
-	buffer.copy(prepared, entries * 512, h)
-	buffer.fill(h, 0, 0)
+	hashH(prepared, entries * 512, ek, 0, set.publicKeySize)
 	return prepared
 end
 
 -- Algorithm 17 with a key from `prepare` and the message m. The same results as `encapsulate`.
 local function encapsulatePrepared(set: Set, prepared: buffer, m: buffer): (buffer, buffer)
 	local k = set.k
-	local input = G_INPUT
-	buffer.copy(input, 0, m, 0, 32)
-	buffer.copy(input, 32, prepared, (k * k + k) * 512, 32)
-	local kr = sponge(input, 72, 0x06, 64)
-	buffer.fill(input, 0, 0)
-	local c = buffer.create(set.ciphertextSize)
-	local work = buffer.create((k + 1) * POLY)
-	encrypt(set, prepared, 0, m, kr, 32, c, work, prepared)
+	local c, secret = buffer.create(set.ciphertextSize), buffer.create(32)
+	local work = workspace(k)
+	buffer.copy(SEEDS, 0, m, 0, 32)
+	buffer.copy(SEEDS, 32, prepared, (k * k + k) * 512, 32)
+	hashG(64)
+	buffer.copy(secret, 0, SEEDS, 0, 32)
+	encrypt(set, prepared, 0, m, c, work, prepared)
+	buffer.fill(SEEDS, 0, 0)
 	buffer.fill(work, 0, 0)
-	local secret = buffer.create(32)
-	buffer.copy(secret, 0, kr, 0, 32)
-	buffer.fill(kr, 0, 0)
 	return c, secret
 end
 
@@ -1520,20 +1518,18 @@ end
 local function decapsulate(set: Set, dk: buffer, c: buffer): buffer
 	local k = set.k
 	local size = buffer.len(c)
-	local work = buffer.create((k + 1) * POLY + SAMPLE_BYTES)
+	local again, secret = buffer.create(size), buffer.create(32)
+	local work = workspace(k)
 	decrypt(set, dk, c, work)
-	local input = G_INPUT
-	buffer.copy(input, 0, MESSAGE)
-	buffer.copy(input, 32, dk, 768 * k + 32, 32)
-	local kr = sponge(input, 72, 0x06, 64)
-	buffer.fill(input, 0, 0)
-	local rejectInput = buffer.create(32 + size)
-	buffer.copy(rejectInput, 0, dk, 768 * k + 64, 32)
-	buffer.copy(rejectInput, 32, c)
-	local rejection = sponge(rejectInput, 136, 0x1f, 32)
-	buffer.fill(rejectInput, 0, 0)
-	local again = buffer.create(size)
-	encrypt(set, dk, 384 * k, MESSAGE, kr, 32, again, work)
+	-- (K', r') = G(m' || h), and the secret of a rejected ciphertext, J(z || c), for now in the
+	-- result. The workspace has room for its input between decrypting and encrypting.
+	buffer.copy(SEEDS, 0, MESSAGE)
+	buffer.copy(SEEDS, 32, dk, 768 * k + 32, 32)
+	hashG(64)
+	buffer.copy(work, 0, dk, 768 * k + 64, 32)
+	buffer.copy(work, 32, c)
+	spongeInto(secret, 0, 32, work, 0, 32 + size, 136, 0x1f)
+	encrypt(set, dk, 384 * k, MESSAGE, again, work)
 	buffer.fill(work, 0, 0)
 	buffer.fill(MESSAGE, 0, 0)
 	-- Compare without an early exit. The ciphertext size is a multiple of 32.
@@ -1549,13 +1545,11 @@ local function decapsulate(set: Set, dk: buffer, c: buffer): buffer
 	-- 1 when they differ, else 0, then a mask that keeps K' only when they match.
 	local differs = rshift(bor(band(difference, 0xffff), rshift(difference, 16)) + 0xffff, 16)
 	local keep = (1 - differs) * 0xffffffff
-	local secret = buffer.create(32)
 	for o = 0, 28, 4 do
-		local chosen, other = readu32(kr, o), readu32(rejection, o)
+		local chosen, other = readu32(SEEDS, o), readu32(secret, o)
 		writeu32(secret, o, bxor(other, band(keep, bxor(chosen, other))))
 	end
-	buffer.fill(kr, 0, 0)
-	buffer.fill(rejection, 0, 0)
+	buffer.fill(SEEDS, 0, 0)
 	return secret
 end
 
