@@ -1,7 +1,7 @@
 """Generate the ML-KEM polynomial kernels in src/MlKem.luau, then run stylua src.
 
-Emits the forward and inverse number-theoretic transforms (FIPS 203, Algorithms 9 and 10),
-their constant tables, and the fused compress-and-pack and unpack-and-decompress kernels
+Emits the transforms, base multiplication and constant tables (FIPS 203, Algorithms 9 to 11),
+key and message encoding, and the fused compress-and-pack and unpack-and-decompress kernels
 (Algorithms 4 to 6 with the Compress and Decompress maps of section 4.2.1).
 
 Coefficients are doubles holding exact integers. Every value is tracked as an interval
@@ -170,6 +170,10 @@ def forward_table() -> list[int]:
 
 # Callers pass sums of products. The first pass reduces them as it loads them.
 INTT_INPUT = 2**48
+# Up to four products plus the centered error term in key generation. A decoded
+# key coefficient fits in 12 bits, including a noncanonical secret coefficient.
+ACC_BOUND = HALF + 4 * 4095 * HALF * (1 + max(map(abs, GAMMAS)))
+check(ACC_BOUND, INTT_INPUT, "base multiplication and accumulation")
 
 
 def inverse_table() -> list[int]:
@@ -275,6 +279,8 @@ def packed_group(d: int):
 
 
 def compress(d: int):
+    # The centered inverse output receives eta2 noise and, in v, a message bit.
+    check(HALF + 2 + (1665 if d in (4, 5) else 0), REDUCE_LIMIT >> d, "compression input")
     count, words = packed_group(d)
     mask = (1 << d) - 1
     yield f"-- Compress_{d}, then ByteEncode_{d}, for one polynomial. Inputs below 2^{50 - d} in magnitude."
@@ -326,7 +332,6 @@ def decompress(d: int):
 def multiply_add():
     # Algorithm 11. The same gamma is used once with each sign, and a vector
     # contributes at most four products on top of the centered error polynomial.
-    assert HALF + 4 * 4095 * HALF * (1 + max(map(abs, GAMMAS))) < INTT_INPUT
     yield "-- Algorithm 11, accumulating eight coefficient pairs per group."
     yield "local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)"
     yield "local gammas = GAMMAS"
@@ -338,10 +343,10 @@ def multiply_add():
         for pair, sign in enumerate(("+", "-")):
             j = 4 * block + 2 * pair
             yield "do"
-            yield f"local a0, a1 = readu16(a, x + {2*j}), readu16(a, x + {2*j + 2})"
-            yield f"local b0, b1 = readf64(b, y + {8*j}), readf64(b, y + {8*j + 8})"
-            yield f"writef64(acc, h + {8*j}, readf64(acc, h + {8*j}) + a0 * b0 {sign} a1 * b1 * gamma)"
-            yield f"writef64(acc, h + {8*j + 8}, readf64(acc, h + {8*j + 8}) + a0 * b1 + a1 * b0)"
+            yield f"local a0, a1 = readu16(a, x + {2 * j}), readu16(a, x + {2 * j + 2})"
+            yield f"local b0, b1 = readf64(b, y + {8 * j}), readf64(b, y + {8 * j + 8})"
+            yield f"writef64(acc, h + {8 * j}, readf64(acc, h + {8 * j}) + a0 * b0 {sign} a1 * b1 * gamma)"
+            yield f"writef64(acc, h + {8 * j + 8}, readf64(acc, h + {8 * j + 8}) + a0 * b1 + a1 * b0)"
             yield "end"
         yield "end"
     yield "end"
@@ -351,7 +356,6 @@ def multiply_add():
 def encode12(secret: bool):
     # A secret polynomial came straight from ntt and is already centered. The public
     # polynomial also includes the sum of up to four products (see multiplyAdd).
-    bound = HALF if secret else HALF + 4 * 4095 * HALF * (1 + HALF)
     if secret:
         yield "-- ByteEncode_12 of a centered transform output."
     else:
@@ -363,7 +367,7 @@ def encode12(secret: bool):
     for i in range(8):
         yield f"local x{i} = readf64(f, j + {8 * i})"
         if not secret:
-            yield reduce_line(f"x{i}", bound, "encode12")[0]
+            yield reduce_line(f"x{i}", ACC_BOUND, "encode12")[0]
         yield f"local c{i} = bor(x{i} + band(arshift(x{i}, 31), Q), 0)"
     yield "writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))"
     yield "writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))"
@@ -377,13 +381,12 @@ def decode12():
     yield "local function decode12(f: buffer, base: number, data: buffer, at: number)"
     yield "for i = 0, 31 do"
     yield "local j, o = base + i * 16, at + i * 12"
-    for i in range(4):
-        if i < 3:
-            yield f"local w{i} = readu32(data, o + {i * 3})"
-            yield f"writeu32(f, j + {i * 4}, bor(band(w{i}, 4095), lshift(band(w{i}, 0xfff000), 4)))"
-        else:
-            yield "writeu16(f, j + 12, band(readu16(data, o + 9), 4095))"
-            yield "writeu16(f, j + 14, rshift(readu16(data, o + 10), 4))"
+    for i in range(3):
+        yield f"local w{i} = readu32(data, o + {i * 3})"
+        yield f"writeu32(f, j + {i * 4}, bor(band(w{i}, 4095), lshift(band(w{i}, 0xfff000), 4)))"
+    # Finish with overlapping halfwords to stay inside the last 12-byte group.
+    yield "writeu16(f, j + 12, band(readu16(data, o + 9), 4095))"
+    yield "writeu16(f, j + 14, rshift(readu16(data, o + 10), 4))"
     yield "end"
     yield "end"
 
