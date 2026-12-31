@@ -215,7 +215,7 @@ for trial = 0, 15 do
 end
 
 for _, count in { 1, 4, 5, 7 } do
-	for _, top in { 131072 - 78 - 1, 524288 - 196 - 1 } do
+	for _, top in { 131072 - 78 - 1, 524288 - 196 - 1, 524288 - 120 - 1 } do
 		local f = guarded(count * 2048)
 		for i = 0, count * 256 - 1 do
 			writef64(f, 8 + i * 8, if i % 3 == 0 then top elseif i % 3 == 1 then -top else between(-top, top))
