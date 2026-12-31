@@ -6,6 +6,7 @@ local expected: { [string]: boolean } = {
 	ChaCha20Poly1305 = true,
 	Checksum = true,
 	Encoding = true,
+	EncodingInterpreted = true,
 	Envelope = true,
 	Hmac = true,
 	Input = true,

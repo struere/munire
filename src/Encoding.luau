@@ -7,6 +7,11 @@
 -- except that unhex also accepts uppercase digits. On bad input they return nil and what is
 -- wrong with it.
 
+local Interpreted = require("./EncodingInterpreted")
+local encodeInterpreted = Interpreted.encode
+local decodeStdInterpreted = Interpreted.decodeStd
+local decodeUrlInterpreted = Interpreted.decodeUrl
+
 local readu8, writeu8 = buffer.readu8, buffer.writeu8
 local readu16, writeu16 = buffer.readu16, buffer.writeu16
 local readu32, writeu32 = buffer.readu32, buffer.writeu32
@@ -60,11 +65,13 @@ local URL = buffer.fromstring(URL_TEXT)
 local STANDARD_VALUES = reverse(STANDARD_TEXT)
 local URL_VALUES = reverse(URL_TEXT)
 
--- Built on first use (4 KiB per decoder).
+-- Built on first use (4 KiB per native decoder). Only the chosen kernel builds its decode tables.
 local standardEncodePairs: buffer? = nil
 local urlEncodePairs: buffer? = nil
 local stdD0: buffer?, stdD1: buffer?, stdD2: buffer?, stdD3: buffer? = nil, nil, nil, nil
 local urlD0: buffer?, urlD1: buffer?, urlD2: buffer?, urlD3: buffer? = nil, nil, nil, nil
+
+local pickedKernel: string? = nil
 
 local function buildEncodePairs(alphabet: buffer): buffer
 	-- Maps every 12-bit value to its two output Base64 characters.
@@ -167,7 +174,7 @@ local function unhex(text: string): (buffer?, string?)
 	return out
 end
 
-local function encode(data: buffer, alphabet: buffer, pairs: buffer, padded: boolean): string
+local function encodeNative(data: buffer, alphabet: buffer, pairs: buffer, padded: boolean): string
 	local length = buffer.len(data)
 	local remainder = length % 3
 	local size = length // 3 * 4
@@ -316,9 +323,8 @@ local function encode(data: buffer, alphabet: buffer, pairs: buffer, padded: boo
 	return buffer.tostring(out)
 end
 
--- `length` is the number of leading characters of `text` that carry data.
 -- Both callers have excluded empty input and lengths congruent to 1 modulo 4.
-local function decode(
+local function decodeNative(
 	input: buffer,
 	length: number,
 	values: buffer,
@@ -557,13 +563,50 @@ local function decode(
 	return out
 end
 
+-- Only for the specs: forces "native" or "interpreted", or with nil picks again on next use.
+local function useKernel(name: string?)
+	assert(name == nil or name == "native" or name == "interpreted", "unknown Base64 kernel")
+	pickedKernel = name
+end
+
+local function pickKernel()
+	local pairs = standardEncodePairs
+	if not pairs then
+		pairs = buildEncodePairs(STANDARD)
+		standardEncodePairs = pairs
+	end
+	-- Time only a fixed public probe; both kernels give identical results.
+	local probe = buffer.create(384)
+	for i = 0, 383 do
+		writeu8(probe, i, i % 251)
+	end
+	local nativeTime, interpTime = math.huge, math.huge
+	for _ = 1, 3 do
+		local start = os.clock()
+		encodeNative(probe, STANDARD, pairs :: buffer, true)
+		encodeNative(probe, STANDARD, pairs :: buffer, true)
+		nativeTime = math.min(nativeTime, os.clock() - start)
+		start = os.clock()
+		encodeInterpreted(probe, STANDARD, pairs :: buffer, true)
+		encodeInterpreted(probe, STANDARD, pairs :: buffer, true)
+		interpTime = math.min(interpTime, os.clock() - start)
+	end
+	pickedKernel = if interpTime < nativeTime then "interpreted" else "native"
+end
+
 local function base64(data: buffer): string
 	local pairs = standardEncodePairs
 	if not pairs then
 		pairs = buildEncodePairs(STANDARD)
 		standardEncodePairs = pairs
 	end
-	return encode(data, STANDARD, pairs :: buffer, true)
+	if not pickedKernel then
+		pickKernel()
+	end
+	if pickedKernel == "interpreted" then
+		return encodeInterpreted(data, STANDARD, pairs :: buffer, true)
+	end
+	return encodeNative(data, STANDARD, pairs :: buffer, true)
 end
 
 local function base64url(data: buffer): string
@@ -572,7 +615,13 @@ local function base64url(data: buffer): string
 		pairs = buildEncodePairs(URL)
 		urlEncodePairs = pairs
 	end
-	return encode(data, URL, pairs :: buffer, false)
+	if not pickedKernel then
+		pickKernel()
+	end
+	if pickedKernel == "interpreted" then
+		return encodeInterpreted(data, URL, pairs :: buffer, false)
+	end
+	return encodeNative(data, URL, pairs :: buffer, false)
 end
 
 local function unbase64(text: string): (buffer?, string?)
@@ -582,6 +631,12 @@ local function unbase64(text: string): (buffer?, string?)
 	end
 	if length == 0 then
 		return buffer.create(0)
+	end
+	if not pickedKernel then
+		pickKernel()
+	end
+	if pickedKernel == "interpreted" then
+		return decodeStdInterpreted(text, length, STANDARD_TEXT, STANDARD_VALUES)
 	end
 	local input = buffer.fromstring(text)
 	-- The length check above leaves at least four bytes, so both reads are in range.
@@ -594,7 +649,7 @@ local function unbase64(text: string): (buffer?, string?)
 		t0, t1, t2, t3 = buildDecodeTables(STANDARD_TEXT)
 		stdD0, stdD1, stdD2, stdD3 = t0, t1, t2, t3
 	end
-	return decode(input, length, STANDARD_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
+	return decodeNative(input, length, STANDARD_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
 end
 
 local function unbase64url(text: string): (buffer?, string?)
@@ -605,12 +660,26 @@ local function unbase64url(text: string): (buffer?, string?)
 	if length % 4 == 1 then
 		return nil, "bad length"
 	end
+	if not pickedKernel then
+		pickKernel()
+	end
+	if pickedKernel == "interpreted" then
+		return decodeUrlInterpreted(text, length, URL_TEXT, URL_VALUES)
+	end
 	local t0, t1, t2, t3 = urlD0, urlD1, urlD2, urlD3
 	if not t0 then
 		t0, t1, t2, t3 = buildDecodeTables(URL_TEXT)
 		urlD0, urlD1, urlD2, urlD3 = t0, t1, t2, t3
 	end
-	return decode(buffer.fromstring(text), length, URL_VALUES, t0 :: buffer, t1 :: buffer, t2 :: buffer, t3 :: buffer)
+	return decodeNative(
+		buffer.fromstring(text),
+		length,
+		URL_VALUES,
+		t0 :: buffer,
+		t1 :: buffer,
+		t2 :: buffer,
+		t3 :: buffer
+	)
 end
 
 return table.freeze({
@@ -620,4 +689,9 @@ return table.freeze({
 	unbase64 = unbase64,
 	base64url = base64url,
 	unbase64url = unbase64url,
+	-- Only for the specs.
+	useKernel = useKernel,
+	kernel = function(): string?
+		return pickedKernel
+	end,
 })
