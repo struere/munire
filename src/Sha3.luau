@@ -1644,7 +1644,8 @@ local function pad(state: buffer, data: buffer, offset: number, count: number, r
 	permute(state)
 end
 
--- Writes `length` bytes to out[at] from a state that has just been permuted.
+-- Writes `length` bytes to out[at] from a state that has just been permuted. Exported as
+-- `xofInto`, for output that may be secret.
 local function squeeze(state: buffer, out: buffer, at: number, length: number, rate: number)
 	extract(state, out, at, math.min(length, rate))
 	for done = rate, length - 1, rate do
@@ -1877,6 +1878,7 @@ return table.freeze({
 	xofStart = xofStart,
 	xofSeed = xofSeed,
 	xofFork = xofFork,
+	xofInto = squeeze,
 	xofSqueeze = xofSqueeze,
 	xofSqueezePublic = xofSqueezePublic,
 	xofWipe = xofWipe,

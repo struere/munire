@@ -31,20 +31,27 @@ local INV88 = (1 - 2 ^ -30) / 190464
 local INV32 = (1 - 2 ^ -30) / 523776
 local POLY = 2048
 
-local sponge, xofStart, xofWipe = Sha3.sponge, Sha3.xofStart, Sha3.xofWipe
-local xofSqueezePublic = Sha3.xofSqueezePublic
+local spongeInto, xofSeed, xofFork, xofInto = Sha3.spongeInto, Sha3.xofSeed, Sha3.xofFork, Sha3.xofInto
+local xofStart, xofSqueezePublic, xofWipe = Sha3.xofStart, Sha3.xofSqueezePublic, Sha3.xofWipe
 
--- Scratch for sampling. No operation yields, and each is cleared before the call returns.
+-- Scratch for sampling and hashing. No operation yields, and each is cleared before the call
+-- returns. The seeded states hold rho, and the seed of the secrets or the mask, absorbed once
+-- for every polynomial to start from. SAMPLED holds the output a private sampler reads, and
+-- SEEDS the fixed-size inputs and outputs of H.
 local XOF_STATE = buffer.create(200)
 local BLOCK128 = buffer.create(168)
 local BLOCK256 = buffer.create(136)
-local MATRIX_INPUT = buffer.create(34)
-local SEED_INPUT = buffer.create(66)
+local MATRIX_SEEDED = buffer.create(200)
+local PRIVATE_SEEDED = buffer.create(200)
+local SAMPLED = buffer.create(640)
+local SEEDS = buffer.create(128)
 
 -- The polynomials an operation works on, 2 to 193 KiB, in one buffer that the next operation may
 -- use again: making a new one each time costs more than all of a key's transforms. Only this
 -- weak table holds it between calls, so the garbage collector frees it. Every operation clears
--- what it used before it returns, and may rely on finding zeros.
+-- what it used before it returns. It never relies on finding zeros, since a script timeout can
+-- stop a call anywhere, and it makes every buffer and reads every argument that could raise
+-- before it puts a secret here, so that an error cannot leave one behind.
 local HELD: { buffer } = setmetatable({}, { __mode = "v" }) :: any
 local function workspace(size: number): buffer
 	local held = HELD[1]
@@ -2906,8 +2913,9 @@ local function unpack(bits: number, f: buffer, base: number, data: buffer, at: n
 end
 -- END GENERATED
 
-local function shake256(data: buffer, length: number): buffer
-	return sponge(data, 136, 0x1f, length)
+-- H = SHAKE256 of the first `size` bytes of `data`, `length` bytes to out[at]. `out` may be `data`.
+local function shake256(out: buffer, at: number, length: number, data: buffer, size: number)
+	spongeInto(out, at, length, data, 0, size, 136, 0x1f)
 end
 
 -- Parameters -------------------------------------------------------------------------------
@@ -3003,18 +3011,15 @@ end
 
 -- Sampling -----------------------------------------------------------------------------------
 
--- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r), with rho already in MATRIX_INPUT. Public
--- data only. Each group of
--- 24 bytes gives eight 23-bit candidates from six words. Every candidate is written, and
+-- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r), with rho already in MATRIX_SEEDED.
+-- Public data only. Each group of 24 bytes gives eight 23-bit candidates from six words. Every candidate is written, and
 -- the output advances only past one below q, so a rejected one is overwritten. The count is
 -- tested once per group, so up to seven coefficients land past the polynomial: callers leave
 -- SAMPLE_SLACK bytes after it, which they overwrite or wipe later.
 local SAMPLE_SLACK = 7 * 8
 local function rejNttPoly(f: buffer, base: number, s: number, r: number)
-	local input, state, block = MATRIX_INPUT, XOF_STATE, BLOCK128
-	writeu8(input, 32, s)
-	writeu8(input, 33, r)
-	xofStart(state, input, 168, 0x1f)
+	local state, block = XOF_STATE, BLOCK128
+	xofFork(state, MATRIX_SEEDED, 32, 0x1f0000 + r * 256 + s)
 	local at, last = base, base + 255 * 8
 	local first = true
 	while at <= last do
@@ -3054,31 +3059,23 @@ local function rejNttPoly(f: buffer, base: number, s: number, r: number)
 	end
 end
 
--- Clears what `rejNttPoly` leaves behind, once an operation has sampled its last entry.
-local function wipeMatrixScratch()
+-- Clears what the samplers leave behind, once an operation has sampled its last polynomial.
+local function wipeSampling()
 	xofWipe(XOF_STATE)
 	buffer.fill(BLOCK128, 0, 0)
-	buffer.fill(MATRIX_INPUT, 0, 0)
+	buffer.fill(MATRIX_SEEDED, 0, 0)
+	buffer.fill(PRIVATE_SEEDED, 0, 0)
+	buffer.fill(SAMPLED, 0, 0)
 end
 
--- Algorithm 31, RejBoundedPoly: 256 coefficients at f[base], and BitPack of them at out[at].
--- Takes 512 bytes (Appendix C requires at least 481) and returns 1 if fewer than 256 of their
--- nibbles were accepted, otherwise 0. The steps and offsets are the same whatever they hold.
-local function rejBoundedPoly(
-	f: buffer,
-	base: number,
-	out: buffer,
-	at: number,
-	seed: buffer,
-	seedAt: number,
-	index: number,
-	eta: number
-): number
-	local input = SEED_INPUT
-	buffer.copy(input, 0, seed, seedAt, 64)
-	writeu8(input, 64, band(index, 255))
-	writeu8(input, 65, rshift(index, 8))
-	local bytes = shake256(input, 512)
+-- Algorithm 31, RejBoundedPoly, from SHAKE256(rho' || index), with rho' already in
+-- PRIVATE_SEEDED: 256 coefficients at f[base], and BitPack of them at out[at]. Takes 512 bytes
+-- (Appendix C requires at least 481) and returns 1 if fewer than 256 of their nibbles were
+-- accepted, otherwise 0. The steps and offsets are the same whatever they hold.
+local function rejBoundedPoly(f: buffer, base: number, out: buffer, at: number, index: number, eta: number): number
+	local bytes = SAMPLED
+	xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + index)
+	xofInto(XOF_STATE, bytes, 0, 512, 136)
 	local first
 	if eta == 2 then
 		gatherEta2(f, base, bytes)
@@ -3089,43 +3086,37 @@ local function rejBoundedPoly(
 		first = settle(f, base, 128, 32)
 		spreadEta4(f, base, out, at)
 	end
-	buffer.fill(bytes, 0, 0)
-	buffer.fill(input, 0, 0)
 	-- 32 full words of eight nibbles, or not.
 	local missing = bnot(first)
 	return rshift(bor(missing, -missing), 31)
 end
 
--- Algorithm 34, ExpandMask: y[r] = BitUnpack(SHAKE256(seed || (kappa + r)), gamma1 - 1, gamma1).
-local function expandMask(set: Set, y: buffer, yAt: number, seed: buffer, kappa: number)
-	local input = SEED_INPUT
-	buffer.copy(input, 0, seed, 0, 64)
-	local length = 32 * set.zBits
+-- Algorithm 34, ExpandMask: y[r] = BitUnpack(SHAKE256(seed || (kappa + r)), gamma1 - 1, gamma1),
+-- with the seed already in PRIVATE_SEEDED.
+local function expandMask(set: Set, y: buffer, yAt: number, kappa: number)
 	for r = 0, set.l - 1 do
-		writeu8(input, 64, band(kappa + r, 255))
-		writeu8(input, 65, rshift(kappa + r, 8))
-		local v = shake256(input, length)
-		unpack(set.zBits, y, yAt + r * POLY, v, 0, set.gamma1, -1)
-		buffer.fill(v, 0, 0)
+		xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + kappa + r)
+		xofInto(XOF_STATE, SAMPLED, 0, 32 * set.zBits, 136)
+		unpack(set.zBits, y, yAt + r * POLY, SAMPLED, 0, set.gamma1, -1)
 	end
-	buffer.fill(input, 0, 0)
 end
 
 -- Algorithm 29, SampleInBall: tau coefficients of +-1 from SHAKE256(challenge), which gives
 -- eight bytes of sign bits and then 256 candidates. When `private`, as in signing, the accepted
 -- positions are gathered as RejBoundedPoly's nibbles are and the swaps done with masks, all with
 -- fixed work and offsets. Verification has only public data, so it stops at the last position it
--- needs and indexes directly, expecting c[cAt .. cAt + POLY) to be zero.
+-- needs and indexes directly.
 local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: number, private: boolean): boolean
 	if private then
-		local bytes = shake256(challenge, 264)
+		local bytes = SAMPLED
+		shake256(bytes, 0, 264, challenge, buffer.len(challenge))
 		local low, high = readu32(bytes, 0), readu32(bytes, 4)
 		local limit = gatherPositions(c, cAt, bytes, tau)
-		buffer.fill(bytes, 0, 0)
 		settle(c, cAt, 64, rshift(tau + 3, 2))
 		place(c, cAt, cAt + band(-tau, 3), tau, low, high)
 		return limit > 256
 	end
+	buffer.fill(c, cAt, 0, POLY)
 	local state, block = XOF_STATE, BLOCK256
 	xofStart(state, challenge, 136, 0x1f)
 	local signs, high = 0, 0
@@ -3220,9 +3211,9 @@ end
 
 -- Hashing helpers ----------------------------------------------------------------------------
 
--- mu = H(tr || M', 64), where M' = 0 || |ctx| || ctx || M for pure ML-DSA, or the given M' when
--- `context` is nil.
-local function messageHash(tr: buffer, trAt: number, message: buffer, context: buffer?): buffer
+-- mu = H(tr || M', 64), to out[0], where M' = 0 || |ctx| || ctx || M for pure ML-DSA, or the
+-- given M' when `context` is nil.
+local function messageHash(out: buffer, tr: buffer, trAt: number, message: buffer, context: buffer?)
 	local size = buffer.len(message)
 	local prefix = if context then 2 + buffer.len(context) else 0
 	local input = buffer.create(64 + prefix + size)
@@ -3232,9 +3223,8 @@ local function messageHash(tr: buffer, trAt: number, message: buffer, context: b
 		buffer.copy(input, 66, context)
 	end
 	buffer.copy(input, 64 + prefix, message)
-	local mu = shake256(input, 64)
+	shake256(out, 0, 64, input, 64 + prefix + size)
 	buffer.fill(input, 0, 0)
-	return mu
 end
 
 local EMPTY = buffer.create(0)
@@ -3243,14 +3233,6 @@ local EMPTY = buffer.create(0)
 
 local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	local k, l, eta = set.k, set.l, set.eta
-	local input = buffer.create(34)
-	buffer.copy(input, 0, seed, 0, 32)
-	writeu8(input, 32, k)
-	writeu8(input, 33, l)
-	-- rho (public), rho' (secret) and K (secret).
-	local expanded = shake256(input, 128)
-	buffer.fill(input, 0, 0)
-
 	-- s1 (l), NTT(s1) (l), s2 (k), the accumulator and one matrix entry.
 	local s1, s1Hat, s2 = 0, l * POLY, 2 * l * POLY
 	local acc, entry = (2 * l + k) * POLY, (2 * l + k + 1) * POLY
@@ -3262,16 +3244,30 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	local s1At = 128
 	local s2At = s1At + l * etaSize
 	local t0At = s2At + k * etaSize
+
+	-- rho (public), rho' (secret) and K (secret), 128 bytes in all, from H(seed || k || l).
+	buffer.copy(SEEDS, 0, seed, 0, 32)
+	writeu8(SEEDS, 32, k)
+	writeu8(SEEDS, 33, l)
+	shake256(SEEDS, 0, 128, SEEDS, 34)
+	buffer.copy(pk, 0, SEEDS, 0, 32)
+	buffer.copy(sk, 0, SEEDS, 0, 32)
+	buffer.copy(sk, 32, SEEDS, 96, 32)
+	xofSeed(MATRIX_SEEDED, SEEDS, 0, 32, 168)
+	xofSeed(PRIVATE_SEEDED, SEEDS, 32, 64, 136)
+	buffer.fill(SEEDS, 0, 0)
+
 	local failed = 0
 	for r = 0, l - 1 do
-		failed += rejBoundedPoly(work, s1 + r * POLY, sk, s1At + r * etaSize, expanded, 32, r, eta)
+		failed += rejBoundedPoly(work, s1 + r * POLY, sk, s1At + r * etaSize, r, eta)
 	end
 	for r = 0, k - 1 do
-		failed += rejBoundedPoly(work, s2 + r * POLY, sk, s2At + r * etaSize, expanded, 32, l + r, eta)
+		failed += rejBoundedPoly(work, s2 + r * POLY, sk, s2At + r * etaSize, l + r, eta)
 	end
 	if failed ~= 0 then
+		wipeSampling()
+		buffer.fill(pk, 0, 0)
 		buffer.fill(sk, 0, 0)
-		buffer.fill(expanded, 0, 0)
 		buffer.fill(work, 0, 0, workSize)
 		return EMPTY, EMPTY
 	end
@@ -3280,12 +3276,7 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		ntt(work, s1Hat + r * POLY)
 	end
 
-	buffer.copy(pk, 0, expanded, 0, 32)
-	buffer.copy(sk, 0, expanded, 0, 32)
-	buffer.copy(sk, 32, expanded, 96, 32)
-
 	-- t = NTT^-1(A s1) + s2, one row at a time, then Power2Round into t1 and t0.
-	buffer.copy(MATRIX_INPUT, 0, expanded, 0, 32)
 	for i = 0, k - 1 do
 		rejNttPoly(work, entry, 0, i)
 		multiply(work, acc, entry, s1Hat)
@@ -3296,13 +3287,10 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		intt(work, acc)
 		power2Round(work, acc, s2 + i * POLY, pk, 32 + i * 320, sk, t0At + i * 416)
 	end
-	wipeMatrixScratch()
+	wipeSampling()
 	buffer.fill(work, 0, 0, workSize)
-
-	local tr = shake256(pk, 64)
-	buffer.copy(sk, 64, tr)
-	buffer.fill(tr, 0, 0)
-	buffer.fill(expanded, 0, 0)
+	-- tr = H(pk).
+	shake256(sk, 64, 64, pk, set.publicKeySize)
 	return pk, sk
 end
 
@@ -3355,15 +3343,30 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 	local z = yHat
 	local workSize = hints + k * 32
 	local work = workspace(workSize)
+	local challengeSize = set.challengeSize
+	local w1Row = 32 * set.w1Bits
+	local challengeInput = buffer.create(64 + k * w1Row)
+	local challenge = buffer.create(challengeSize)
+	local signature = buffer.create(set.signatureSize)
+	-- Copies nothing, but raises if `rnd` is short, before anything is written.
+	buffer.copy(SEEDS, 0, rnd, 32, 0)
+
+	messageHash(challengeInput, sk, 64, message, context)
+	-- rho'' = H(K || rnd || mu, 64).
+	buffer.copy(SEEDS, 0, sk, 32, 32)
+	buffer.copy(SEEDS, 32, rnd, 0, 32)
+	buffer.copy(SEEDS, 64, challengeInput, 0, 64)
+	shake256(SEEDS, 0, 64, SEEDS, 128)
+	xofSeed(PRIVATE_SEEDED, SEEDS, 0, 64, 136)
+	buffer.fill(SEEDS, 0, 0)
 
 	-- The matrix first: sampling its last entry runs into sHat, which is written next.
-	buffer.copy(MATRIX_INPUT, 0, sk, 0, 32)
+	xofSeed(MATRIX_SEEDED, sk, 0, 32, 168)
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
 			rejNttPoly(work, matrix + (i * l + j) * POLY, j, i)
 		end
 	end
-	wipeMatrixScratch()
 	-- Row r of sHat is NTT(s1[r] + 1024 s2[r]), or NTT(s2[r]) when s1 has no such row.
 	for r = 0, k - 1 do
 		local row = sHat + r * POLY
@@ -3381,26 +3384,12 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 		ntt(work, t0Hat + r * POLY)
 	end
 
-	local mu = messageHash(sk, 64, message, context)
-	-- rho'' = H(K || rnd || mu, 64).
-	local seedInput = buffer.create(128)
-	buffer.copy(seedInput, 0, sk, 32, 32)
-	buffer.copy(seedInput, 32, rnd, 0, 32)
-	buffer.copy(seedInput, 64, mu)
-	local seed = shake256(seedInput, 64)
-	buffer.fill(seedInput, 0, 0)
-
-	local challengeSize = set.challengeSize
-	local w1Row = 32 * set.w1Bits
-	local challengeInput = buffer.create(64 + k * w1Row)
-	buffer.copy(challengeInput, 0, mu)
 	-- The largest |z|, and the largest |4 r0 - (r1 ~= 0)| of an |r0| below gamma2 - beta.
 	local zTop = gamma1 - beta - 1
 	local wTop = 4 * (gamma2 - beta) - 2
-	local signature = buffer.create(set.signatureSize)
 	local kappa = 0
 	while true do
-		expandMask(set, work, y, seed, kappa)
+		expandMask(set, work, y, kappa)
 		buffer.copy(work, yHat, work, y, l * POLY)
 		for r = 0, l - 1 do
 			ntt(work, yHat + r * POLY)
@@ -3412,7 +3401,7 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 			intt(work, row)
 			decompose(work, row, challengeInput, 64 + i * w1Row, gamma2)
 		end
-		local challenge = shake256(challengeInput, challengeSize)
+		shake256(challenge, 0, challengeSize, challengeInput, 64 + k * w1Row)
 		local sampled = sampleInBall(work, c, challenge, set.tau, true)
 		ntt(work, c)
 		-- z, LowBits(w) - c s2 and the hints, with every norm check, whatever they find.
@@ -3440,7 +3429,6 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 			hintPack(set, signature, challengeSize + l * 32 * set.zBits, work, hints)
 			accepted = true
 		end
-		buffer.fill(challenge, 0, 0)
 		if not sampled then
 			signature = EMPTY
 			break
@@ -3450,9 +3438,9 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 		end
 		kappa += l
 	end
+	wipeSampling()
 	buffer.fill(work, 0, 0, workSize)
-	buffer.fill(seed, 0, 0)
-	buffer.fill(mu, 0, 0)
+	buffer.fill(challenge, 0, 0)
 	buffer.fill(challengeInput, 0, 0)
 	return signature
 end
@@ -3498,22 +3486,19 @@ local function verify(
 			buffer.fill(challenge, 0, 0)
 			ntt(work, c)
 
-			local mu
-			if prepared then
-				mu = messageHash(prepared, (k * l + k) * 1024, message, context)
-			else
-				local tr = shake256(pk, 64)
-				mu = messageHash(tr, 0, message, context)
-				buffer.fill(tr, 0, 0)
-			end
 			local w1Bits = set.w1Bits
 			local challengeInput = buffer.create(64 + k * 32 * w1Bits)
-			buffer.copy(challengeInput, 0, mu)
-			buffer.fill(mu, 0, 0)
+			if prepared then
+				messageHash(challengeInput, prepared, (k * l + k) * 1024, message, context)
+			else
+				-- tr = H(pk).
+				shake256(SEEDS, 0, 64, pk, set.publicKeySize)
+				messageHash(challengeInput, SEEDS, 0, message, context)
+			end
 			local gamma2, m = set.gamma2, set.m
 			local hintIndex = 0
 			if not prepared then
-				buffer.copy(MATRIX_INPUT, 0, pk, 0, 32)
+				xofSeed(MATRIX_SEEDED, pk, 0, 32, 168)
 			end
 			for i = 0, k - 1 do
 				if prepared then
@@ -3549,15 +3534,15 @@ local function verify(
 				end
 			end
 			if not prepared then
-				wipeMatrixScratch()
+				wipeSampling()
 			end
-			local expected = shake256(challengeInput, challengeSize)
+			shake256(SEEDS, 0, challengeSize, challengeInput, 64 + k * 32 * w1Bits)
 			buffer.fill(challengeInput, 0, 0)
 			local difference = 0
 			for o = 0, challengeSize - 4, 4 do
-				difference = bor(difference, bxor(readu32(expected, o), readu32(signature, o)))
+				difference = bor(difference, bxor(readu32(SEEDS, o), readu32(signature, o)))
 			end
-			buffer.fill(expected, 0, 0)
+			buffer.fill(SEEDS, 0, 0)
 			ok = sampled and difference == 0
 		end
 	end
@@ -3574,7 +3559,7 @@ local function prepare(set: Set, pk: buffer): buffer
 	local prepared = buffer.create((k * l + k) * 1024 + 64)
 	local workSize = POLY + SAMPLE_SLACK
 	local work = workspace(workSize)
-	buffer.copy(MATRIX_INPUT, 0, pk, 0, 32)
+	xofSeed(MATRIX_SEEDED, pk, 0, 32, 168)
 	local function store(at: number)
 		for i = 0, 255 do
 			writef32(prepared, at + i * 4, readf64(work, i * 8))
@@ -3586,16 +3571,15 @@ local function prepare(set: Set, pk: buffer): buffer
 			store((i * l + j) * 1024)
 		end
 	end
-	wipeMatrixScratch()
+	wipeSampling()
 	for i = 0, k - 1 do
 		unpack(10, work, 0, pk, 32 + i * 320, 0, 8192)
 		ntt(work, 0)
 		store((k * l + i) * 1024)
 	end
 	buffer.fill(work, 0, 0, workSize)
-	local tr = shake256(pk, 64)
-	buffer.copy(prepared, (k * l + k) * 1024, tr)
-	buffer.fill(tr, 0, 0)
+	-- tr = H(pk).
+	shake256(prepared, (k * l + k) * 1024, 64, pk, set.publicKeySize)
 	return prepared
 end
 

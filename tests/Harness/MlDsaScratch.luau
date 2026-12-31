@@ -11,6 +11,9 @@
 --   * each buffer an earlier call made and did not return is still all zero, since the module
 --     may work in one again;
 --   * each buffer the random source handed out is all zero again.
+-- That holds for calls that raise too. `starved` makes each allocation of a call fail in turn.
+-- `soiled` runs a call with junk in all of that scratch, as one that a script timeout stopped
+-- would leave it, where only the results matter.
 -- Buffers are found by when they were made, not by name, so the same check runs on the
 -- minified source, whose locals Darklua renames.
 
@@ -27,8 +30,10 @@ MlDsaScratch.LAYOUT = {
 	{ "XOF_STATE", 200 },
 	{ "BLOCK128", 168 },
 	{ "BLOCK256", 136 },
-	{ "MATRIX_INPUT", 34 },
-	{ "SEED_INPUT", 66 },
+	{ "MATRIX_SEEDED", 200 },
+	{ "PRIVATE_SEEDED", 200 },
+	{ "SAMPLED", 640 },
+	{ "SEEDS", 128 },
 	{ "FORWARD_ZETAS", 5504 },
 	{ "INVERSE_ZETAS", 1920 },
 	{ "EMPTY", 0 },
@@ -42,6 +47,10 @@ export type Instrumented = {
 	-- `keep` lists the sizes of buffers the call may keep without returning them, such as a
 	-- prepared key's expansion: each must be made exactly once.
 	check: (label: string, call: () -> ...any, keep: { number }?) -> { string },
+	-- Runs `call` with every scratch buffer and earlier workspace full of junk, then clears them.
+	soiled: (call: () -> ()) -> (),
+	-- `check`, with each allocation of `call` failing in turn, as when memory runs out.
+	starved: (label: string, call: () -> ...any) -> { string },
 }
 
 -- Loads the modules from `folder`, or from `sources`, a table of module name to source text.
@@ -55,7 +64,16 @@ function MlDsaScratch.load(folder: string, sources: { [string]: string }?, kerne
 		table.insert(if loading then loaded else during, made)
 		return made
 	end
+	-- The number of buffers that may still be made before one fails, if any must.
+	local spare: number? = nil
 	proxy.create = function(size: number): buffer
+		if spare then
+			if spare == 0 then
+				spare = nil
+				error("not enough memory")
+			end
+			spare -= 1
+		end
 		return record(buffer.create(size))
 	end
 	proxy.fromstring = function(text: string): buffer
@@ -177,11 +195,63 @@ function MlDsaScratch.load(folder: string, sources: { [string]: string }?, kerne
 		return problems
 	end
 
+	local function soiled(call: () -> ())
+		local junk: { { any } } = {}
+		for index, made in loaded do
+			if zero(made) then
+				table.insert(junk, { made, buffer.len(made) })
+			elseif MlDsaScratch.LAYOUT[index][1] == "Sha3 RC" then
+				table.insert(junk, { made, 40 })
+			end
+		end
+		for _, made in earlier do
+			table.insert(junk, { made, buffer.len(made) })
+		end
+		-- Doubles of ordinary size, so that junk left in a sum shows in the result.
+		for _, item in junk do
+			for offset = 0, item[2] - 8, 8 do
+				buffer.writef64(item[1], offset, 1001 + offset)
+			end
+		end
+		call()
+		for _, item in junk do
+			buffer.fill(item[1], 0, 0, item[2])
+		end
+	end
+
+	-- Fails the first allocation of `call`, then only the second, and so on until it succeeds.
+	local function starved(label: string, call: () -> ...any): { string }
+		local problems = {}
+		for allowed = 0, 100 do
+			spare = allowed
+			for _, problem in check(`{label}, allocation {allowed + 1} failing`, call) do
+				table.insert(problems, problem)
+			end
+			local reached = spare == nil
+			spare = nil
+			if not reached then
+				if allowed == 0 then
+					table.insert(problems, `{label}: allocates nothing`)
+				end
+				return problems
+			end
+		end
+		error(`{label}: still failing after 100 allocations`)
+	end
+
 	local function misbehave(length: number?, raise: boolean?)
 		wrongLength, raising = length, raise == true
 	end
 
-	return { module = module, sha3 = load("Sha3"), dsas = dsas, check = check, misbehave = misbehave }
+	return {
+		module = module,
+		sha3 = load("Sha3"),
+		dsas = dsas,
+		check = check,
+		soiled = soiled,
+		starved = starved,
+		misbehave = misbehave,
+	}
 end
 
 local function pattern(length: number, start: number): buffer
@@ -370,6 +440,55 @@ function MlDsaScratch.run(instrumented: Instrumented, reference: any, stopEarly:
 			end)
 		end
 
+		-- `sign` raises on these before it puts a secret in the workspace or anywhere else.
+		for _, length in { 0, 31 } do
+			expectError(`ML-DSA-{name} sign with {length} random bytes`, function()
+				module.sign(set, sk, msg, ctx, pattern(length, 3))
+			end)
+		end
+		expectError(`ML-DSA-{name} sign of a message that is no buffer`, function()
+			module.sign(set, sk, false :: any, ctx, rnd)
+		end)
+		expectError(`ML-DSA-{name} keyPair from a short seed`, function()
+			module.keyPair(set, pattern(31, 3))
+		end)
+		if not (stopEarly and #problems > 0) then
+			for label, call in
+				{
+					keyPair = function()
+						return module.keyPair(set, seed)
+					end,
+					sign = function()
+						return module.sign(set, sk, msg, ctx, rnd)
+					end,
+				} :: { [string]: () -> ...any }
+			do
+				for _, problem in instrumented.starved(`ML-DSA-{name} {label}`, call) do
+					table.insert(problems, problem)
+				end
+			end
+			-- Whatever an interrupted call left in the scratch, the next one gives the right result.
+			instrumented.soiled(function()
+				local a, b = module.keyPair(set, seed)
+				same(a, pk, "keyPair on soiled scratch")
+				same(b, sk, "keyPair on soiled scratch")
+			end)
+			instrumented.soiled(function()
+				same(module.sign(set, sk, msg, ctx, rnd), sig, "sign on soiled scratch")
+			end)
+			instrumented.soiled(function()
+				if not module.verify(set, pk, msg, ctx, sig) then
+					table.insert(problems, `ML-DSA-{name} verify on soiled scratch: rejected valid signature`)
+				end
+			end)
+			instrumented.soiled(function()
+				same(module.prepare(set, pk), refPrepared, "prepare on soiled scratch")
+				if not module.verify(set, refPrepared, msg, ctx, sig, refPrepared) then
+					table.insert(problems, `ML-DSA-{name} verify prepared on soiled scratch: rejected valid signature`)
+				end
+			end)
+		end
+
 		-- Damaged secret key string must wipe both rnd and the copied sk buffer before raising.
 		local broken = copy(sk)
 		buffer.writeu16(broken, 128, 0xffff)
@@ -401,6 +520,9 @@ function MlDsaScratch.run(instrumented: Instrumented, reference: any, stopEarly:
 		instrumented.misbehave(nil, true)
 		expectError(`ML-DSA-{name} raising random source`, function()
 			dsa.sign(buffer.tostring(sk), buffer.tostring(msg))
+		end)
+		expectError(`ML-DSA-{name} raising random source for a key`, function()
+			dsa.generateKeyPair()
 		end)
 		instrumented.misbehave(nil)
 

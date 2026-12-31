@@ -2,7 +2,8 @@
 -- Shows that tests/Spec/mldsa-cleanup.spec.luau would catch a missing wipe. Every line of
 -- src/MlDsa.luau that calls `buffer.fill` or `xofWipe`, and every line of `xofWipe` in
 -- src/Sha3.luau, is blanked in turn in a disposable copy held in memory, and the cleanup
--- check must then fail. These run with SHA-3's buffer kernel, the only one that uses its
+-- check must then fail. So is the check in `sign` that raises on short `rnd` before any secret
+-- is written. These run with SHA-3's buffer kernel, the only one that uses its
 -- OTHER buffer and the scratch in RC. The wipe of the probe in Sha3's `pick` runs with the
 -- kernel picked on first use, as it is only reached then.
 
@@ -29,7 +30,11 @@ type Site = { module: string, index: number, kernel: string? }
 local list: { Site } = {}
 for index, line in sources.MlDsa do
 	local code = string.gsub(line, "%-%-.*$", "")
-	if string.find(code, "buffer.fill(", 1, true) or string.find(code, "xofWipe(", 1, true) then
+	if
+		string.find(code, "buffer.fill(", 1, true)
+		or string.find(code, "xofWipe(", 1, true)
+		or string.find(code, "buffer.copy(SEEDS, 0, rnd, 32, 0)", 1, true)
+	then
 		table.insert(list, { module = "MlDsa", index = index, kernel = "buffer" })
 	end
 end

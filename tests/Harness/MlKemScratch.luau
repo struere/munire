@@ -52,6 +52,8 @@ export type Instrumented = {
 	check: (label: string, call: () -> ...any, keep: { number }?) -> { string },
 	-- Runs `call` with every scratch buffer and earlier workspace full of junk, then clears them.
 	soiled: (call: () -> ()) -> (),
+	-- `check`, with each allocation of `call` failing in turn, as when memory runs out.
+	starved: (label: string, call: () -> ...any) -> { string },
 }
 
 -- Loads the modules from `folder`, which holds them as .luau files or their minified forms,
@@ -66,7 +68,16 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 		table.insert(if loading then loaded else during, made)
 		return made
 	end
+	-- The number of buffers that may still be made before one fails, if any must.
+	local spare: number? = nil
 	proxy.create = function(size: number): buffer
+		if spare then
+			if spare == 0 then
+				spare = nil
+				error("not enough memory")
+			end
+			spare -= 1
+		end
 		return record(buffer.create(size))
 	end
 	proxy.fromstring = function(text: string): buffer
@@ -209,6 +220,26 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 		end
 	end
 
+	-- Fails the first allocation of `call`, then only the second, and so on until it succeeds.
+	local function starved(label: string, call: () -> ...any): { string }
+		local problems = {}
+		for allowed = 0, 100 do
+			spare = allowed
+			for _, problem in check(`{label}, allocation {allowed + 1} failing`, call) do
+				table.insert(problems, problem)
+			end
+			local reached = spare == nil
+			spare = nil
+			if not reached then
+				if allowed == 0 then
+					table.insert(problems, `{label}: allocates nothing`)
+				end
+				return problems
+			end
+		end
+		error(`{label}: still failing after 100 allocations`)
+	end
+
 	local function misbehave(length: number?, raise: boolean?)
 		wrongLength, raising = length, raise == true
 	end
@@ -219,6 +250,7 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 		kems = kems,
 		check = check,
 		soiled = soiled,
+		starved = starved,
 		misbehave = misbehave,
 	}
 end
@@ -333,6 +365,27 @@ function MlKemScratch.run(instrumented: Instrumented, reference: any, stopEarly:
 			same(b, k, "encapsulatePrepared")
 			return a, b
 		end)
+		-- An operation that runs out of memory has put no secret anywhere yet.
+		for label, call in
+			{
+				keyPair = function()
+					return module.keyPair(set, seed)
+				end,
+				encapsulate = function()
+					return module.encapsulate(set, ek, m)
+				end,
+				encapsulatePrepared = function()
+					return module.encapsulatePrepared(set, refPrepared, m)
+				end,
+				decapsulate = function()
+					return module.decapsulate(set, dk, c)
+				end,
+			} :: { [string]: () -> ...any }
+		do
+			for _, problem in instrumented.starved(`ML-KEM-{name} {label}`, call) do
+				table.insert(problems, problem)
+			end
+		end
 		-- Whatever an interrupted call left in the scratch, the next one gives the right result.
 		instrumented.soiled(function()
 			local a, b = module.keyPair(set, seed)
