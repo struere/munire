@@ -216,17 +216,47 @@ def generate():
     yield "end"
 
     # Keep the conversions inline. A call for each 32-bit word dominates absorption.
+    def absorb_lane(offset_expr, state_off):
+        state_off2 = str(state_off + 4) if isinstance(state_off, int) else f"{state_off} + 4"
+        yield "do"
+        yield f"local lo, hi = readu32(data, {offset_expr}), readu32(data, {offset_expr} + 4)"
+        yield "local t"
+        yield from shuffle("lo")
+        yield from shuffle("hi")
+        yield f"writeu32(state, {state_off}, bxor(readu32(state, {state_off}), band(lo, 0xffff), lshift(hi, 16)))"
+        yield f"writeu32(state, {state_off2}, bxor(readu32(state, {state_off2}), rshift(lo, 16), band(hi, 0xffff0000)))"
+        yield "end"
+
     yield ""
     yield "local function absorb(state: buffer, data: buffer, offset: number, length: number)"
     yield "for i = 0, length - 1, 8 do"
-    yield "local lo, hi = readu32(data, offset + i), readu32(data, offset + i + 4)"
-    yield "local t"
-    yield from shuffle("lo")
-    yield from shuffle("hi")
-    yield "writeu32(state, i, bxor(readu32(state, i), band(lo, 0xffff), lshift(hi, 16)))"
-    yield "writeu32(state, i + 4, bxor(readu32(state, i + 4), rshift(lo, 16), band(hi, 0xffff0000)))"
+    yield from absorb_lane("offset + i", "i")
     yield "end"
     yield "permute(state)"
+    yield "end"
+    yield ""
+    # Unrolled full-block absorption for the native kernel; calls permuteBuffer directly.
+    yield "local function absorbBlocksBuffer(state: buffer, data: buffer, offset: number, length: number, rate: number)"
+    yield "for pos = offset, offset + length - 1, rate do"
+    for lane in range(9):
+        yield from absorb_lane(f"pos + {8 * lane}" if lane else "pos", 8 * lane)
+    yield "if rate >= 104 then"
+    for lane in range(9, 13):
+        yield from absorb_lane(f"pos + {8 * lane}", 8 * lane)
+    yield "if rate >= 136 then"
+    for lane in range(13, 17):
+        yield from absorb_lane(f"pos + {8 * lane}", 8 * lane)
+    yield "if rate >= 144 then"
+    yield from absorb_lane(f"pos + {8 * 17}", 8 * 17)
+    yield "if rate >= 168 then"
+    for lane in range(18, 21):
+        yield from absorb_lane(f"pos + {8 * lane}", 8 * lane)
+    yield "end"
+    yield "end"
+    yield "end"
+    yield "end"
+    yield "permuteBuffer(state)"
+    yield "end"
     yield "end"
     yield ""
     yield "local function squeeze(state: buffer, out: buffer, rate: number)"

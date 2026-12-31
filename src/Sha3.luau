@@ -522,28 +522,506 @@ end
 
 local function absorb(state: buffer, data: buffer, offset: number, length: number)
 	for i = 0, length - 1, 8 do
-		local lo, hi = readu32(data, offset + i), readu32(data, offset + i + 4)
-		local t
-		t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
-		lo = bxor(lo, t, lshift(t, 1))
-		t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
-		lo = bxor(lo, t, lshift(t, 2))
-		t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
-		lo = bxor(lo, t, lshift(t, 4))
-		t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
-		lo = bxor(lo, t, lshift(t, 8))
-		t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
-		hi = bxor(hi, t, lshift(t, 1))
-		t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
-		hi = bxor(hi, t, lshift(t, 2))
-		t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
-		hi = bxor(hi, t, lshift(t, 4))
-		t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
-		hi = bxor(hi, t, lshift(t, 8))
-		writeu32(state, i, bxor(readu32(state, i), band(lo, 0xffff), lshift(hi, 16)))
-		writeu32(state, i + 4, bxor(readu32(state, i + 4), rshift(lo, 16), band(hi, 0xffff0000)))
+		do
+			local lo, hi = readu32(data, offset + i), readu32(data, offset + i + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, i, bxor(readu32(state, i), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, i + 4, bxor(readu32(state, i + 4), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
 	end
 	permute(state)
+end
+
+local function absorbBlocksBuffer(state: buffer, data: buffer, offset: number, length: number, rate: number)
+	for pos = offset, offset + length - 1, rate do
+		do
+			local lo, hi = readu32(data, pos), readu32(data, pos + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 0, bxor(readu32(state, 0), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 4, bxor(readu32(state, 4), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 8), readu32(data, pos + 8 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 8, bxor(readu32(state, 8), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 12, bxor(readu32(state, 12), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 16), readu32(data, pos + 16 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 16, bxor(readu32(state, 16), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 20, bxor(readu32(state, 20), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 24), readu32(data, pos + 24 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 24, bxor(readu32(state, 24), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 28, bxor(readu32(state, 28), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 32), readu32(data, pos + 32 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 32, bxor(readu32(state, 32), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 36, bxor(readu32(state, 36), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 40), readu32(data, pos + 40 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 40, bxor(readu32(state, 40), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 44, bxor(readu32(state, 44), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 48), readu32(data, pos + 48 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 48, bxor(readu32(state, 48), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 52, bxor(readu32(state, 52), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 56), readu32(data, pos + 56 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 56, bxor(readu32(state, 56), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 60, bxor(readu32(state, 60), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		do
+			local lo, hi = readu32(data, pos + 64), readu32(data, pos + 64 + 4)
+			local t
+			t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+			lo = bxor(lo, t, lshift(t, 1))
+			t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+			lo = bxor(lo, t, lshift(t, 2))
+			t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+			lo = bxor(lo, t, lshift(t, 4))
+			t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+			lo = bxor(lo, t, lshift(t, 8))
+			t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+			hi = bxor(hi, t, lshift(t, 1))
+			t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+			hi = bxor(hi, t, lshift(t, 2))
+			t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+			hi = bxor(hi, t, lshift(t, 4))
+			t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+			hi = bxor(hi, t, lshift(t, 8))
+			writeu32(state, 64, bxor(readu32(state, 64), band(lo, 0xffff), lshift(hi, 16)))
+			writeu32(state, 68, bxor(readu32(state, 68), rshift(lo, 16), band(hi, 0xffff0000)))
+		end
+		if rate >= 104 then
+			do
+				local lo, hi = readu32(data, pos + 72), readu32(data, pos + 72 + 4)
+				local t
+				t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+				lo = bxor(lo, t, lshift(t, 1))
+				t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+				lo = bxor(lo, t, lshift(t, 2))
+				t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+				lo = bxor(lo, t, lshift(t, 4))
+				t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+				lo = bxor(lo, t, lshift(t, 8))
+				t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+				hi = bxor(hi, t, lshift(t, 1))
+				t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+				hi = bxor(hi, t, lshift(t, 2))
+				t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+				hi = bxor(hi, t, lshift(t, 4))
+				t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+				hi = bxor(hi, t, lshift(t, 8))
+				writeu32(state, 72, bxor(readu32(state, 72), band(lo, 0xffff), lshift(hi, 16)))
+				writeu32(state, 76, bxor(readu32(state, 76), rshift(lo, 16), band(hi, 0xffff0000)))
+			end
+			do
+				local lo, hi = readu32(data, pos + 80), readu32(data, pos + 80 + 4)
+				local t
+				t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+				lo = bxor(lo, t, lshift(t, 1))
+				t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+				lo = bxor(lo, t, lshift(t, 2))
+				t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+				lo = bxor(lo, t, lshift(t, 4))
+				t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+				lo = bxor(lo, t, lshift(t, 8))
+				t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+				hi = bxor(hi, t, lshift(t, 1))
+				t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+				hi = bxor(hi, t, lshift(t, 2))
+				t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+				hi = bxor(hi, t, lshift(t, 4))
+				t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+				hi = bxor(hi, t, lshift(t, 8))
+				writeu32(state, 80, bxor(readu32(state, 80), band(lo, 0xffff), lshift(hi, 16)))
+				writeu32(state, 84, bxor(readu32(state, 84), rshift(lo, 16), band(hi, 0xffff0000)))
+			end
+			do
+				local lo, hi = readu32(data, pos + 88), readu32(data, pos + 88 + 4)
+				local t
+				t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+				lo = bxor(lo, t, lshift(t, 1))
+				t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+				lo = bxor(lo, t, lshift(t, 2))
+				t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+				lo = bxor(lo, t, lshift(t, 4))
+				t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+				lo = bxor(lo, t, lshift(t, 8))
+				t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+				hi = bxor(hi, t, lshift(t, 1))
+				t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+				hi = bxor(hi, t, lshift(t, 2))
+				t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+				hi = bxor(hi, t, lshift(t, 4))
+				t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+				hi = bxor(hi, t, lshift(t, 8))
+				writeu32(state, 88, bxor(readu32(state, 88), band(lo, 0xffff), lshift(hi, 16)))
+				writeu32(state, 92, bxor(readu32(state, 92), rshift(lo, 16), band(hi, 0xffff0000)))
+			end
+			do
+				local lo, hi = readu32(data, pos + 96), readu32(data, pos + 96 + 4)
+				local t
+				t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+				lo = bxor(lo, t, lshift(t, 1))
+				t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+				lo = bxor(lo, t, lshift(t, 2))
+				t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+				lo = bxor(lo, t, lshift(t, 4))
+				t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+				lo = bxor(lo, t, lshift(t, 8))
+				t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+				hi = bxor(hi, t, lshift(t, 1))
+				t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+				hi = bxor(hi, t, lshift(t, 2))
+				t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+				hi = bxor(hi, t, lshift(t, 4))
+				t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+				hi = bxor(hi, t, lshift(t, 8))
+				writeu32(state, 96, bxor(readu32(state, 96), band(lo, 0xffff), lshift(hi, 16)))
+				writeu32(state, 100, bxor(readu32(state, 100), rshift(lo, 16), band(hi, 0xffff0000)))
+			end
+			if rate >= 136 then
+				do
+					local lo, hi = readu32(data, pos + 104), readu32(data, pos + 104 + 4)
+					local t
+					t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+					lo = bxor(lo, t, lshift(t, 1))
+					t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+					lo = bxor(lo, t, lshift(t, 2))
+					t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+					lo = bxor(lo, t, lshift(t, 4))
+					t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+					lo = bxor(lo, t, lshift(t, 8))
+					t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+					hi = bxor(hi, t, lshift(t, 1))
+					t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+					hi = bxor(hi, t, lshift(t, 2))
+					t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+					hi = bxor(hi, t, lshift(t, 4))
+					t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+					hi = bxor(hi, t, lshift(t, 8))
+					writeu32(state, 104, bxor(readu32(state, 104), band(lo, 0xffff), lshift(hi, 16)))
+					writeu32(state, 108, bxor(readu32(state, 108), rshift(lo, 16), band(hi, 0xffff0000)))
+				end
+				do
+					local lo, hi = readu32(data, pos + 112), readu32(data, pos + 112 + 4)
+					local t
+					t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+					lo = bxor(lo, t, lshift(t, 1))
+					t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+					lo = bxor(lo, t, lshift(t, 2))
+					t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+					lo = bxor(lo, t, lshift(t, 4))
+					t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+					lo = bxor(lo, t, lshift(t, 8))
+					t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+					hi = bxor(hi, t, lshift(t, 1))
+					t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+					hi = bxor(hi, t, lshift(t, 2))
+					t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+					hi = bxor(hi, t, lshift(t, 4))
+					t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+					hi = bxor(hi, t, lshift(t, 8))
+					writeu32(state, 112, bxor(readu32(state, 112), band(lo, 0xffff), lshift(hi, 16)))
+					writeu32(state, 116, bxor(readu32(state, 116), rshift(lo, 16), band(hi, 0xffff0000)))
+				end
+				do
+					local lo, hi = readu32(data, pos + 120), readu32(data, pos + 120 + 4)
+					local t
+					t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+					lo = bxor(lo, t, lshift(t, 1))
+					t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+					lo = bxor(lo, t, lshift(t, 2))
+					t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+					lo = bxor(lo, t, lshift(t, 4))
+					t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+					lo = bxor(lo, t, lshift(t, 8))
+					t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+					hi = bxor(hi, t, lshift(t, 1))
+					t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+					hi = bxor(hi, t, lshift(t, 2))
+					t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+					hi = bxor(hi, t, lshift(t, 4))
+					t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+					hi = bxor(hi, t, lshift(t, 8))
+					writeu32(state, 120, bxor(readu32(state, 120), band(lo, 0xffff), lshift(hi, 16)))
+					writeu32(state, 124, bxor(readu32(state, 124), rshift(lo, 16), band(hi, 0xffff0000)))
+				end
+				do
+					local lo, hi = readu32(data, pos + 128), readu32(data, pos + 128 + 4)
+					local t
+					t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+					lo = bxor(lo, t, lshift(t, 1))
+					t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+					lo = bxor(lo, t, lshift(t, 2))
+					t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+					lo = bxor(lo, t, lshift(t, 4))
+					t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+					lo = bxor(lo, t, lshift(t, 8))
+					t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+					hi = bxor(hi, t, lshift(t, 1))
+					t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+					hi = bxor(hi, t, lshift(t, 2))
+					t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+					hi = bxor(hi, t, lshift(t, 4))
+					t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+					hi = bxor(hi, t, lshift(t, 8))
+					writeu32(state, 128, bxor(readu32(state, 128), band(lo, 0xffff), lshift(hi, 16)))
+					writeu32(state, 132, bxor(readu32(state, 132), rshift(lo, 16), band(hi, 0xffff0000)))
+				end
+				if rate >= 144 then
+					do
+						local lo, hi = readu32(data, pos + 136), readu32(data, pos + 136 + 4)
+						local t
+						t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+						lo = bxor(lo, t, lshift(t, 1))
+						t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+						lo = bxor(lo, t, lshift(t, 2))
+						t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+						lo = bxor(lo, t, lshift(t, 4))
+						t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+						lo = bxor(lo, t, lshift(t, 8))
+						t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+						hi = bxor(hi, t, lshift(t, 1))
+						t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+						hi = bxor(hi, t, lshift(t, 2))
+						t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+						hi = bxor(hi, t, lshift(t, 4))
+						t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+						hi = bxor(hi, t, lshift(t, 8))
+						writeu32(state, 136, bxor(readu32(state, 136), band(lo, 0xffff), lshift(hi, 16)))
+						writeu32(state, 140, bxor(readu32(state, 140), rshift(lo, 16), band(hi, 0xffff0000)))
+					end
+					if rate >= 168 then
+						do
+							local lo, hi = readu32(data, pos + 144), readu32(data, pos + 144 + 4)
+							local t
+							t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+							lo = bxor(lo, t, lshift(t, 1))
+							t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+							lo = bxor(lo, t, lshift(t, 2))
+							t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+							lo = bxor(lo, t, lshift(t, 4))
+							t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+							lo = bxor(lo, t, lshift(t, 8))
+							t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+							hi = bxor(hi, t, lshift(t, 1))
+							t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+							hi = bxor(hi, t, lshift(t, 2))
+							t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+							hi = bxor(hi, t, lshift(t, 4))
+							t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+							hi = bxor(hi, t, lshift(t, 8))
+							writeu32(state, 144, bxor(readu32(state, 144), band(lo, 0xffff), lshift(hi, 16)))
+							writeu32(state, 148, bxor(readu32(state, 148), rshift(lo, 16), band(hi, 0xffff0000)))
+						end
+						do
+							local lo, hi = readu32(data, pos + 152), readu32(data, pos + 152 + 4)
+							local t
+							t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+							lo = bxor(lo, t, lshift(t, 1))
+							t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+							lo = bxor(lo, t, lshift(t, 2))
+							t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+							lo = bxor(lo, t, lshift(t, 4))
+							t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+							lo = bxor(lo, t, lshift(t, 8))
+							t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+							hi = bxor(hi, t, lshift(t, 1))
+							t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+							hi = bxor(hi, t, lshift(t, 2))
+							t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+							hi = bxor(hi, t, lshift(t, 4))
+							t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+							hi = bxor(hi, t, lshift(t, 8))
+							writeu32(state, 152, bxor(readu32(state, 152), band(lo, 0xffff), lshift(hi, 16)))
+							writeu32(state, 156, bxor(readu32(state, 156), rshift(lo, 16), band(hi, 0xffff0000)))
+						end
+						do
+							local lo, hi = readu32(data, pos + 160), readu32(data, pos + 160 + 4)
+							local t
+							t = band(bxor(lo, rshift(lo, 1)), 0x22222222)
+							lo = bxor(lo, t, lshift(t, 1))
+							t = band(bxor(lo, rshift(lo, 2)), 0x0c0c0c0c)
+							lo = bxor(lo, t, lshift(t, 2))
+							t = band(bxor(lo, rshift(lo, 4)), 0x00f000f0)
+							lo = bxor(lo, t, lshift(t, 4))
+							t = band(bxor(lo, rshift(lo, 8)), 0x0000ff00)
+							lo = bxor(lo, t, lshift(t, 8))
+							t = band(bxor(hi, rshift(hi, 1)), 0x22222222)
+							hi = bxor(hi, t, lshift(t, 1))
+							t = band(bxor(hi, rshift(hi, 2)), 0x0c0c0c0c)
+							hi = bxor(hi, t, lshift(t, 2))
+							t = band(bxor(hi, rshift(hi, 4)), 0x00f000f0)
+							hi = bxor(hi, t, lshift(t, 4))
+							t = band(bxor(hi, rshift(hi, 8)), 0x0000ff00)
+							hi = bxor(hi, t, lshift(t, 8))
+							writeu32(state, 160, bxor(readu32(state, 160), band(lo, 0xffff), lshift(hi, 16)))
+							writeu32(state, 164, bxor(readu32(state, 164), rshift(lo, 16), band(hi, 0xffff0000)))
+						end
+					end
+				end
+			end
+		end
+		permuteBuffer(state)
+	end
 end
 
 local function squeeze(state: buffer, out: buffer, rate: number)
@@ -644,15 +1122,26 @@ local function finish(data: buffer, offset: number, count: number, rate: number,
 	return out
 end
 
+local function absorbBlocks(state: buffer, data: buffer, offset: number, length: number, rate: number)
+	if kernel == "buffer" and (rate == 72 or rate == 104 or rate == 136 or rate == 144 or rate == 168) then
+		absorbBlocksBuffer(state, data, offset, length, rate)
+	else
+		for pos = offset, offset + length - 1, rate do
+			absorb(state, data, pos, rate)
+		end
+	end
+end
+
 local function sponge(data: buffer, rate: number, suffix: number, length: number): buffer
 	local out = buffer.create(length)
 	local size = buffer.len(data)
 	local count = size % rate
+	local full = size - count
 	initialize(WORK)
-	for offset = 0, size - rate, rate do
-		absorb(WORK, data, offset, rate)
+	if full > 0 then
+		absorbBlocks(WORK, data, 0, full, rate)
 	end
-	return finish(data, size - count, count, rate, suffix, out)
+	return finish(data, full, count, rate, suffix, out)
 end
 
 -- Incremental squeezing, for ML-KEM's matrix sampling. `xofStart` absorbs and pads all of
@@ -662,12 +1151,13 @@ end
 local function xofStart(state: buffer, data: buffer, rate: number, suffix: number)
 	local size = buffer.len(data)
 	local count = size % rate
+	local full = size - count
 	initialize(state)
-	for offset = 0, size - rate, rate do
-		absorb(state, data, offset, rate)
+	if full > 0 then
+		absorbBlocks(state, data, 0, full, rate)
 	end
 	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
-	buffer.copy(TAIL, 0, data, size - count, count)
+	buffer.copy(TAIL, 0, data, full, count)
 	buffer.writeu8(TAIL, count, suffix)
 	local last = rate - 4
 	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
@@ -787,9 +1277,10 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 		end
 		absorb(self._state, pending, 0, rate)
 	end
-	for at = offset, size - rate, rate do
-		absorb(self._state, data, at, rate)
-		offset = at + rate
+	local full = size - offset - (size - offset) % rate
+	if full > 0 then
+		absorbBlocks(self._state, data, offset, full, rate)
+		offset += full
 	end
 	if offset > 0 then
 		buffer.fill(OTHER, 0, 0)
