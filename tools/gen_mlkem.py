@@ -316,6 +316,31 @@ def decompress(d: int):
     yield "end"
 
 
+def multiply_add():
+    # Algorithm 11. The same gamma is used once with each sign, and a vector
+    # contributes at most four products on top of the centered error polynomial.
+    assert HALF + 4 * 4095 * HALF * (1 + max(map(abs, GAMMAS))) < INTT_INPUT
+    yield "-- Algorithm 11, accumulating eight coefficient pairs per group."
+    yield "local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)"
+    yield "local gammas = GAMMAS"
+    yield "for i = 0, 15 do"
+    yield "local x, y, h = aAt + i * 32, bAt + i * 128, accAt + i * 128"
+    for block in range(4):
+        yield "do"
+        yield f"local gamma = readi16(gammas, i * 8 + {block * 2})"
+        for pair, sign in enumerate(("+", "-")):
+            j = 4 * block + 2 * pair
+            yield "do"
+            yield f"local a0, a1 = readu16(a, x + {2*j}), readu16(a, x + {2*j + 2})"
+            yield f"local b0, b1 = readf64(b, y + {8*j}), readf64(b, y + {8*j + 8})"
+            yield f"writef64(acc, h + {8*j}, readf64(acc, h + {8*j}) + a0 * b0 {sign} a1 * b1 * gamma)"
+            yield f"writef64(acc, h + {8*j + 8}, readf64(acc, h + {8*j + 8}) + a0 * b1 + a1 * b0)"
+            yield "end"
+        yield "end"
+    yield "end"
+    yield "end"
+
+
 def encode12(secret: bool):
     # A secret polynomial came straight from ntt and is already centered. The public
     # polynomial also includes the sum of up to four products (see multiplyAdd).
@@ -365,6 +390,8 @@ def generate():
     yield from ntt()
     yield ""
     yield from intt()
+    yield ""
+    yield from multiply_add()
     yield ""
     yield from encode12(True)
     yield ""

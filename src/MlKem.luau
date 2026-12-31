@@ -663,6 +663,74 @@ local function intt(f: buffer, base: number)
 	end
 end
 
+-- Algorithm 11, accumulating eight coefficient pairs per group.
+local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
+	local gammas = GAMMAS
+	for i = 0, 15 do
+		local x, y, h = aAt + i * 32, bAt + i * 128, accAt + i * 128
+		do
+			local gamma = readi16(gammas, i * 8 + 0)
+			do
+				local a0, a1 = readu16(a, x + 0), readu16(a, x + 2)
+				local b0, b1 = readf64(b, y + 0), readf64(b, y + 8)
+				writef64(acc, h + 0, readf64(acc, h + 0) + a0 * b0 + a1 * b1 * gamma)
+				writef64(acc, h + 8, readf64(acc, h + 8) + a0 * b1 + a1 * b0)
+			end
+			do
+				local a0, a1 = readu16(a, x + 4), readu16(a, x + 6)
+				local b0, b1 = readf64(b, y + 16), readf64(b, y + 24)
+				writef64(acc, h + 16, readf64(acc, h + 16) + a0 * b0 - a1 * b1 * gamma)
+				writef64(acc, h + 24, readf64(acc, h + 24) + a0 * b1 + a1 * b0)
+			end
+		end
+		do
+			local gamma = readi16(gammas, i * 8 + 2)
+			do
+				local a0, a1 = readu16(a, x + 8), readu16(a, x + 10)
+				local b0, b1 = readf64(b, y + 32), readf64(b, y + 40)
+				writef64(acc, h + 32, readf64(acc, h + 32) + a0 * b0 + a1 * b1 * gamma)
+				writef64(acc, h + 40, readf64(acc, h + 40) + a0 * b1 + a1 * b0)
+			end
+			do
+				local a0, a1 = readu16(a, x + 12), readu16(a, x + 14)
+				local b0, b1 = readf64(b, y + 48), readf64(b, y + 56)
+				writef64(acc, h + 48, readf64(acc, h + 48) + a0 * b0 - a1 * b1 * gamma)
+				writef64(acc, h + 56, readf64(acc, h + 56) + a0 * b1 + a1 * b0)
+			end
+		end
+		do
+			local gamma = readi16(gammas, i * 8 + 4)
+			do
+				local a0, a1 = readu16(a, x + 16), readu16(a, x + 18)
+				local b0, b1 = readf64(b, y + 64), readf64(b, y + 72)
+				writef64(acc, h + 64, readf64(acc, h + 64) + a0 * b0 + a1 * b1 * gamma)
+				writef64(acc, h + 72, readf64(acc, h + 72) + a0 * b1 + a1 * b0)
+			end
+			do
+				local a0, a1 = readu16(a, x + 20), readu16(a, x + 22)
+				local b0, b1 = readf64(b, y + 80), readf64(b, y + 88)
+				writef64(acc, h + 80, readf64(acc, h + 80) + a0 * b0 - a1 * b1 * gamma)
+				writef64(acc, h + 88, readf64(acc, h + 88) + a0 * b1 + a1 * b0)
+			end
+		end
+		do
+			local gamma = readi16(gammas, i * 8 + 6)
+			do
+				local a0, a1 = readu16(a, x + 24), readu16(a, x + 26)
+				local b0, b1 = readf64(b, y + 96), readf64(b, y + 104)
+				writef64(acc, h + 96, readf64(acc, h + 96) + a0 * b0 + a1 * b1 * gamma)
+				writef64(acc, h + 104, readf64(acc, h + 104) + a0 * b1 + a1 * b0)
+			end
+			do
+				local a0, a1 = readu16(a, x + 28), readu16(a, x + 30)
+				local b0, b1 = readf64(b, y + 112), readf64(b, y + 120)
+				writef64(acc, h + 112, readf64(acc, h + 112) + a0 * b0 - a1 * b1 * gamma)
+				writef64(acc, h + 120, readf64(acc, h + 120) + a0 * b1 + a1 * b0)
+			end
+		end
+	end
+end
+
 -- ByteEncode_12 of a centered transform output.
 local function encodeSecret12(out: buffer, at: number, f: buffer, base: number)
 	for i = 0, 31 do
@@ -1021,28 +1089,6 @@ local function sampleCbd(f: buffer, base: number, seed: buffer, seedAt: number, 
 		end
 	end
 	buffer.fill(noise, 0, 0)
-end
-
--- Arithmetic -------------------------------------------------------------------------------
-
--- Adds the product of a and b in the NTT domain (Algorithm 11) to acc. Inputs to `a` are at
--- most 4,095 and inputs to `b` are transform outputs, at most 1,664, so each call adds less
--- than 2^33.5 to a coefficient and four calls stay far below the 2^48 that `intt` accepts.
-local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
-	local gammas = GAMMAS
-	for i = 0, 63 do
-		local o = i * 32
-		local gamma = readi16(gammas, i * 2)
-		local pos = aAt + i * 8
-		local a0, a1, a2, a3 = readu16(a, pos), readu16(a, pos + 2), readu16(a, pos + 4), readu16(a, pos + 6)
-		local b0, b1, b2, b3 =
-			readf64(b, bAt + o), readf64(b, bAt + o + 8), readf64(b, bAt + o + 16), readf64(b, bAt + o + 24)
-		local h = accAt + o
-		writef64(acc, h, readf64(acc, h) + a0 * b0 + a1 * b1 * gamma)
-		writef64(acc, h + 8, readf64(acc, h + 8) + a0 * b1 + a1 * b0)
-		writef64(acc, h + 16, readf64(acc, h + 16) + a2 * b2 - a3 * b3 * gamma)
-		writef64(acc, h + 24, readf64(acc, h + 24) + a2 * b3 + a3 * b2)
-	end
 end
 
 -- Encoding ---------------------------------------------------------------------------------
