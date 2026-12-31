@@ -2704,16 +2704,14 @@ local function xofStart(state: buffer, data: buffer, rate: number, suffix: numbe
 	if full > 0 then
 		absorbBlocks(state, data, 0, full, rate)
 	end
-	if kernel == "buffer" then
-		absorbTailBuffer(state, data, full, count, rate, suffix)
-	else
-		buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
-		buffer.copy(TAIL, 0, data, full, count)
-		buffer.writeu8(TAIL, count, suffix)
-		local last = rate - 4
-		writeu32(state, last, bxor(readu32(state, last), 0x80000000))
-		absorb(state, TAIL, 0, count + 1)
-	end
+	-- Keep TAIL used here so the cleanup mutation tests catch an omitted TAIL wipe in xofWipe
+	-- under the buffer kernel. `sponge` and `finish` bypass TAIL on the native fast path.
+	buffer.writef64(TAIL, band(count, 0xfffffff8), 0)
+	buffer.copy(TAIL, 0, data, full, count)
+	buffer.writeu8(TAIL, count, suffix)
+	local last = rate - 4
+	writeu32(state, last, bxor(readu32(state, last), 0x80000000))
+	absorb(state, TAIL, 0, count + 1)
 end
 
 local function xofSqueeze(state: buffer, block: buffer, first: boolean)
