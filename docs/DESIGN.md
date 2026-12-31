@@ -142,6 +142,12 @@ Other results worth keeping:
   compiler's limits, and it then runs interpreted, 20 times slower, without a warning. The
   release gate times each hot function both ways to catch this.
 - Copying module-level tables to locals before a loop made AES 10% faster.
+- A loop over a polynomial should take several coefficients a pass from one base address. Native
+  code then computes one address and one bounds check per operand and pass. Multiplying two
+  ML-DSA polynomials went from 0.64 to 0.18 µs with eight a pass, and the interpreter gained 13%.
+- Native code stores a local that lives across loop passes, or that two branches assign, as a
+  double, and converts it back on the next use. State that stays in integers belongs inside one
+  pass: unrolling ML-DSA's gathering loop made it about 25% faster.
 - Let memory extract bytes. Each AES round writes its four state words into one half of a
   32-byte scratch, and the next round reads them back with `readu8`. That is one load per
   byte instead of a shift and a mask, and it frees enough registers that x64 stops
@@ -622,8 +628,15 @@ each relative error in the reciprocal and multiplication is at most 2^-53.
 The absolute error is at most (2^-52 + 2^-106) times 2^50 / q, below 1/(2q). An integer divided by odd q stays
 at least 1/(2q) from a half-integer. Adding and subtracting 1.5 times 2^52 therefore
 rounds the quotient to the correct nearest integer. Subtracting its exact multiple
-of q gives the centered residue. The arithmetic spec also checks Decompose for every
-residue and both parameter choices.
+of q gives the centered residue.
+
+**Rounding.** `decompose` works on the centered residue x that the transforms leave, not on
+the canonical one. It multiplies x by a factor 2^-30 below 1 / (2 gamma2) and rounds as above,
+which gives x / (2 gamma2) to the nearest integer k with halves towards zero. The high part is
+k modulo m. The low part is x - 2 gamma2 k, plus 1 when k is negative, because the canonical
+residue is then x + q and q - 1 = 2 gamma2 m. One pass packs the high parts for the hash and
+leaves 4 r0 - (r1 ~= 0) in place of each coefficient. The arithmetic spec checks this for every
+residue and both parameter choices, and Power2Round for every residue.
 
 **Transforms.** Each pass of the forward NTT holds 16 coefficients in locals and applies
 four layers. One layer of butterflies comes first. The other three act on each half of
@@ -648,30 +661,43 @@ polynomial. Each caller leaves 56 bytes there that it overwrites or wipes later.
 samples the matrix before unpacking the secret vectors that follow it. For private sampling we use the bounded
 option in [FIPS 204 Appendix C](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf#page=62).
 RejBoundedPoly examines 512 bytes and SampleInBall takes eight sign bytes and 256
-candidates. Each accepted candidate carries the count of earlier rejects. Fixed passes
-move it left by each set bit of that count, lowest first. After processing strides
-through d, position equals accepted rank plus the rejected count rounded down to a
-multiple of 2d. That count never decreases with rank, so destinations remain distinct.
-Every pass reads both possible sources at public offsets. Each 32-bit load handles
-two 16-bit lanes. A bounded-noise candidate uses six payload bits and ten distance
-bits, and a challenge position uses eight of each. Multiplying the two selected
-bits at offsets 0 and 16 by 65,535 yields disjoint masks with maximum 2^32 - 1.
-After stride d all later moves are multiples of 2d. In an array of n entries,
-positions at or above n - 2d + the required prefix length cannot reach that prefix,
-so the loop skips that suffix using only public bounds. For strides of 4 to 16 bytes the
-loop walks each residue class in order. The word it reads as the second source is
-carried as the first source of the next step, since nothing writes it in between. The
-offsets are unchanged. This saves a load and a mask per word when interpreted. Native
-code gains only for these short strides.
+candidates. The accepted ones have to end up next to each other without any step, offset or
+branch showing which they were. That takes two stages.
 
-The signing challenge represents 0, 1 and -1 as two-bit fields 0, 1 and 3, in 16 local
-words rather than a buffer. Each swap updates all 16 words through masks, which come from
-shifting bit q of a one-hot word to bit 31 and back. It writes the displaced coefficient
-at the public loop index, choosing that word by a branch on the index.
+`gather` handles 32 bits of input at a time inside registers. It counts, in each nibble, the
+rejected nibbles below it, and moves the accepted ones down by that count, lowest bit first.
+It appends the result to a pending word with shifts, and writes one word per input word
+whether or not the pending one filled up. A flag bit records that. Challenge positions are
+bytes and go through the same append. Their pending word starts part full, so that the last of
+the tau positions completes a word.
+
+`settle` then moves the filled words, 128 of them or 64, to the front. The flags fit in four
+words, so the control of the network is worked out on whole words of bits: a parallel suffix
+parity gives the words whose number of gaps below is odd, those move by the current stride,
+and the stride doubles. This is the `compress` of Hacker's Delight, section 7-4, on 128 bits.
+Each stage reads two words at public offsets and picks one with a mask made from one flag bit.
+With n words and a needed prefix, the stage with stride d skips positions from
+n - 2d + that prefix, which can no longer reach it. The generator checks that no offset leaves the
+words and their flags.
+
+The network moves 128 words instead of the 1,024 candidates it moved before Pass 15, and
+nothing but data goes through memory. On an i7-12700F the private sampler's own work, without
+Keccak, went from about 18 µs to 2.5 µs a polynomial in native code. The two values of eta have
+a gathering function each because a value set in two branches costs native code a trip through
+memory as a double: one shared function took more than twice as long.
+
+For eta = 4 the settled nibbles are BitPack of the polynomial already, and for eta = 2 they
+are once reduced modulo 5, so key generation writes the secret key straight from them.
+
+The signing challenge is held as two bits a coefficient, set and negative, in 16 local words
+rather than a buffer. Each swap reads and updates all 16 through masks, which come from
+shifting bit q of a one-hot word to bit 31 and back. The displaced coefficient goes to the
+public loop index, whose word a branch on that index chooses. It is still zero then, so adding
+to it is enough, and nothing is added when a position swaps with itself. Verification has only
+public data, so it stops hashing at the last position it needs and indexes directly.
 Verification validates all hint delimiters, positions and padding before reading
-the sparse list directly. Only hinted positions need the sign of the low part.
-For the raw difference between a canonical coefficient and its high multiple,
-a value above (q - 1)/2 wraps to a negative low part.
+the sparse list directly. Only hinted positions need the sign of the low part, which is
+that of the value `decompose` leaves.
 
 ### Prepared public keys
 
@@ -696,10 +722,27 @@ Every value in the buffer comes from the public key, so it is kept, not wiped.
 
 ### Signing workspace and hints
 
-Once the matrix product is complete, the transform of y can hold z. Each consumed
-row of w can hold ct0 and then the hints. A single polynomial suffices for the
-successive cs2 rows. For ML-DSA-65 these changes save 32 KiB of signing workspace.
-The z, low-part and ct0 norm flags accumulate during the existing full scans.
+Once the matrix product is complete, the transform of y can hold z. The low parts replace w,
+and hints take one bit each. The z, low-part and ct0 norm flags accumulate during the existing
+full scans.
+
+c s1 and c s2 have integer coefficients of magnitude at most beta = tau eta, at most 196. So
+c (s1 + 1024 s2) has coefficients below q / 2, and one transform gives both products. Rounding
+to a multiple of 1024 takes them apart exactly. Signing transforms k secret polynomials
+instead of k + l, once for the key and once per attempt, always the same number. The generator
+asserts the bounds and the arithmetic spec takes apart every pair of values.
+
+Signing computes LowBits(w) - c s2 instead of LowBits(w - c s2). If either is below
+gamma2 - beta in magnitude, then adding or subtracting c s2 cannot leave the rounding interval,
+so the high parts of w and w - c s2 are the same and the two values are equal. The norm check
+therefore decides the same way on every attempt.
+
+The polynomials an operation works on share one buffer of 2 to 193 KiB. Making and collecting a
+new one for each call cost 10 to 57 µs in native code, more than the transforms of a key. The
+module holds the last one through a weak table and uses it again if it is large enough. The
+garbage collector frees it like any other garbage, so nothing is kept for long, and every
+operation clears all it used before returning. No operation yields or calls back while it
+works. The cleanup spec checks after every call that the buffers of earlier calls are still zero.
 
 On an accepted attempt, r0 = LowBits(w - cs2) has absolute value strictly below
 gamma2 - beta. Each coefficient of cs2 has magnitude at most tau times eta = beta,
@@ -707,8 +750,9 @@ so adding cs2 stays strictly inside the same rounding interval. Thus the stored
 HighBits(w) equals HighBits(w - cs2). Adding ct0 changes the high part exactly when
 r0 + ct0 falls outside (-gamma2, gamma2], except that the interval for high part
 zero also includes -gamma2 at the modulus wrap. Since |ct0| < gamma2, this sum
-cannot skip an interval. The implementation evaluates both boundaries with integer
-masks on every attempt. Hints from rejected attempts are never serialized.
+cannot skip an interval. With s = 4 r0 - (r1 ~= 0), which is what `decompose` leaves, both cases
+are one comparison: the high part changes exactly when |s + 4 ct0| is above 4 gamma2. Every
+attempt evaluates it for every coefficient. Hints from rejected attempts are never serialized.
 
 Insufficient samples cause an error after cleanup in key generation or signing, and
 `false` in verification. Each signing attempt evaluates all norm and hint checks before

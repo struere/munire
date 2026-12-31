@@ -8,6 +8,7 @@ if a value could reach 2^53, or a reduction could see 2^50 or more. The reductio
 proof are the same as ML-KEM's; see tools/gen_mlkem.py.
 """
 
+import re
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/MlDsa.luau"
@@ -331,67 +332,74 @@ def intt():
 WIDTHS = (3, 4, 6, 10, 13, 18, 20)
 
 
-def pieces(d: int):
-    """For 8 values of d bits, the bits each output byte takes from each value."""
-    for byte in range(d):
-        parts = []
-        for bit in range(8 * byte, 8 * byte + 8):
-            value, offset = divmod(bit, d)
-            if parts and parts[-1][0] == value:
-                parts[-1][2] += 1
-            else:
-                parts.append([value, offset, 1, bit - 8 * byte])
-        yield byte, parts
+class Packer:
+    """Writes values of d bits, eight at a time, into d bytes at `o` of `out`, lowest bits first.
+    `add` returns the write of every output word that value i completes. Values must be below
+    2^d. Bits a word shifts out at the top belong to the next word."""
+
+    def __init__(self, d: int, out: str, at: str):
+        self.d, self.out, self.at = d, out, at
+        self.chunks, at_byte = [], 0
+        while at_byte < d:
+            size = next(s for s in (4, 2, 1) if s <= d - at_byte)
+            self.chunks.append((at_byte, size))
+            at_byte += size
+        self.names: list[str] = []
+
+    def add(self, name: str):
+        d = self.d
+        self.names.append(name)
+        ready = len(self.names) * d
+        while self.chunks and 8 * sum(self.chunks[0]) <= ready:
+            start, size = self.chunks.pop(0)
+            low, high = 8 * start, 8 * (start + size)
+            terms = []
+            for i, value in enumerate(self.names):
+                if i * d < high and (i + 1) * d > low:
+                    shift = i * d - low
+                    terms.append(value if shift == 0 else f"lshift({value}, {shift})" if shift > 0 else f"rshift({value}, {-shift})")
+            joined = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
+            offset = f" + {start}" if start else ""
+            yield f"writeu{8 * size}({self.out}, {self.at}{offset}, {joined})"
 
 
 def pack(d: int):
     yield f"-- BitPack of 256 values offset + sign * c, {d} bits each (Algorithms 16 and 17)."
     yield f"local function pack{d}(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)"
     yield "for g = 0, 31 do"
-    yield "local j = base + g * 64"
+    yield f"local j, o = base + g * 64, at + g * {d}"
+    packer = Packer(d, "out", "o")
     for i in range(8):
         yield f"local v{i} = offset + sign * readf64(f, j + {8 * i})"
-    yield f"local o = at + g * {d}"
-    for byte, parts in pieces(d):
-        terms = []
-        for value, offset, length, position in parts:
-            term = f"v{value}"
-            if offset:
-                term = f"rshift({term}, {offset})"
-            if offset + length < d:
-                term = f"band({term}, {(1 << length) - 1})"
-            if position:
-                term = f"lshift({term}, {position})"
-            terms.append(term)
-        joined = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
-        yield f"writeu8(out, o + {byte}, {joined})"
+        yield from packer.add(f"v{i}")
     yield "end"
     yield "end"
 
 
 def unpack(d: int):
-    yield f"-- BitUnpack of 256 values of {d} bits into offset + sign * value (Algorithms 18 and 19)."
-    yield f"local function unpack{d}(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)"
+    yield f"-- BitUnpack of 256 values of {d} bits into offset + scale * value (Algorithms 18 and 19)."
+    yield f"local function unpack{d}(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)"
     yield "for g = 0, 31 do"
-    yield f"local o = at + g * {d}"
-    yield "local j = base + g * 64"
-    contributions: dict[int, list[str]] = {i: [] for i in range(8)}
-    for byte, parts in pieces(d):
-        for value, offset, length, position in parts:
-            term = f"b{byte}"
-            if position:
-                term = f"rshift({term}, {position})"
-            if position + length < 8:
-                term = f"band({term}, {(1 << length) - 1})"
-            if offset:
-                term = f"lshift({term}, {offset})"
-            contributions[value].append(term)
-    for byte in range(d):
-        yield f"local b{byte} = readu8(data, o + {byte})"
+    yield f"local j, o = base + g * 64, at + g * {d}"
+    mask = (1 << d) - 1
+    # Each word is read whole, and never past the d bytes of its group.
+    start = None
+    word = 0
     for i in range(8):
-        terms = contributions[i]
-        joined = terms[0] if len(terms) == 1 else f"bor({', '.join(terms)})"
-        yield f"writef64(f, j + {8 * i}, offset + sign * {joined})"
+        if start is None or (i + 1) * d > 8 * start + 32:
+            if d == 3:
+                start = 0
+                yield "local x0 = bor(readu16(data, o), lshift(readu8(data, o + 2), 16))"
+            else:
+                start = min(i * d // 8, d - 4)
+                yield f"local x{word} = readu32(data, o + {start})"
+            word += 1
+        shift = i * d - 8 * start
+        assert 0 <= shift and shift + d <= 32 and (d == 3 or start + 4 <= d)
+        value = f"x{word - 1}" if shift == 0 else f"rshift(x{word - 1}, {shift})"
+        if shift + d < 32:
+            value = f"band({value}, {mask})"
+        yield f"writef64(f, j + {8 * i}, offset + scale * {value})"
     yield "end"
     yield "end"
 
@@ -409,6 +417,482 @@ def dispatch(kind: str, signature: str, arguments: str):
     yield "end"
 
 
+# Products and rounding -----------------------------------------------------------------------
+#
+# Loops over a polynomial take eight coefficients a pass. Native code then works out one
+# address per operand and pass, and adds the constant offsets while it loads.
+
+
+def eight():
+    yield "for o = 0, 1984, 64 do"
+
+
+def products():
+    yield "-- out = a * b, coefficient by coefficient in the NTT domain."
+    yield "local function multiply(f: buffer, out: number, a: number, b: number)"
+    yield from eight()
+    yield "local x, y, z = out + o, a + o, b + o"
+    for i in range(0, 64, 8):
+        yield f"writef64(f, x + {i}, readf64(f, y + {i}) * readf64(f, z + {i}))"
+    yield "end"
+    yield "end"
+    for name, sign in (("multiplyAdd", "+"), ("multiplySubtract", "-")):
+        yield ""
+        yield f"-- acc {sign}= a * b, coefficient by coefficient in the NTT domain. With reduced inputs below 2^23,"
+        yield "-- each product is below 2^46, so a row of up to eight stays below the 2^49 `intt` accepts."
+        yield f"local function {name}(f: buffer, acc: number, a: number, b: number)"
+        yield from eight()
+        yield "local x, y, z = acc + o, a + o, b + o"
+        for i in range(0, 64, 8):
+            yield f"writef64(f, x + {i}, readf64(f, x + {i}) {sign} readf64(f, y + {i}) * readf64(f, z + {i}))"
+        yield "end"
+        yield "end"
+    assert 8 * Q * Q < INTT_INPUT
+    for l in (4, 5, 7):
+        yield ""
+        yield f"-- One row of A * vec in the NTT domain, for l = {l}. Same 2^49 bound as multiplyAdd."
+        yield f"local function matrixRow{l}(f: buffer, row: number, a: number, vec: number)"
+        yield from eight()
+        yield "local x = row + o"
+        yield "local " + ", ".join(f"y{j}" for j in range(l)) + " = " + ", ".join(f"a + {2048 * j} + o" for j in range(l))
+        yield "local " + ", ".join(f"z{j}" for j in range(l)) + " = " + ", ".join(f"vec + {2048 * j} + o" for j in range(l))
+        for i in range(0, 64, 8):
+            terms = " + ".join(f"readf64(f, y{j} + {i}) * readf64(f, z{j} + {i})" for j in range(l))
+            yield f"writef64(f, x + {i}, {terms})"
+        yield "end"
+        yield "end"
+    yield ""
+    yield "local function matrixRow(f: buffer, row: number, a: number, vec: number, l: number)"
+    yield "if l == 4 then"
+    yield "matrixRow4(f, row, a, vec)"
+    yield "elseif l == 5 then"
+    yield "matrixRow5(f, row, a, vec)"
+    yield "else"
+    yield "matrixRow7(f, row, a, vec)"
+    yield "end"
+    yield "end"
+    for l in (4, 5, 7):
+        yield ""
+        yield f"-- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, for l = {l}. Its entries are"
+        yield "-- 32-bit floats, 1,024 bytes a polynomial. The same sums as `verify` makes without one, so the"
+        yield "-- same 2^49 bound holds and every result is the same exact integer."
+        yield f"local function preparedRow{l}(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)"
+        yield "for o = 0, 992, 32 do"
+        yield "local w = o * 2"
+        yield "local x, u, v = row + w, c + w, t1 + o"
+        yield "local " + ", ".join(f"y{j}" for j in range(l)) + " = " + ", ".join(f"a + {1024 * j} + o" for j in range(l))
+        yield "local " + ", ".join(f"z{j}" for j in range(l)) + " = " + ", ".join(f"vec + {2048 * j} + w" for j in range(l))
+        for i in range(8):
+            terms = " + ".join(f"readf32(key, y{j} + {4 * i}) * readf64(f, z{j} + {8 * i})" for j in range(l))
+            yield f"writef64(f, x + {8 * i}, {terms} - readf64(f, u + {8 * i}) * readf32(key, v + {4 * i}))"
+        yield "end"
+        yield "end"
+
+
+def exceeds():
+    yield "-- Negative as a 32-bit integer when a coefficient of the `count` polynomials from f[base] has"
+    yield "-- magnitude above `top`. Accumulates without branching, so only the answer depends on them."
+    yield "local function exceeds(f: buffer, base: number, count: number, top: number): number"
+    yield "local flag = 0"
+    yield "for o = base, base + count * 2048 - 64, 64 do"
+    terms = ", ".join(f"top - math.abs(readf64(f, o + {i}))" for i in range(0, 64, 8))
+    yield f"flag = bor(flag, {terms})"
+    yield "end"
+    yield "return flag"
+    yield "end"
+
+
+def decompose(name: str, gamma2: int):
+    m = (Q - 1) // (2 * gamma2)
+    bits = 6 if m == 44 else 4
+    yield f"local function decompose{name}(f: buffer, base: number, out: buffer, at: number)"
+    yield "for g = 0, 31 do"
+    yield f"local j, o = base + g * 64, at + g * {bits}"
+    packer = Packer(bits, "out", "o")
+    for i in range(8):
+        yield f"local x{i} = readf64(f, j + {8 * i})"
+        yield f"local k{i} = x{i} * INV{name} + ROUND - ROUND"
+        yield f"local n{i} = bor(k{i}, 0)"
+        high = f"bor(n{i} + band(arshift(n{i}, 31), 44), 0)" if m == 44 else f"band(n{i}, 15)"
+        yield f"local h{i} = {high}"
+        yield (
+            f"writef64(f, j + {8 * i}, x{i} * 4 - k{i} * {8 * gamma2} + band(rshift(n{i}, 29), 4)"
+            f" - rshift(bor(n{i}, -k{i}), 31))"
+        )
+        yield from packer.add(f"h{i}")
+    yield "end"
+    yield "end"
+
+
+def rounding():
+    yield "-- Algorithm 36, Decompose, of a centered polynomial at f[base]. Writes w1Encode (Algorithm 28)"
+    yield "-- of the high parts r1 to out[at], and replaces each coefficient by 4 r0 - (r1 ~= 0) for its"
+    yield "-- low part r0, which is all that signing and verification need to know of either."
+    yield "--"
+    yield "-- For centered x, k = x / (2 gamma2) rounded to the nearest integer, halves towards zero, which"
+    yield "-- the factor just below 1 / (2 gamma2) sees to. Then r1 = k mod m, and r0 = x - 2 gamma2 k, plus"
+    yield "-- 1 when k is negative, as r = x + q and q - 1 = 2 gamma2 m. The arithmetic spec checks every"
+    yield "-- residue."
+    yield from decompose("88", (Q - 1) // 88)
+    yield ""
+    yield from decompose("32", (Q - 1) // 32)
+    yield ""
+    yield "-- Algorithm 35, Power2Round, of t = f[a] + f[b] for a centered polynomial and one of magnitude"
+    yield "-- at most 4. Writes BitPack of t1, 10 bits each, to pk[p], and of 4096 - t0, 13 bits each, to"
+    yield "-- sk[s]. The sum lies strictly between -q and q, so adding q to a negative one is enough."
+    assert HALF + 4 < Q
+    yield "local function power2Round(f: buffer, a: number, b: number, pk: buffer, p: number, sk: buffer, s: number)"
+    yield "for g = 0, 31 do"
+    yield "local x, y = a + g * 64, b + g * 64"
+    yield "local u, v = p + g * 10, s + g * 13"
+    high, low = Packer(10, "pk", "u"), Packer(13, "sk", "v")
+    for i in range(8):
+        yield f"local t{i} = readf64(f, x + {8 * i}) + readf64(f, y + {8 * i})"
+        yield f"local r{i} = bor(t{i} + band(arshift(t{i}, 31), Q), 0)"
+        yield f"local h{i} = rshift(r{i} + 4095, 13)"
+        yield f"local l{i} = bor(4096 + lshift(h{i}, 13) - r{i}, 0)"
+        yield from high.add(f"h{i}")
+        yield from low.add(f"l{i}")
+    yield "end"
+    yield "end"
+
+
+# Signing rows -------------------------------------------------------------------------------
+#
+# c * s1 and c * s2 have integer coefficients of magnitude at most beta = tau * eta. So
+# c * (s1 + 1024 s2) has coefficients below q / 2, and one transform gives both products.
+BETAS = {"44": 39 * 2, "65": 49 * 4, "87": 60 * 2}
+SECRET_SCALE = 1024
+assert all(b * (1 + SECRET_SCALE) <= HALF and 2 * b < SECRET_SCALE for b in BETAS.values())
+
+
+def signing_rows():
+    yield "-- With v = c * (s1 + 1024 s2) at f[product]: z = y + c * s1 at f[z], and the low parts at f[w],"
+    yield "-- as `decompose` left them, minus 4 c * s2. Both products have magnitude at most beta, below"
+    yield "-- 512, so rounding v / 256 to a multiple of 4 gives 4 c * s2 exactly. Returns a flag that is"
+    yield "-- negative as a 32-bit integer when a |z| is above zTop or a result at f[w] above wTop."
+    yield "local function splitRow(f: buffer, product: number, y: number, z: number, w: number, zTop: number, wTop: number): number"
+    yield "local flag = 0"
+    yield from eight()
+    yield "local a, b, d, e = product + o, y + o, z + o, w + o"
+    for i in range(0, 64, 8):
+        yield "do"
+        yield f"local v = readf64(f, a + {i})"
+        yield "local high = v * 0.00390625 + ROUND4 - ROUND4"
+        yield f"local first = readf64(f, b + {i}) + (v - high * 256)"
+        yield f"local second = readf64(f, e + {i}) - high"
+        yield f"writef64(f, d + {i}, first)"
+        yield f"writef64(f, e + {i}, second)"
+        yield "flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))"
+        yield "end"
+    yield "end"
+    yield "return flag"
+    yield "end"
+    yield ""
+    yield "-- The same for a row that has no s1, so v = c * s2."
+    yield "local function subtractRow(f: buffer, product: number, w: number, wTop: number): number"
+    yield "local flag = 0"
+    yield from eight()
+    yield "local a, e = product + o, w + o"
+    for i in range(0, 64, 8):
+        yield "do"
+        yield f"local second = readf64(f, e + {i}) - 4 * readf64(f, a + {i})"
+        yield f"writef64(f, e + {i}, second)"
+        yield "flag = bor(flag, wTop - math.abs(second))"
+        yield "end"
+    yield "end"
+    yield "return flag"
+    yield "end"
+    yield ""
+    yield "-- MakeHint for one row, from c * t0 at f[product] and the values `splitRow` left at f[w]. For an"
+    yield "-- accepted attempt those are 4 r0 - (r1 ~= 0) with r0 = LowBits(w - c s2) and r1 its high part."
+    yield "-- Adding c t0 changes the high part exactly when the sum leaves (-gamma2, gamma2], or, for high"
+    yield "-- part 0, [-gamma2, gamma2]: when |4 (r0 + c t0) - (r1 ~= 0)| is above 4 gamma2. Writes a bit a"
+    yield "-- coefficient to f[at], 32 bytes. Returns a flag that is negative as a 32-bit integer when a"
+    yield "-- |c t0| is gamma2 or more."
+    yield "local function hintRow(f: buffer, product: number, w: number, at: number, gamma2: number): number"
+    yield "local flag, top, limit = 0, gamma2 - 1, 4 * gamma2"
+    yield "for g = 0, 31 do"
+    yield "local a, e = product + g * 64, w + g * 64"
+    for i in range(8):
+        yield f"local t{i} = readf64(f, a + {8 * i})"
+        yield f"local h{i} = rshift(limit - math.abs(readf64(f, e + {8 * i}) + 4 * t{i}), 31)"
+    yield "flag = bor(flag, " + ", ".join(f"top - math.abs(t{i})" for i in range(8)) + ")"
+    yield "writeu8(f, at + g, bor(h0, " + ", ".join(f"lshift(h{i}, {i})" for i in range(1, 8)) + "))"
+    yield "end"
+    yield "return flag"
+    yield "end"
+
+
+# Private sampling ---------------------------------------------------------------------------
+#
+# RejBoundedPoly and the private SampleInBall keep the accepted ones of a fixed number of
+# candidates without letting any step, address or branch depend on which those are.
+#   1. `gather` turns each input word into its accepted fields, moved together inside the
+#      register, and appends them to a pending word. Every step writes one word, and one flag
+#      bit tells whether that word was completed.
+#   2. `settle` moves the completed words to the front. It is the parallel-suffix `compress` of
+#      Hacker's Delight (section 7-4) on up to 128 flags held in four words: stage j finds
+#      the words with an odd remaining number of gaps, in units of 2^j, below them. Those move
+#      down by 2^j words.
+# Each stage selects between two words at public offsets with a mask made from one flag bit.
+
+
+def nibble_fill(name: str) -> str:
+    """Bits at positions 0, 4, 8 ... widened to whole nibbles: 15 * x modulo 2^32."""
+    return f"bor(lshift({name}, 4) - {name}, 0)"
+
+
+def append_step(value: str, grown: str, at: str):
+    """Append the low fields of `value` to the pending word, and note whether it filled up."""
+    yield f"local grown = bor({grown}, 0)"
+    yield f"local low = bor(pending, lshift({value}, used))"
+    yield f"local high = rshift(rshift({value}, bxor(used, 31)), 1)"
+    yield "local full = arshift(lshift(grown, 26), 31)"
+    yield f"writeu32(f, {at}, low)"
+    yield "pending = bxor(low, band(bxor(low, high), full))"
+    yield "used = band(grown, 31)"
+    yield "flags = bor(rshift(flags, 1), band(full, 0x80000000))"
+
+
+GATHER_UNROLL = 2
+GATHER_WORDS = {2: "two", 4: "four"}
+
+
+def gather_nibbles(eta: int):
+    yield f"-- The accepted nibbles of the 512 bytes, for eta = {eta}: those below {15 if eta == 2 else 9}. Writes 128 words"
+    yield "-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up"
+    yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native"
+    yield f"-- code stores what one pass hands to the next as doubles, so a pass takes {GATHER_WORDS[GATHER_UNROLL]} words. For the"
+    yield "-- same reason the two values of eta have a function each: a branch would do the same to `bad`."
+    yield f"local function gatherEta{eta}(f: buffer, base: number, bytes: buffer)"
+    yield "local pending, used, flags = 0, 0, 0"
+    yield f"for at = 0, 511, {4 * GATHER_UNROLL} do"
+    yield "local to = base + at"
+    for word in range(0, 4 * GATHER_UNROLL, 4):
+        yield "do"
+        yield f"local x = readu32(bytes, at + {word})"
+        if eta == 2:
+            yield "local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)"
+        else:
+            yield "local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)"
+        yield "local gaps = bor(bad + lshift(bad, 4), 0)"
+        yield "gaps = bor(gaps + lshift(gaps, 8), 0)"
+        yield "gaps = bor(gaps + lshift(gaps, 16), 0)"
+        yield "local kept = bor(32 - band(rshift(gaps, 26), 60), 0)"
+        yield f"local live = bnot({nibble_fill('bad')})"
+        yield "x = band(x, live)"
+        yield "gaps = band(gaps, live)"
+        for stage, distance in enumerate((4, 8, 16)):
+            prefix = "local " if stage == 0 else ""
+            source = "gaps" if stage == 0 else f"rshift(gaps, {stage})"
+            yield f"{prefix}move = band({source}, 0x11111111)"
+            yield f"move = {nibble_fill('move')}"
+            yield f"{prefix}moved = band(x, move)"
+            yield f"x = bxor(x, moved, rshift(moved, {distance}))"
+            if stage < 2:
+                yield "moved = band(gaps, move)"
+                yield f"gaps = bxor(gaps, moved, rshift(moved, {distance}))"
+        yield from append_step("x", "used + kept", f"to + {word}")
+        yield "end"
+    yield f"if band(at, 127) == {128 - 4 * GATHER_UNROLL} then"
+    yield "writeu32(f, base + 512 + rshift(at, 5) - 3, flags)"
+    yield "end"
+    yield "end"
+    yield "end"
+
+
+def gather_positions():
+    yield "-- The accepted challenge positions among the 256 bytes after the 8 sign bytes. A byte is"
+    yield "-- accepted when it is below a limit that starts at 257 - tau and grows by one each time."
+    yield "-- Writes 64 words at f[base] and their flags after them. The pending word starts part full,"
+    yield "-- so that the last of tau positions completes a word. Returns the final limit."
+    yield "local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number"
+    yield "local limit = 257 - tau"
+    yield "local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0"
+    yield f"for at = 0, 255, {4 * GATHER_UNROLL} do"
+    yield "local to, from = base + at, at + 8"
+    for word in range(0, 4 * GATHER_UNROLL, 4):
+        yield "do"
+        yield "local x, fill = 0, 0"
+        for i in range(4):
+            yield "do"
+            yield f"local j = readu8(bytes, from + {word + i})"
+            yield "local live = arshift(j - limit, 31)"
+            yield "limit = bor(limit - live, 0)"
+            yield "x = bor(x, lshift(band(j, live), fill))"
+            yield "fill = bor(fill + band(live, 8), 0)"
+            yield "end"
+        yield from append_step("x", "used + fill", f"to + {word}")
+        yield "end"
+    yield f"if band(at, 127) == {128 - 4 * GATHER_UNROLL} then"
+    yield "writeu32(f, base + 256 + rshift(at, 5) - 3, flags)"
+    yield "end"
+    yield "end"
+    yield "writeu32(f, base + 264, 0)"
+    yield "writeu32(f, base + 268, 0)"
+    yield "return limit"
+    yield "end"
+
+
+def place():
+    planes = range(8)
+    yield "-- The swaps of Algorithm 29 for the positions at f[positions], a byte each, into the polynomial at"
+    yield "-- f[base], which they may overlap. 256 coefficients of 0, 1 and -1 are held as a bit that says a"
+    yield "-- coefficient is set, in n0 to n7, and one that says it is negative, in s0 to s7. Step i moves c_j"
+    yield "-- to c_i and puts the new sign at c_j. Every step reads and writes all 16 words, with a mask that"
+    yield "-- is empty in all but the pair holding c_j. c_i is still zero then, so what c_j held is just"
+    yield "-- added to it, and nothing is when i = j. Its word follows from i, which is the loop counter:"
+    yield "-- the seventh or eighth, as i is at least 196."
+    yield "local function place(f: buffer, base: number, positions: number, tau: number, low: number, high: number)"
+    for name in "ns":
+        yield "local " + ", ".join(f"{name}{q}" for q in planes) + " = 0, 0, 0, 0, 0, 0, 0, 0"
+    yield "local signs = low"
+    yield "for step = 0, tau - 1 do"
+    yield "if step == 32 then"
+    yield "signs = high"
+    yield "end"
+    yield "local negative = arshift(lshift(signs, 31), 31)"
+    yield "signs = rshift(signs, 1)"
+    yield "local j = readu8(f, positions + step)"
+    yield "local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))"
+    yield "local m, held, minus = 0, 0, 0"
+    for q in planes:
+        yield f"m = band(arshift(lshift(sel, {31 - q}), 31), spot)"
+        yield f"held = bor(held, band(n{q}, m))"
+        yield f"minus = bor(minus, band(s{q}, m))"
+        yield f"n{q} = bor(n{q}, m)"
+        yield f"s{q} = bxor(s{q}, band(bxor(s{q}, negative), m))"
+    yield "local i = 256 - tau + step"
+    yield "local slot = band(i, 31)"
+    yield "held = lshift(rshift(held, band(j, 31)), slot)"
+    yield "minus = lshift(rshift(minus, band(j, 31)), slot)"
+    yield "if i < 224 then"
+    yield "n6, s6 = bor(n6, held), bor(s6, minus)"
+    yield "else"
+    yield "n7, s7 = bor(n7, held), bor(s7, minus)"
+    yield "end"
+    yield "end"
+    for q in planes:
+        yield f"writeu32(f, base + {8 * q}, n{q})"
+        yield f"writeu32(f, base + {8 * q + 4}, s{q})"
+    yield "-- Going down, no word is overwritten before it is read: 16 bits become 128 bytes."
+    yield "for w = 15, 0, -1 do"
+    yield "local n, s = readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2), readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2 + 4)"
+    yield "local o = base + w * 128"
+    for i in range(16):
+        bit = lambda x: f"band({x}, 1)" if i == 0 else f"rshift({x}, 15)" if i == 15 else f"band(rshift({x}, {i}), 1)"
+        yield f"writef64(f, o + {8 * i}, {bit('n')} - 2 * {bit('s')})"
+    yield "end"
+    yield "end"
+
+
+SETTLE_UNROLL = 8
+
+
+def settle():
+    words = range(4)
+    yield "-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64"
+    yield "-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are"
+    yield "-- complete, so each stage skips the words that can no longer reach them. Returns the first 32"
+    yield "-- flags of the result: bit i tells whether more than i words were flagged."
+    yield "local function settle(f: buffer, base: number, count: number, needed: number): number"
+    yield "local flagsAt = base + 4 * count"
+    for i in words:
+        yield f"local m{i} = readu32(f, flagsAt + {4 * i})"
+    yield "-- Bit i of k: whether flag i - 1 is clear."
+    yield "local k0 = lshift(bnot(m0), 1)"
+    for i in words[1:]:
+        yield f"local k{i} = bor(lshift(bnot(m{i}), 1), rshift(bnot(m{i - 1}), 31))"
+    yield "local step = 1"
+    yield "while step < count do"
+    yield "-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i."
+    for i in words:
+        yield f"local p{i} = bxor(k{i}, lshift(k{i}, 1))"
+        for distance in (2, 4, 8, 16):
+            yield f"p{i} = bxor(p{i}, lshift(p{i}, {distance}))"
+        if i:
+            yield f"p{i} = bxor(p{i}, arshift(p{i - 1}, 31))"
+    for i in words:
+        yield f"local v{i} = band(p{i}, m{i})"
+    yield "-- Bit i of d: whether word i takes word i + step."
+    yield "local d0, d1, d2, d3"
+    yield "if step < 32 then"
+    yield "local back = 32 - step"
+    for i in words[:3]:
+        yield f"d{i} = bor(rshift(v{i}, step), lshift(v{i + 1}, back))"
+    yield "d3 = rshift(v3, step)"
+    yield "elseif step == 32 then"
+    yield "d0, d1, d2, d3 = v1, v2, v3, 0"
+    yield "else"
+    yield "d0, d1, d2, d3 = v2, v3, 0, 0"
+    yield "end"
+    for i in words:
+        yield f"m{i} = bor(bxor(m{i}, v{i}), d{i})"
+    for i in words:
+        yield f"k{i} = band(k{i}, bnot(p{i}))"
+    for i in words:
+        yield f"writeu32(f, flagsAt + {4 * i}, d{i})"
+    yield "local ahead = 4 * step"
+    yield "local stop = 4 * math.min(count - step, count - 2 * step + needed)"
+    yield f"for at = 0, stop - 1, {4 * SETTLE_UNROLL} do"
+    yield "local to = base + at"
+    yield "local from = to + ahead"
+    yield "local d = readu8(f, flagsAt + rshift(at, 5))"
+    for i in range(SETTLE_UNROLL):
+        yield "do"
+        yield f"local here = readu32(f, to + {4 * i})"
+        yield f"local take = arshift(lshift(d, {31 - i}), 31)"
+        yield f"writeu32(f, to + {4 * i}, bxor(here, band(bxor(here, readu32(f, from + {4 * i})), take)))"
+        yield "end"
+    yield "end"
+    yield "step *= 2"
+    yield "end"
+    yield "return m0"
+    yield "end"
+
+
+def check_settle_bounds():
+    """Every offset `settle` reads or writes stays inside its words and their 16 bytes of flags."""
+    for count, needed in ((128, 32), (64, 10), (64, 13), (64, 15)):
+        step = 1
+        while step < count:
+            stop = 4 * min(count - step, count - 2 * step + needed)
+            last = (stop - 1) // (4 * SETTLE_UNROLL) * 4 * SETTLE_UNROLL + 4 * (SETTLE_UNROLL - 1)
+            assert last + 4 <= 4 * count, "settle writes over its flags"
+            assert last + 4 * step + 4 <= 4 * count + 16, "settle reads past its flags"
+            step *= 2
+
+
+def spread(eta: int):
+    """Turn the 32 settled words at f[base] into 256 coefficients in place, and pack them."""
+    bits = 3 if eta == 2 else 4
+    yield f"-- Replaces the 32 words of nibbles z at f[base] by the 256 coefficients {'2 - (z mod 5)' if eta == 2 else '4 - z'}, and writes"
+    yield f"-- BitPack of them, {bits} bits each, to out[at]. Going down, no word is overwritten before it is read."
+    yield f"local function spreadEta{eta}(f: buffer, base: number, out: buffer, at: number)"
+    yield "for w = 31, 0, -1 do"
+    yield "local x = readu32(f, base + w * 4)"
+    if eta == 2:
+        assert all(z * 13 >> 6 == z // 5 for z in range(15)) and 15 * 13 < 256
+        yield "-- floor(z / 5) = floor(13 z / 64) for z below 15, in four byte lanes at a time."
+        yield "local even, odd = band(x, 0x0f0f0f0f), band(rshift(x, 4), 0x0f0f0f0f)"
+        yield "even -= band(rshift(even * 13, 6), 0x03030303) * 5"
+        yield "odd -= band(rshift(odd * 13, 6), 0x03030303) * 5"
+        yield "x = bor(even, lshift(odd, 4))"
+        yield "local y = bor(band(x, 0x07070707), band(rshift(x, 1), 0x38383838))"
+        yield "y = bor(band(y, 0x003f003f), band(rshift(y, 2), 0x0fc00fc0))"
+        yield "writeu16(out, at + w * 3, bor(band(y, 0xfff), rshift(band(y, 0x000f0000), 4)))"
+        yield "writeu8(out, at + w * 3 + 2, rshift(y, 20))"
+    else:
+        yield "writeu32(out, at + w * 4, x)"
+    yield "local o = base + w * 64"
+    for i in range(8):
+        value = "band(x, 15)" if i == 0 else "rshift(x, 28)" if i == 7 else f"band(rshift(x, {4 * i}), 15)"
+        yield f"writef64(f, o + {8 * i}, {eta} - {value})"
+    yield "end"
+    yield "end"
+
+
 def generate():
     yield f"local FORWARD_ZETAS = buffer.fromstring({f64_string(forward_table())})"
     yield f"local INVERSE_ZETAS = buffer.fromstring({f64_string(inverse_table())})"
@@ -421,6 +905,10 @@ def generate():
         yield from pack(d)
         yield ""
         yield from unpack(d)
+    check_settle_bounds()
+    for kernel in (products(), exceeds(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), place(), settle(), spread(2), spread(4)):
+        yield ""
+        yield from kernel
     yield ""
     yield "-- Packs with the kernel for `bits`, which is one of " + ", ".join(map(str, WIDTHS)) + "."
     yield from dispatch(
@@ -428,12 +916,13 @@ def generate():
     )
     yield ""
     yield from dispatch(
-        "unpack", "f: buffer, base: number, data: buffer, at: number, offset: number, sign: number", "f, base, data, at, offset, sign"
+        "unpack", "f: buffer, base: number, data: buffer, at: number, offset: number, scale: number", "f, base, data, at, offset, scale"
     )
 
 
 if __name__ == "__main__":
-    lines = list(generate())
+    # Offsets of zero are left out: the interpreter would add them.
+    lines = [re.sub(r" \+ 0(?=[,)])", "", line) for line in generate()]
     head, rest = SOURCE.read_text(encoding="utf-8").split(BEGIN)
     _, tail = rest.split(END)
     SOURCE.write_text(head + BEGIN + "\n".join(lines) + "\n" + END + tail, encoding="utf-8", newline="\n")

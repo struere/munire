@@ -20,13 +20,18 @@ local band, bor, bxor, bnot, lshift, rshift, arshift =
 	bit32.band, bit32.bor, bit32.bxor, bit32.bnot, bit32.lshift, bit32.rshift, bit32.arshift
 local readf64, writef64, readf32, writef32 = buffer.readf64, buffer.writef64, buffer.readf32, buffer.writef32
 local readu8, writeu8, readu32, writeu32 = buffer.readu8, buffer.writeu8, buffer.readu32, buffer.writeu32
+local readu16, writeu16 = buffer.readu16, buffer.writeu16
 
 local Q = 8380417
 local QINV = 1 / Q
 local ROUND = 6755399441055744 -- 1.5 * 2^52
+local ROUND4 = 4 * ROUND -- rounds to a multiple of 4
+-- Just below 1 / (2 gamma2), for each gamma2, so that halves round towards zero.
+local INV88 = (1 - 2 ^ -30) / 190464
+local INV32 = (1 - 2 ^ -30) / 523776
 local POLY = 2048
 
-local sponge, xofStart, xofSqueeze, xofWipe = Sha3.sponge, Sha3.xofStart, Sha3.xofSqueeze, Sha3.xofWipe
+local sponge, xofStart, xofWipe = Sha3.sponge, Sha3.xofStart, Sha3.xofWipe
 local xofSqueezePublic = Sha3.xofSqueezePublic
 
 -- Scratch for sampling. No operation yields, and each is cleared before the call returns.
@@ -35,6 +40,21 @@ local BLOCK128 = buffer.create(168)
 local BLOCK256 = buffer.create(136)
 local MATRIX_INPUT = buffer.create(34)
 local SEED_INPUT = buffer.create(66)
+
+-- The polynomials an operation works on, 2 to 193 KiB, in one buffer that the next operation may
+-- use again: making a new one each time costs more than all of a key's transforms. Only this
+-- weak table holds it between calls, so the garbage collector frees it. Every operation clears
+-- what it used before it returns, and may rely on finding zeros.
+local HELD: { buffer } = setmetatable({}, { __mode = "v" }) :: any
+local function workspace(size: number): buffer
+	local held = HELD[1]
+	if held and buffer.len(held) >= size then
+		return held
+	end
+	local made = buffer.create(size)
+	HELD[1] = made
+	return made
+end
 
 -- BEGIN GENERATED: tools/gen_mldsa.py
 local FORWARD_ZETAS = buffer.fromstring(
@@ -51,7 +71,7 @@ local INVERSE_ZETAS = buffer.fromstring(
 -- Inputs at most 2^24 in magnitude, outputs reduced to [-4190208, 4190208].
 local function ntt(f: buffer, base: number)
 	for j = base, base + 120, 8 do
-		local c0 = readf64(f, j + 0)
+		local c0 = readf64(f, j)
 		local c1 = readf64(f, j + 128)
 		local c2 = readf64(f, j + 256)
 		local c3 = readf64(f, j + 384)
@@ -125,7 +145,7 @@ local function ntt(f: buffer, base: number)
 			c14, c15 = p3 + w3, p3 - w3
 		end
 		c0 -= (c0 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
+		writef64(f, j, c0)
 		c1 -= (c1 * QINV + ROUND - ROUND) * Q
 		writef64(f, j + 128, c1)
 		c2 -= (c2 * QINV + ROUND - ROUND) * Q
@@ -161,7 +181,7 @@ local function ntt(f: buffer, base: number)
 	for at = 0, 15 do
 		local j = base + at * 128
 		local z = at * 344
-		local c0 = readf64(f, j + 0)
+		local c0 = readf64(f, j)
 		local c1 = readf64(f, j + 8)
 		local c2 = readf64(f, j + 16)
 		local c3 = readf64(f, j + 24)
@@ -243,7 +263,7 @@ local function ntt(f: buffer, base: number)
 			c14, c15 = p3 + w3, p3 - w3
 		end
 		c0 -= (c0 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
+		writef64(f, j, c0)
 		c1 -= (c1 * QINV + ROUND - ROUND) * Q
 		writef64(f, j + 8, c1)
 		c2 -= (c2 * QINV + ROUND - ROUND) * Q
@@ -285,7 +305,7 @@ local function inttFirst(f: buffer, base: number)
 	for at = 0, 15 do
 		local j = base + at * 128
 		local z = at * 120
-		local c0 = readf64(f, j + 0)
+		local c0 = readf64(f, j)
 		c0 -= (c0 * QINV + ROUND - ROUND) * Q
 		local c1 = readf64(f, j + 8)
 		c1 -= (c1 * QINV + ROUND - ROUND) * Q
@@ -318,7 +338,7 @@ local function inttFirst(f: buffer, base: number)
 		local c15 = readf64(f, j + 120)
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
 		local t, zeta
-		zeta = readf64(zetas, z + 0)
+		zeta = readf64(zetas, z)
 		t = c0
 		c0 = t + c1
 		c1 = (t - c1) * zeta
@@ -461,7 +481,7 @@ local function inttFirst(f: buffer, base: number)
 		c7 = t + c15
 		c15 = (t - c15) * zeta
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
+		writef64(f, j, c0)
 		writef64(f, j + 8, c1)
 		writef64(f, j + 16, c2)
 		writef64(f, j + 24, c3)
@@ -485,7 +505,7 @@ local function inttFirstProduct(f: buffer, base: number, aAt: number, bAt: numbe
 		local j = base + at * 128
 		local z = at * 120
 		local ja, jb = aAt + at * 128, bAt + at * 128
-		local c0 = readf64(f, ja + 0) * readf64(f, jb + 0)
+		local c0 = readf64(f, ja) * readf64(f, jb)
 		c0 -= (c0 * QINV + ROUND - ROUND) * Q
 		local c1 = readf64(f, ja + 8) * readf64(f, jb + 8)
 		c1 -= (c1 * QINV + ROUND - ROUND) * Q
@@ -518,7 +538,7 @@ local function inttFirstProduct(f: buffer, base: number, aAt: number, bAt: numbe
 		local c15 = readf64(f, ja + 120) * readf64(f, jb + 120)
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
 		local t, zeta
-		zeta = readf64(zetas, z + 0)
+		zeta = readf64(zetas, z)
 		t = c0
 		c0 = t + c1
 		c1 = (t - c1) * zeta
@@ -661,7 +681,7 @@ local function inttFirstProduct(f: buffer, base: number, aAt: number, bAt: numbe
 		c7 = t + c15
 		c15 = (t - c15) * zeta
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
+		writef64(f, j, c0)
 		writef64(f, j + 8, c1)
 		writef64(f, j + 16, c2)
 		writef64(f, j + 24, c3)
@@ -680,8 +700,8 @@ local function inttFirstProduct(f: buffer, base: number, aAt: number, bAt: numbe
 	end
 end
 local function inttSecond(f: buffer, base: number)
-	for j = base + 0, base + 24, 8 do
-		local c0 = readf64(f, j + 0)
+	for j = base, base + 24, 8 do
+		local c0 = readf64(f, j)
 		c0 -= (c0 * QINV + ROUND - ROUND) * Q
 		local c1 = readf64(f, j + 128)
 		c1 -= (c1 * QINV + ROUND - ROUND) * Q
@@ -850,7 +870,7 @@ local function inttSecond(f: buffer, base: number)
 		c15 = (t - c15) * 46690
 		c7 -= (c7 * QINV + ROUND - ROUND) * Q
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
+		writef64(f, j, c0)
 		writef64(f, j + 128, c1)
 		writef64(f, j + 256, c2)
 		writef64(f, j + 384, c3)
@@ -868,7 +888,7 @@ local function inttSecond(f: buffer, base: number)
 		writef64(f, j + 1920, c15)
 	end
 	for j = base + 32, base + 120, 8 do
-		local c0 = readf64(f, j + 0)
+		local c0 = readf64(f, j)
 		local c1 = readf64(f, j + 128)
 		local c2 = readf64(f, j + 256)
 		local c3 = readf64(f, j + 384)
@@ -1021,7 +1041,7 @@ local function inttSecond(f: buffer, base: number)
 		c15 = (t - c15) * 46690
 		c7 -= (c7 * QINV + ROUND - ROUND) * Q
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
+		writef64(f, j, c0)
 		writef64(f, j + 128, c1)
 		writef64(f, j + 256, c2)
 		writef64(f, j + 384, c3)
@@ -1056,46 +1076,41 @@ end
 -- BitPack of 256 values offset + sign * c, 3 bits each (Algorithms 16 and 17).
 local function pack3(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 3
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
 		local v2 = offset + sign * readf64(f, j + 16)
 		local v3 = offset + sign * readf64(f, j + 24)
 		local v4 = offset + sign * readf64(f, j + 32)
 		local v5 = offset + sign * readf64(f, j + 40)
+		writeu16(out, o, bor(v0, lshift(v1, 3), lshift(v2, 6), lshift(v3, 9), lshift(v4, 12), lshift(v5, 15)))
 		local v6 = offset + sign * readf64(f, j + 48)
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 3
-		writeu8(out, o + 0, bor(v0, lshift(v1, 3), lshift(band(v2, 3), 6)))
-		writeu8(out, o + 1, bor(rshift(v2, 2), lshift(v3, 1), lshift(v4, 4), lshift(band(v5, 1), 7)))
 		writeu8(out, o + 2, bor(rshift(v5, 1), lshift(v6, 2), lshift(v7, 5)))
 	end
 end
 
--- BitUnpack of 256 values of 3 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack3(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 3 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack3(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 3
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		writef64(f, j + 0, offset + sign * band(b0, 7))
-		writef64(f, j + 8, offset + sign * band(rshift(b0, 3), 7))
-		writef64(f, j + 16, offset + sign * bor(rshift(b0, 6), lshift(band(b1, 1), 2)))
-		writef64(f, j + 24, offset + sign * band(rshift(b1, 1), 7))
-		writef64(f, j + 32, offset + sign * band(rshift(b1, 4), 7))
-		writef64(f, j + 40, offset + sign * bor(rshift(b1, 7), lshift(band(b2, 3), 1)))
-		writef64(f, j + 48, offset + sign * band(rshift(b2, 2), 7))
-		writef64(f, j + 56, offset + sign * rshift(b2, 5))
+		local j, o = base + g * 64, at + g * 3
+		local x0 = bor(readu16(data, o), lshift(readu8(data, o + 2), 16))
+		writef64(f, j, offset + scale * band(x0, 7))
+		writef64(f, j + 8, offset + scale * band(rshift(x0, 3), 7))
+		writef64(f, j + 16, offset + scale * band(rshift(x0, 6), 7))
+		writef64(f, j + 24, offset + scale * band(rshift(x0, 9), 7))
+		writef64(f, j + 32, offset + scale * band(rshift(x0, 12), 7))
+		writef64(f, j + 40, offset + scale * band(rshift(x0, 15), 7))
+		writef64(f, j + 48, offset + scale * band(rshift(x0, 18), 7))
+		writef64(f, j + 56, offset + scale * band(rshift(x0, 21), 7))
 	end
 end
 
 -- BitPack of 256 values offset + sign * c, 4 bits each (Algorithms 16 and 17).
 local function pack4(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 4
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
 		local v2 = offset + sign * readf64(f, j + 16)
 		local v3 = offset + sign * readf64(f, j + 24)
@@ -1103,325 +1118,1753 @@ local function pack4(out: buffer, at: number, f: buffer, base: number, offset: n
 		local v5 = offset + sign * readf64(f, j + 40)
 		local v6 = offset + sign * readf64(f, j + 48)
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 4
-		writeu8(out, o + 0, bor(v0, lshift(v1, 4)))
-		writeu8(out, o + 1, bor(v2, lshift(v3, 4)))
-		writeu8(out, o + 2, bor(v4, lshift(v5, 4)))
-		writeu8(out, o + 3, bor(v6, lshift(v7, 4)))
+		writeu32(
+			out,
+			o,
+			bor(
+				v0,
+				lshift(v1, 4),
+				lshift(v2, 8),
+				lshift(v3, 12),
+				lshift(v4, 16),
+				lshift(v5, 20),
+				lshift(v6, 24),
+				lshift(v7, 28)
+			)
+		)
 	end
 end
 
--- BitUnpack of 256 values of 4 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack4(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 4 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack4(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 4
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		writef64(f, j + 0, offset + sign * band(b0, 15))
-		writef64(f, j + 8, offset + sign * rshift(b0, 4))
-		writef64(f, j + 16, offset + sign * band(b1, 15))
-		writef64(f, j + 24, offset + sign * rshift(b1, 4))
-		writef64(f, j + 32, offset + sign * band(b2, 15))
-		writef64(f, j + 40, offset + sign * rshift(b2, 4))
-		writef64(f, j + 48, offset + sign * band(b3, 15))
-		writef64(f, j + 56, offset + sign * rshift(b3, 4))
+		local j, o = base + g * 64, at + g * 4
+		local x0 = readu32(data, o)
+		writef64(f, j, offset + scale * band(x0, 15))
+		writef64(f, j + 8, offset + scale * band(rshift(x0, 4), 15))
+		writef64(f, j + 16, offset + scale * band(rshift(x0, 8), 15))
+		writef64(f, j + 24, offset + scale * band(rshift(x0, 12), 15))
+		writef64(f, j + 32, offset + scale * band(rshift(x0, 16), 15))
+		writef64(f, j + 40, offset + scale * band(rshift(x0, 20), 15))
+		writef64(f, j + 48, offset + scale * band(rshift(x0, 24), 15))
+		writef64(f, j + 56, offset + scale * rshift(x0, 28))
 	end
 end
 
 -- BitPack of 256 values offset + sign * c, 6 bits each (Algorithms 16 and 17).
 local function pack6(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 6
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
 		local v2 = offset + sign * readf64(f, j + 16)
 		local v3 = offset + sign * readf64(f, j + 24)
 		local v4 = offset + sign * readf64(f, j + 32)
 		local v5 = offset + sign * readf64(f, j + 40)
+		writeu32(out, o, bor(v0, lshift(v1, 6), lshift(v2, 12), lshift(v3, 18), lshift(v4, 24), lshift(v5, 30)))
 		local v6 = offset + sign * readf64(f, j + 48)
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 6
-		writeu8(out, o + 0, bor(v0, lshift(band(v1, 3), 6)))
-		writeu8(out, o + 1, bor(rshift(v1, 2), lshift(band(v2, 15), 4)))
-		writeu8(out, o + 2, bor(rshift(v2, 4), lshift(v3, 2)))
-		writeu8(out, o + 3, bor(v4, lshift(band(v5, 3), 6)))
-		writeu8(out, o + 4, bor(rshift(v5, 2), lshift(band(v6, 15), 4)))
-		writeu8(out, o + 5, bor(rshift(v6, 4), lshift(v7, 2)))
+		writeu16(out, o + 4, bor(rshift(v5, 2), lshift(v6, 4), lshift(v7, 10)))
 	end
 end
 
--- BitUnpack of 256 values of 6 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack6(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 6 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack6(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 6
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		writef64(f, j + 0, offset + sign * band(b0, 63))
-		writef64(f, j + 8, offset + sign * bor(rshift(b0, 6), lshift(band(b1, 15), 2)))
-		writef64(f, j + 16, offset + sign * bor(rshift(b1, 4), lshift(band(b2, 3), 4)))
-		writef64(f, j + 24, offset + sign * rshift(b2, 2))
-		writef64(f, j + 32, offset + sign * band(b3, 63))
-		writef64(f, j + 40, offset + sign * bor(rshift(b3, 6), lshift(band(b4, 15), 2)))
-		writef64(f, j + 48, offset + sign * bor(rshift(b4, 4), lshift(band(b5, 3), 4)))
-		writef64(f, j + 56, offset + sign * rshift(b5, 2))
+		local j, o = base + g * 64, at + g * 6
+		local x0 = readu32(data, o)
+		writef64(f, j, offset + scale * band(x0, 63))
+		writef64(f, j + 8, offset + scale * band(rshift(x0, 6), 63))
+		writef64(f, j + 16, offset + scale * band(rshift(x0, 12), 63))
+		writef64(f, j + 24, offset + scale * band(rshift(x0, 18), 63))
+		writef64(f, j + 32, offset + scale * band(rshift(x0, 24), 63))
+		local x1 = readu32(data, o + 2)
+		writef64(f, j + 40, offset + scale * band(rshift(x1, 14), 63))
+		writef64(f, j + 48, offset + scale * band(rshift(x1, 20), 63))
+		writef64(f, j + 56, offset + scale * rshift(x1, 26))
 	end
 end
 
 -- BitPack of 256 values offset + sign * c, 10 bits each (Algorithms 16 and 17).
 local function pack10(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 10
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
 		local v2 = offset + sign * readf64(f, j + 16)
 		local v3 = offset + sign * readf64(f, j + 24)
+		writeu32(out, o, bor(v0, lshift(v1, 10), lshift(v2, 20), lshift(v3, 30)))
 		local v4 = offset + sign * readf64(f, j + 32)
 		local v5 = offset + sign * readf64(f, j + 40)
 		local v6 = offset + sign * readf64(f, j + 48)
+		writeu32(out, o + 4, bor(rshift(v3, 2), lshift(v4, 8), lshift(v5, 18), lshift(v6, 28)))
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 10
-		writeu8(out, o + 0, band(v0, 255))
-		writeu8(out, o + 1, bor(rshift(v0, 8), lshift(band(v1, 63), 2)))
-		writeu8(out, o + 2, bor(rshift(v1, 6), lshift(band(v2, 15), 4)))
-		writeu8(out, o + 3, bor(rshift(v2, 4), lshift(band(v3, 3), 6)))
-		writeu8(out, o + 4, rshift(v3, 2))
-		writeu8(out, o + 5, band(v4, 255))
-		writeu8(out, o + 6, bor(rshift(v4, 8), lshift(band(v5, 63), 2)))
-		writeu8(out, o + 7, bor(rshift(v5, 6), lshift(band(v6, 15), 4)))
-		writeu8(out, o + 8, bor(rshift(v6, 4), lshift(band(v7, 3), 6)))
-		writeu8(out, o + 9, rshift(v7, 2))
+		writeu16(out, o + 8, bor(rshift(v6, 4), lshift(v7, 6)))
 	end
 end
 
--- BitUnpack of 256 values of 10 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack10(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 10 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack10(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 10
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		local b6 = readu8(data, o + 6)
-		local b7 = readu8(data, o + 7)
-		local b8 = readu8(data, o + 8)
-		local b9 = readu8(data, o + 9)
-		writef64(f, j + 0, offset + sign * bor(b0, lshift(band(b1, 3), 8)))
-		writef64(f, j + 8, offset + sign * bor(rshift(b1, 2), lshift(band(b2, 15), 6)))
-		writef64(f, j + 16, offset + sign * bor(rshift(b2, 4), lshift(band(b3, 63), 4)))
-		writef64(f, j + 24, offset + sign * bor(rshift(b3, 6), lshift(b4, 2)))
-		writef64(f, j + 32, offset + sign * bor(b5, lshift(band(b6, 3), 8)))
-		writef64(f, j + 40, offset + sign * bor(rshift(b6, 2), lshift(band(b7, 15), 6)))
-		writef64(f, j + 48, offset + sign * bor(rshift(b7, 4), lshift(band(b8, 63), 4)))
-		writef64(f, j + 56, offset + sign * bor(rshift(b8, 6), lshift(b9, 2)))
+		local j, o = base + g * 64, at + g * 10
+		local x0 = readu32(data, o)
+		writef64(f, j, offset + scale * band(x0, 1023))
+		writef64(f, j + 8, offset + scale * band(rshift(x0, 10), 1023))
+		writef64(f, j + 16, offset + scale * band(rshift(x0, 20), 1023))
+		local x1 = readu32(data, o + 3)
+		writef64(f, j + 24, offset + scale * band(rshift(x1, 6), 1023))
+		writef64(f, j + 32, offset + scale * band(rshift(x1, 16), 1023))
+		local x2 = readu32(data, o + 6)
+		writef64(f, j + 40, offset + scale * band(rshift(x2, 2), 1023))
+		writef64(f, j + 48, offset + scale * band(rshift(x2, 12), 1023))
+		writef64(f, j + 56, offset + scale * rshift(x2, 22))
 	end
 end
 
 -- BitPack of 256 values offset + sign * c, 13 bits each (Algorithms 16 and 17).
 local function pack13(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 13
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
 		local v2 = offset + sign * readf64(f, j + 16)
+		writeu32(out, o, bor(v0, lshift(v1, 13), lshift(v2, 26)))
 		local v3 = offset + sign * readf64(f, j + 24)
 		local v4 = offset + sign * readf64(f, j + 32)
+		writeu32(out, o + 4, bor(rshift(v2, 6), lshift(v3, 7), lshift(v4, 20)))
 		local v5 = offset + sign * readf64(f, j + 40)
 		local v6 = offset + sign * readf64(f, j + 48)
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 13
-		writeu8(out, o + 0, band(v0, 255))
-		writeu8(out, o + 1, bor(rshift(v0, 8), lshift(band(v1, 7), 5)))
-		writeu8(out, o + 2, band(rshift(v1, 3), 255))
-		writeu8(out, o + 3, bor(rshift(v1, 11), lshift(band(v2, 63), 2)))
-		writeu8(out, o + 4, bor(rshift(v2, 6), lshift(band(v3, 1), 7)))
-		writeu8(out, o + 5, band(rshift(v3, 1), 255))
-		writeu8(out, o + 6, bor(rshift(v3, 9), lshift(band(v4, 15), 4)))
-		writeu8(out, o + 7, band(rshift(v4, 4), 255))
-		writeu8(out, o + 8, bor(rshift(v4, 12), lshift(band(v5, 127), 1)))
-		writeu8(out, o + 9, bor(rshift(v5, 7), lshift(band(v6, 3), 6)))
-		writeu8(out, o + 10, band(rshift(v6, 2), 255))
-		writeu8(out, o + 11, bor(rshift(v6, 10), lshift(band(v7, 31), 3)))
+		writeu32(out, o + 8, bor(rshift(v4, 12), lshift(v5, 1), lshift(v6, 14), lshift(v7, 27)))
 		writeu8(out, o + 12, rshift(v7, 5))
 	end
 end
 
--- BitUnpack of 256 values of 13 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack13(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 13 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack13(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 13
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		local b6 = readu8(data, o + 6)
-		local b7 = readu8(data, o + 7)
-		local b8 = readu8(data, o + 8)
-		local b9 = readu8(data, o + 9)
-		local b10 = readu8(data, o + 10)
-		local b11 = readu8(data, o + 11)
-		local b12 = readu8(data, o + 12)
-		writef64(f, j + 0, offset + sign * bor(b0, lshift(band(b1, 31), 8)))
-		writef64(f, j + 8, offset + sign * bor(rshift(b1, 5), lshift(b2, 3), lshift(band(b3, 3), 11)))
-		writef64(f, j + 16, offset + sign * bor(rshift(b3, 2), lshift(band(b4, 127), 6)))
-		writef64(f, j + 24, offset + sign * bor(rshift(b4, 7), lshift(b5, 1), lshift(band(b6, 15), 9)))
-		writef64(f, j + 32, offset + sign * bor(rshift(b6, 4), lshift(b7, 4), lshift(band(b8, 1), 12)))
-		writef64(f, j + 40, offset + sign * bor(rshift(b8, 1), lshift(band(b9, 63), 7)))
-		writef64(f, j + 48, offset + sign * bor(rshift(b9, 6), lshift(b10, 2), lshift(band(b11, 7), 10)))
-		writef64(f, j + 56, offset + sign * bor(rshift(b11, 3), lshift(b12, 5)))
+		local j, o = base + g * 64, at + g * 13
+		local x0 = readu32(data, o)
+		writef64(f, j, offset + scale * band(x0, 8191))
+		writef64(f, j + 8, offset + scale * band(rshift(x0, 13), 8191))
+		local x1 = readu32(data, o + 3)
+		writef64(f, j + 16, offset + scale * band(rshift(x1, 2), 8191))
+		writef64(f, j + 24, offset + scale * band(rshift(x1, 15), 8191))
+		local x2 = readu32(data, o + 6)
+		writef64(f, j + 32, offset + scale * band(rshift(x2, 4), 8191))
+		writef64(f, j + 40, offset + scale * band(rshift(x2, 17), 8191))
+		local x3 = readu32(data, o + 9)
+		writef64(f, j + 48, offset + scale * band(rshift(x3, 6), 8191))
+		writef64(f, j + 56, offset + scale * rshift(x3, 19))
 	end
 end
 
 -- BitPack of 256 values offset + sign * c, 18 bits each (Algorithms 16 and 17).
 local function pack18(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 18
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
+		writeu32(out, o, bor(v0, lshift(v1, 18)))
 		local v2 = offset + sign * readf64(f, j + 16)
 		local v3 = offset + sign * readf64(f, j + 24)
+		writeu32(out, o + 4, bor(rshift(v1, 14), lshift(v2, 4), lshift(v3, 22)))
 		local v4 = offset + sign * readf64(f, j + 32)
 		local v5 = offset + sign * readf64(f, j + 40)
+		writeu32(out, o + 8, bor(rshift(v3, 10), lshift(v4, 8), lshift(v5, 26)))
 		local v6 = offset + sign * readf64(f, j + 48)
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 18
-		writeu8(out, o + 0, band(v0, 255))
-		writeu8(out, o + 1, band(rshift(v0, 8), 255))
-		writeu8(out, o + 2, bor(rshift(v0, 16), lshift(band(v1, 63), 2)))
-		writeu8(out, o + 3, band(rshift(v1, 6), 255))
-		writeu8(out, o + 4, bor(rshift(v1, 14), lshift(band(v2, 15), 4)))
-		writeu8(out, o + 5, band(rshift(v2, 4), 255))
-		writeu8(out, o + 6, bor(rshift(v2, 12), lshift(band(v3, 3), 6)))
-		writeu8(out, o + 7, band(rshift(v3, 2), 255))
-		writeu8(out, o + 8, rshift(v3, 10))
-		writeu8(out, o + 9, band(v4, 255))
-		writeu8(out, o + 10, band(rshift(v4, 8), 255))
-		writeu8(out, o + 11, bor(rshift(v4, 16), lshift(band(v5, 63), 2)))
-		writeu8(out, o + 12, band(rshift(v5, 6), 255))
-		writeu8(out, o + 13, bor(rshift(v5, 14), lshift(band(v6, 15), 4)))
-		writeu8(out, o + 14, band(rshift(v6, 4), 255))
-		writeu8(out, o + 15, bor(rshift(v6, 12), lshift(band(v7, 3), 6)))
-		writeu8(out, o + 16, band(rshift(v7, 2), 255))
-		writeu8(out, o + 17, rshift(v7, 10))
+		writeu32(out, o + 12, bor(rshift(v5, 6), lshift(v6, 12), lshift(v7, 30)))
+		writeu16(out, o + 16, rshift(v7, 2))
 	end
 end
 
--- BitUnpack of 256 values of 18 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack18(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 18 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack18(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 18
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		local b6 = readu8(data, o + 6)
-		local b7 = readu8(data, o + 7)
-		local b8 = readu8(data, o + 8)
-		local b9 = readu8(data, o + 9)
-		local b10 = readu8(data, o + 10)
-		local b11 = readu8(data, o + 11)
-		local b12 = readu8(data, o + 12)
-		local b13 = readu8(data, o + 13)
-		local b14 = readu8(data, o + 14)
-		local b15 = readu8(data, o + 15)
-		local b16 = readu8(data, o + 16)
-		local b17 = readu8(data, o + 17)
-		writef64(f, j + 0, offset + sign * bor(b0, lshift(b1, 8), lshift(band(b2, 3), 16)))
-		writef64(f, j + 8, offset + sign * bor(rshift(b2, 2), lshift(b3, 6), lshift(band(b4, 15), 14)))
-		writef64(f, j + 16, offset + sign * bor(rshift(b4, 4), lshift(b5, 4), lshift(band(b6, 63), 12)))
-		writef64(f, j + 24, offset + sign * bor(rshift(b6, 6), lshift(b7, 2), lshift(b8, 10)))
-		writef64(f, j + 32, offset + sign * bor(b9, lshift(b10, 8), lshift(band(b11, 3), 16)))
-		writef64(f, j + 40, offset + sign * bor(rshift(b11, 2), lshift(b12, 6), lshift(band(b13, 15), 14)))
-		writef64(f, j + 48, offset + sign * bor(rshift(b13, 4), lshift(b14, 4), lshift(band(b15, 63), 12)))
-		writef64(f, j + 56, offset + sign * bor(rshift(b15, 6), lshift(b16, 2), lshift(b17, 10)))
+		local j, o = base + g * 64, at + g * 18
+		local x0 = readu32(data, o)
+		writef64(f, j, offset + scale * band(x0, 262143))
+		local x1 = readu32(data, o + 2)
+		writef64(f, j + 8, offset + scale * band(rshift(x1, 2), 262143))
+		local x2 = readu32(data, o + 4)
+		writef64(f, j + 16, offset + scale * band(rshift(x2, 4), 262143))
+		local x3 = readu32(data, o + 6)
+		writef64(f, j + 24, offset + scale * band(rshift(x3, 6), 262143))
+		local x4 = readu32(data, o + 9)
+		writef64(f, j + 32, offset + scale * band(x4, 262143))
+		local x5 = readu32(data, o + 11)
+		writef64(f, j + 40, offset + scale * band(rshift(x5, 2), 262143))
+		local x6 = readu32(data, o + 13)
+		writef64(f, j + 48, offset + scale * band(rshift(x6, 4), 262143))
+		local x7 = readu32(data, o + 14)
+		writef64(f, j + 56, offset + scale * rshift(x7, 14))
 	end
 end
 
 -- BitPack of 256 values offset + sign * c, 20 bits each (Algorithms 16 and 17).
 local function pack20(out: buffer, at: number, f: buffer, base: number, offset: number, sign: number)
 	for g = 0, 31 do
-		local j = base + g * 64
-		local v0 = offset + sign * readf64(f, j + 0)
+		local j, o = base + g * 64, at + g * 20
+		local v0 = offset + sign * readf64(f, j)
 		local v1 = offset + sign * readf64(f, j + 8)
+		writeu32(out, o, bor(v0, lshift(v1, 20)))
 		local v2 = offset + sign * readf64(f, j + 16)
 		local v3 = offset + sign * readf64(f, j + 24)
+		writeu32(out, o + 4, bor(rshift(v1, 12), lshift(v2, 8), lshift(v3, 28)))
 		local v4 = offset + sign * readf64(f, j + 32)
+		writeu32(out, o + 8, bor(rshift(v3, 4), lshift(v4, 16)))
 		local v5 = offset + sign * readf64(f, j + 40)
 		local v6 = offset + sign * readf64(f, j + 48)
+		writeu32(out, o + 12, bor(rshift(v4, 16), lshift(v5, 4), lshift(v6, 24)))
 		local v7 = offset + sign * readf64(f, j + 56)
-		local o = at + g * 20
-		writeu8(out, o + 0, band(v0, 255))
-		writeu8(out, o + 1, band(rshift(v0, 8), 255))
-		writeu8(out, o + 2, bor(rshift(v0, 16), lshift(band(v1, 15), 4)))
-		writeu8(out, o + 3, band(rshift(v1, 4), 255))
-		writeu8(out, o + 4, rshift(v1, 12))
-		writeu8(out, o + 5, band(v2, 255))
-		writeu8(out, o + 6, band(rshift(v2, 8), 255))
-		writeu8(out, o + 7, bor(rshift(v2, 16), lshift(band(v3, 15), 4)))
-		writeu8(out, o + 8, band(rshift(v3, 4), 255))
-		writeu8(out, o + 9, rshift(v3, 12))
-		writeu8(out, o + 10, band(v4, 255))
-		writeu8(out, o + 11, band(rshift(v4, 8), 255))
-		writeu8(out, o + 12, bor(rshift(v4, 16), lshift(band(v5, 15), 4)))
-		writeu8(out, o + 13, band(rshift(v5, 4), 255))
-		writeu8(out, o + 14, rshift(v5, 12))
-		writeu8(out, o + 15, band(v6, 255))
-		writeu8(out, o + 16, band(rshift(v6, 8), 255))
-		writeu8(out, o + 17, bor(rshift(v6, 16), lshift(band(v7, 15), 4)))
-		writeu8(out, o + 18, band(rshift(v7, 4), 255))
-		writeu8(out, o + 19, rshift(v7, 12))
+		writeu32(out, o + 16, bor(rshift(v6, 8), lshift(v7, 12)))
 	end
 end
 
--- BitUnpack of 256 values of 20 bits into offset + sign * value (Algorithms 18 and 19).
-local function unpack20(f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+-- BitUnpack of 256 values of 20 bits into offset + scale * value (Algorithms 18 and 19).
+local function unpack20(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	for g = 0, 31 do
-		local o = at + g * 20
-		local j = base + g * 64
-		local b0 = readu8(data, o + 0)
-		local b1 = readu8(data, o + 1)
-		local b2 = readu8(data, o + 2)
-		local b3 = readu8(data, o + 3)
-		local b4 = readu8(data, o + 4)
-		local b5 = readu8(data, o + 5)
-		local b6 = readu8(data, o + 6)
-		local b7 = readu8(data, o + 7)
-		local b8 = readu8(data, o + 8)
-		local b9 = readu8(data, o + 9)
-		local b10 = readu8(data, o + 10)
-		local b11 = readu8(data, o + 11)
-		local b12 = readu8(data, o + 12)
-		local b13 = readu8(data, o + 13)
-		local b14 = readu8(data, o + 14)
-		local b15 = readu8(data, o + 15)
-		local b16 = readu8(data, o + 16)
-		local b17 = readu8(data, o + 17)
-		local b18 = readu8(data, o + 18)
-		local b19 = readu8(data, o + 19)
-		writef64(f, j + 0, offset + sign * bor(b0, lshift(b1, 8), lshift(band(b2, 15), 16)))
-		writef64(f, j + 8, offset + sign * bor(rshift(b2, 4), lshift(b3, 4), lshift(b4, 12)))
-		writef64(f, j + 16, offset + sign * bor(b5, lshift(b6, 8), lshift(band(b7, 15), 16)))
-		writef64(f, j + 24, offset + sign * bor(rshift(b7, 4), lshift(b8, 4), lshift(b9, 12)))
-		writef64(f, j + 32, offset + sign * bor(b10, lshift(b11, 8), lshift(band(b12, 15), 16)))
-		writef64(f, j + 40, offset + sign * bor(rshift(b12, 4), lshift(b13, 4), lshift(b14, 12)))
-		writef64(f, j + 48, offset + sign * bor(b15, lshift(b16, 8), lshift(band(b17, 15), 16)))
-		writef64(f, j + 56, offset + sign * bor(rshift(b17, 4), lshift(b18, 4), lshift(b19, 12)))
+		local j, o = base + g * 64, at + g * 20
+		local x0 = readu32(data, o)
+		writef64(f, j, offset + scale * band(x0, 1048575))
+		local x1 = readu32(data, o + 2)
+		writef64(f, j + 8, offset + scale * band(rshift(x1, 4), 1048575))
+		local x2 = readu32(data, o + 5)
+		writef64(f, j + 16, offset + scale * band(x2, 1048575))
+		local x3 = readu32(data, o + 7)
+		writef64(f, j + 24, offset + scale * band(rshift(x3, 4), 1048575))
+		local x4 = readu32(data, o + 10)
+		writef64(f, j + 32, offset + scale * band(x4, 1048575))
+		local x5 = readu32(data, o + 12)
+		writef64(f, j + 40, offset + scale * band(rshift(x5, 4), 1048575))
+		local x6 = readu32(data, o + 15)
+		writef64(f, j + 48, offset + scale * band(x6, 1048575))
+		local x7 = readu32(data, o + 16)
+		writef64(f, j + 56, offset + scale * rshift(x7, 12))
+	end
+end
+
+-- out = a * b, coefficient by coefficient in the NTT domain.
+local function multiply(f: buffer, out: number, a: number, b: number)
+	for o = 0, 1984, 64 do
+		local x, y, z = out + o, a + o, b + o
+		writef64(f, x, readf64(f, y) * readf64(f, z))
+		writef64(f, x + 8, readf64(f, y + 8) * readf64(f, z + 8))
+		writef64(f, x + 16, readf64(f, y + 16) * readf64(f, z + 16))
+		writef64(f, x + 24, readf64(f, y + 24) * readf64(f, z + 24))
+		writef64(f, x + 32, readf64(f, y + 32) * readf64(f, z + 32))
+		writef64(f, x + 40, readf64(f, y + 40) * readf64(f, z + 40))
+		writef64(f, x + 48, readf64(f, y + 48) * readf64(f, z + 48))
+		writef64(f, x + 56, readf64(f, y + 56) * readf64(f, z + 56))
+	end
+end
+
+-- acc += a * b, coefficient by coefficient in the NTT domain. With reduced inputs below 2^23,
+-- each product is below 2^46, so a row of up to eight stays below the 2^49 `intt` accepts.
+local function multiplyAdd(f: buffer, acc: number, a: number, b: number)
+	for o = 0, 1984, 64 do
+		local x, y, z = acc + o, a + o, b + o
+		writef64(f, x, readf64(f, x) + readf64(f, y) * readf64(f, z))
+		writef64(f, x + 8, readf64(f, x + 8) + readf64(f, y + 8) * readf64(f, z + 8))
+		writef64(f, x + 16, readf64(f, x + 16) + readf64(f, y + 16) * readf64(f, z + 16))
+		writef64(f, x + 24, readf64(f, x + 24) + readf64(f, y + 24) * readf64(f, z + 24))
+		writef64(f, x + 32, readf64(f, x + 32) + readf64(f, y + 32) * readf64(f, z + 32))
+		writef64(f, x + 40, readf64(f, x + 40) + readf64(f, y + 40) * readf64(f, z + 40))
+		writef64(f, x + 48, readf64(f, x + 48) + readf64(f, y + 48) * readf64(f, z + 48))
+		writef64(f, x + 56, readf64(f, x + 56) + readf64(f, y + 56) * readf64(f, z + 56))
+	end
+end
+
+-- acc -= a * b, coefficient by coefficient in the NTT domain. With reduced inputs below 2^23,
+-- each product is below 2^46, so a row of up to eight stays below the 2^49 `intt` accepts.
+local function multiplySubtract(f: buffer, acc: number, a: number, b: number)
+	for o = 0, 1984, 64 do
+		local x, y, z = acc + o, a + o, b + o
+		writef64(f, x, readf64(f, x) - readf64(f, y) * readf64(f, z))
+		writef64(f, x + 8, readf64(f, x + 8) - readf64(f, y + 8) * readf64(f, z + 8))
+		writef64(f, x + 16, readf64(f, x + 16) - readf64(f, y + 16) * readf64(f, z + 16))
+		writef64(f, x + 24, readf64(f, x + 24) - readf64(f, y + 24) * readf64(f, z + 24))
+		writef64(f, x + 32, readf64(f, x + 32) - readf64(f, y + 32) * readf64(f, z + 32))
+		writef64(f, x + 40, readf64(f, x + 40) - readf64(f, y + 40) * readf64(f, z + 40))
+		writef64(f, x + 48, readf64(f, x + 48) - readf64(f, y + 48) * readf64(f, z + 48))
+		writef64(f, x + 56, readf64(f, x + 56) - readf64(f, y + 56) * readf64(f, z + 56))
+	end
+end
+
+-- One row of A * vec in the NTT domain, for l = 4. Same 2^49 bound as multiplyAdd.
+local function matrixRow4(f: buffer, row: number, a: number, vec: number)
+	for o = 0, 1984, 64 do
+		local x = row + o
+		local y0, y1, y2, y3 = a + 0 + o, a + 2048 + o, a + 4096 + o, a + 6144 + o
+		local z0, z1, z2, z3 = vec + 0 + o, vec + 2048 + o, vec + 4096 + o, vec + 6144 + o
+		writef64(
+			f,
+			x,
+			readf64(f, y0) * readf64(f, z0)
+				+ readf64(f, y1) * readf64(f, z1)
+				+ readf64(f, y2) * readf64(f, z2)
+				+ readf64(f, y3) * readf64(f, z3)
+		)
+		writef64(
+			f,
+			x + 8,
+			readf64(f, y0 + 8) * readf64(f, z0 + 8)
+				+ readf64(f, y1 + 8) * readf64(f, z1 + 8)
+				+ readf64(f, y2 + 8) * readf64(f, z2 + 8)
+				+ readf64(f, y3 + 8) * readf64(f, z3 + 8)
+		)
+		writef64(
+			f,
+			x + 16,
+			readf64(f, y0 + 16) * readf64(f, z0 + 16)
+				+ readf64(f, y1 + 16) * readf64(f, z1 + 16)
+				+ readf64(f, y2 + 16) * readf64(f, z2 + 16)
+				+ readf64(f, y3 + 16) * readf64(f, z3 + 16)
+		)
+		writef64(
+			f,
+			x + 24,
+			readf64(f, y0 + 24) * readf64(f, z0 + 24)
+				+ readf64(f, y1 + 24) * readf64(f, z1 + 24)
+				+ readf64(f, y2 + 24) * readf64(f, z2 + 24)
+				+ readf64(f, y3 + 24) * readf64(f, z3 + 24)
+		)
+		writef64(
+			f,
+			x + 32,
+			readf64(f, y0 + 32) * readf64(f, z0 + 32)
+				+ readf64(f, y1 + 32) * readf64(f, z1 + 32)
+				+ readf64(f, y2 + 32) * readf64(f, z2 + 32)
+				+ readf64(f, y3 + 32) * readf64(f, z3 + 32)
+		)
+		writef64(
+			f,
+			x + 40,
+			readf64(f, y0 + 40) * readf64(f, z0 + 40)
+				+ readf64(f, y1 + 40) * readf64(f, z1 + 40)
+				+ readf64(f, y2 + 40) * readf64(f, z2 + 40)
+				+ readf64(f, y3 + 40) * readf64(f, z3 + 40)
+		)
+		writef64(
+			f,
+			x + 48,
+			readf64(f, y0 + 48) * readf64(f, z0 + 48)
+				+ readf64(f, y1 + 48) * readf64(f, z1 + 48)
+				+ readf64(f, y2 + 48) * readf64(f, z2 + 48)
+				+ readf64(f, y3 + 48) * readf64(f, z3 + 48)
+		)
+		writef64(
+			f,
+			x + 56,
+			readf64(f, y0 + 56) * readf64(f, z0 + 56)
+				+ readf64(f, y1 + 56) * readf64(f, z1 + 56)
+				+ readf64(f, y2 + 56) * readf64(f, z2 + 56)
+				+ readf64(f, y3 + 56) * readf64(f, z3 + 56)
+		)
+	end
+end
+
+-- One row of A * vec in the NTT domain, for l = 5. Same 2^49 bound as multiplyAdd.
+local function matrixRow5(f: buffer, row: number, a: number, vec: number)
+	for o = 0, 1984, 64 do
+		local x = row + o
+		local y0, y1, y2, y3, y4 = a + 0 + o, a + 2048 + o, a + 4096 + o, a + 6144 + o, a + 8192 + o
+		local z0, z1, z2, z3, z4 = vec + 0 + o, vec + 2048 + o, vec + 4096 + o, vec + 6144 + o, vec + 8192 + o
+		writef64(
+			f,
+			x,
+			readf64(f, y0) * readf64(f, z0)
+				+ readf64(f, y1) * readf64(f, z1)
+				+ readf64(f, y2) * readf64(f, z2)
+				+ readf64(f, y3) * readf64(f, z3)
+				+ readf64(f, y4) * readf64(f, z4)
+		)
+		writef64(
+			f,
+			x + 8,
+			readf64(f, y0 + 8) * readf64(f, z0 + 8)
+				+ readf64(f, y1 + 8) * readf64(f, z1 + 8)
+				+ readf64(f, y2 + 8) * readf64(f, z2 + 8)
+				+ readf64(f, y3 + 8) * readf64(f, z3 + 8)
+				+ readf64(f, y4 + 8) * readf64(f, z4 + 8)
+		)
+		writef64(
+			f,
+			x + 16,
+			readf64(f, y0 + 16) * readf64(f, z0 + 16)
+				+ readf64(f, y1 + 16) * readf64(f, z1 + 16)
+				+ readf64(f, y2 + 16) * readf64(f, z2 + 16)
+				+ readf64(f, y3 + 16) * readf64(f, z3 + 16)
+				+ readf64(f, y4 + 16) * readf64(f, z4 + 16)
+		)
+		writef64(
+			f,
+			x + 24,
+			readf64(f, y0 + 24) * readf64(f, z0 + 24)
+				+ readf64(f, y1 + 24) * readf64(f, z1 + 24)
+				+ readf64(f, y2 + 24) * readf64(f, z2 + 24)
+				+ readf64(f, y3 + 24) * readf64(f, z3 + 24)
+				+ readf64(f, y4 + 24) * readf64(f, z4 + 24)
+		)
+		writef64(
+			f,
+			x + 32,
+			readf64(f, y0 + 32) * readf64(f, z0 + 32)
+				+ readf64(f, y1 + 32) * readf64(f, z1 + 32)
+				+ readf64(f, y2 + 32) * readf64(f, z2 + 32)
+				+ readf64(f, y3 + 32) * readf64(f, z3 + 32)
+				+ readf64(f, y4 + 32) * readf64(f, z4 + 32)
+		)
+		writef64(
+			f,
+			x + 40,
+			readf64(f, y0 + 40) * readf64(f, z0 + 40)
+				+ readf64(f, y1 + 40) * readf64(f, z1 + 40)
+				+ readf64(f, y2 + 40) * readf64(f, z2 + 40)
+				+ readf64(f, y3 + 40) * readf64(f, z3 + 40)
+				+ readf64(f, y4 + 40) * readf64(f, z4 + 40)
+		)
+		writef64(
+			f,
+			x + 48,
+			readf64(f, y0 + 48) * readf64(f, z0 + 48)
+				+ readf64(f, y1 + 48) * readf64(f, z1 + 48)
+				+ readf64(f, y2 + 48) * readf64(f, z2 + 48)
+				+ readf64(f, y3 + 48) * readf64(f, z3 + 48)
+				+ readf64(f, y4 + 48) * readf64(f, z4 + 48)
+		)
+		writef64(
+			f,
+			x + 56,
+			readf64(f, y0 + 56) * readf64(f, z0 + 56)
+				+ readf64(f, y1 + 56) * readf64(f, z1 + 56)
+				+ readf64(f, y2 + 56) * readf64(f, z2 + 56)
+				+ readf64(f, y3 + 56) * readf64(f, z3 + 56)
+				+ readf64(f, y4 + 56) * readf64(f, z4 + 56)
+		)
+	end
+end
+
+-- One row of A * vec in the NTT domain, for l = 7. Same 2^49 bound as multiplyAdd.
+local function matrixRow7(f: buffer, row: number, a: number, vec: number)
+	for o = 0, 1984, 64 do
+		local x = row + o
+		local y0, y1, y2, y3, y4, y5, y6 =
+			a + 0 + o, a + 2048 + o, a + 4096 + o, a + 6144 + o, a + 8192 + o, a + 10240 + o, a + 12288 + o
+		local z0, z1, z2, z3, z4, z5, z6 =
+			vec + 0 + o,
+			vec + 2048 + o,
+			vec + 4096 + o,
+			vec + 6144 + o,
+			vec + 8192 + o,
+			vec + 10240 + o,
+			vec + 12288 + o
+		writef64(
+			f,
+			x,
+			readf64(f, y0) * readf64(f, z0)
+				+ readf64(f, y1) * readf64(f, z1)
+				+ readf64(f, y2) * readf64(f, z2)
+				+ readf64(f, y3) * readf64(f, z3)
+				+ readf64(f, y4) * readf64(f, z4)
+				+ readf64(f, y5) * readf64(f, z5)
+				+ readf64(f, y6) * readf64(f, z6)
+		)
+		writef64(
+			f,
+			x + 8,
+			readf64(f, y0 + 8) * readf64(f, z0 + 8)
+				+ readf64(f, y1 + 8) * readf64(f, z1 + 8)
+				+ readf64(f, y2 + 8) * readf64(f, z2 + 8)
+				+ readf64(f, y3 + 8) * readf64(f, z3 + 8)
+				+ readf64(f, y4 + 8) * readf64(f, z4 + 8)
+				+ readf64(f, y5 + 8) * readf64(f, z5 + 8)
+				+ readf64(f, y6 + 8) * readf64(f, z6 + 8)
+		)
+		writef64(
+			f,
+			x + 16,
+			readf64(f, y0 + 16) * readf64(f, z0 + 16)
+				+ readf64(f, y1 + 16) * readf64(f, z1 + 16)
+				+ readf64(f, y2 + 16) * readf64(f, z2 + 16)
+				+ readf64(f, y3 + 16) * readf64(f, z3 + 16)
+				+ readf64(f, y4 + 16) * readf64(f, z4 + 16)
+				+ readf64(f, y5 + 16) * readf64(f, z5 + 16)
+				+ readf64(f, y6 + 16) * readf64(f, z6 + 16)
+		)
+		writef64(
+			f,
+			x + 24,
+			readf64(f, y0 + 24) * readf64(f, z0 + 24)
+				+ readf64(f, y1 + 24) * readf64(f, z1 + 24)
+				+ readf64(f, y2 + 24) * readf64(f, z2 + 24)
+				+ readf64(f, y3 + 24) * readf64(f, z3 + 24)
+				+ readf64(f, y4 + 24) * readf64(f, z4 + 24)
+				+ readf64(f, y5 + 24) * readf64(f, z5 + 24)
+				+ readf64(f, y6 + 24) * readf64(f, z6 + 24)
+		)
+		writef64(
+			f,
+			x + 32,
+			readf64(f, y0 + 32) * readf64(f, z0 + 32)
+				+ readf64(f, y1 + 32) * readf64(f, z1 + 32)
+				+ readf64(f, y2 + 32) * readf64(f, z2 + 32)
+				+ readf64(f, y3 + 32) * readf64(f, z3 + 32)
+				+ readf64(f, y4 + 32) * readf64(f, z4 + 32)
+				+ readf64(f, y5 + 32) * readf64(f, z5 + 32)
+				+ readf64(f, y6 + 32) * readf64(f, z6 + 32)
+		)
+		writef64(
+			f,
+			x + 40,
+			readf64(f, y0 + 40) * readf64(f, z0 + 40)
+				+ readf64(f, y1 + 40) * readf64(f, z1 + 40)
+				+ readf64(f, y2 + 40) * readf64(f, z2 + 40)
+				+ readf64(f, y3 + 40) * readf64(f, z3 + 40)
+				+ readf64(f, y4 + 40) * readf64(f, z4 + 40)
+				+ readf64(f, y5 + 40) * readf64(f, z5 + 40)
+				+ readf64(f, y6 + 40) * readf64(f, z6 + 40)
+		)
+		writef64(
+			f,
+			x + 48,
+			readf64(f, y0 + 48) * readf64(f, z0 + 48)
+				+ readf64(f, y1 + 48) * readf64(f, z1 + 48)
+				+ readf64(f, y2 + 48) * readf64(f, z2 + 48)
+				+ readf64(f, y3 + 48) * readf64(f, z3 + 48)
+				+ readf64(f, y4 + 48) * readf64(f, z4 + 48)
+				+ readf64(f, y5 + 48) * readf64(f, z5 + 48)
+				+ readf64(f, y6 + 48) * readf64(f, z6 + 48)
+		)
+		writef64(
+			f,
+			x + 56,
+			readf64(f, y0 + 56) * readf64(f, z0 + 56)
+				+ readf64(f, y1 + 56) * readf64(f, z1 + 56)
+				+ readf64(f, y2 + 56) * readf64(f, z2 + 56)
+				+ readf64(f, y3 + 56) * readf64(f, z3 + 56)
+				+ readf64(f, y4 + 56) * readf64(f, z4 + 56)
+				+ readf64(f, y5 + 56) * readf64(f, z5 + 56)
+				+ readf64(f, y6 + 56) * readf64(f, z6 + 56)
+		)
+	end
+end
+
+local function matrixRow(f: buffer, row: number, a: number, vec: number, l: number)
+	if l == 4 then
+		matrixRow4(f, row, a, vec)
+	elseif l == 5 then
+		matrixRow5(f, row, a, vec)
+	else
+		matrixRow7(f, row, a, vec)
+	end
+end
+
+-- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, for l = 4. Its entries are
+-- 32-bit floats, 1,024 bytes a polynomial. The same sums as `verify` makes without one, so the
+-- same 2^49 bound holds and every result is the same exact integer.
+local function preparedRow4(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)
+	for o = 0, 992, 32 do
+		local w = o * 2
+		local x, u, v = row + w, c + w, t1 + o
+		local y0, y1, y2, y3 = a + 0 + o, a + 1024 + o, a + 2048 + o, a + 3072 + o
+		local z0, z1, z2, z3 = vec + 0 + w, vec + 2048 + w, vec + 4096 + w, vec + 6144 + w
+		writef64(
+			f,
+			x,
+			readf32(key, y0) * readf64(f, z0)
+				+ readf32(key, y1) * readf64(f, z1)
+				+ readf32(key, y2) * readf64(f, z2)
+				+ readf32(key, y3) * readf64(f, z3)
+				- readf64(f, u) * readf32(key, v)
+		)
+		writef64(
+			f,
+			x + 8,
+			readf32(key, y0 + 4) * readf64(f, z0 + 8)
+				+ readf32(key, y1 + 4) * readf64(f, z1 + 8)
+				+ readf32(key, y2 + 4) * readf64(f, z2 + 8)
+				+ readf32(key, y3 + 4) * readf64(f, z3 + 8)
+				- readf64(f, u + 8) * readf32(key, v + 4)
+		)
+		writef64(
+			f,
+			x + 16,
+			readf32(key, y0 + 8) * readf64(f, z0 + 16)
+				+ readf32(key, y1 + 8) * readf64(f, z1 + 16)
+				+ readf32(key, y2 + 8) * readf64(f, z2 + 16)
+				+ readf32(key, y3 + 8) * readf64(f, z3 + 16)
+				- readf64(f, u + 16) * readf32(key, v + 8)
+		)
+		writef64(
+			f,
+			x + 24,
+			readf32(key, y0 + 12) * readf64(f, z0 + 24)
+				+ readf32(key, y1 + 12) * readf64(f, z1 + 24)
+				+ readf32(key, y2 + 12) * readf64(f, z2 + 24)
+				+ readf32(key, y3 + 12) * readf64(f, z3 + 24)
+				- readf64(f, u + 24) * readf32(key, v + 12)
+		)
+		writef64(
+			f,
+			x + 32,
+			readf32(key, y0 + 16) * readf64(f, z0 + 32)
+				+ readf32(key, y1 + 16) * readf64(f, z1 + 32)
+				+ readf32(key, y2 + 16) * readf64(f, z2 + 32)
+				+ readf32(key, y3 + 16) * readf64(f, z3 + 32)
+				- readf64(f, u + 32) * readf32(key, v + 16)
+		)
+		writef64(
+			f,
+			x + 40,
+			readf32(key, y0 + 20) * readf64(f, z0 + 40)
+				+ readf32(key, y1 + 20) * readf64(f, z1 + 40)
+				+ readf32(key, y2 + 20) * readf64(f, z2 + 40)
+				+ readf32(key, y3 + 20) * readf64(f, z3 + 40)
+				- readf64(f, u + 40) * readf32(key, v + 20)
+		)
+		writef64(
+			f,
+			x + 48,
+			readf32(key, y0 + 24) * readf64(f, z0 + 48)
+				+ readf32(key, y1 + 24) * readf64(f, z1 + 48)
+				+ readf32(key, y2 + 24) * readf64(f, z2 + 48)
+				+ readf32(key, y3 + 24) * readf64(f, z3 + 48)
+				- readf64(f, u + 48) * readf32(key, v + 24)
+		)
+		writef64(
+			f,
+			x + 56,
+			readf32(key, y0 + 28) * readf64(f, z0 + 56)
+				+ readf32(key, y1 + 28) * readf64(f, z1 + 56)
+				+ readf32(key, y2 + 28) * readf64(f, z2 + 56)
+				+ readf32(key, y3 + 28) * readf64(f, z3 + 56)
+				- readf64(f, u + 56) * readf32(key, v + 28)
+		)
+	end
+end
+
+-- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, for l = 5. Its entries are
+-- 32-bit floats, 1,024 bytes a polynomial. The same sums as `verify` makes without one, so the
+-- same 2^49 bound holds and every result is the same exact integer.
+local function preparedRow5(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)
+	for o = 0, 992, 32 do
+		local w = o * 2
+		local x, u, v = row + w, c + w, t1 + o
+		local y0, y1, y2, y3, y4 = a + 0 + o, a + 1024 + o, a + 2048 + o, a + 3072 + o, a + 4096 + o
+		local z0, z1, z2, z3, z4 = vec + 0 + w, vec + 2048 + w, vec + 4096 + w, vec + 6144 + w, vec + 8192 + w
+		writef64(
+			f,
+			x,
+			readf32(key, y0) * readf64(f, z0)
+				+ readf32(key, y1) * readf64(f, z1)
+				+ readf32(key, y2) * readf64(f, z2)
+				+ readf32(key, y3) * readf64(f, z3)
+				+ readf32(key, y4) * readf64(f, z4)
+				- readf64(f, u) * readf32(key, v)
+		)
+		writef64(
+			f,
+			x + 8,
+			readf32(key, y0 + 4) * readf64(f, z0 + 8)
+				+ readf32(key, y1 + 4) * readf64(f, z1 + 8)
+				+ readf32(key, y2 + 4) * readf64(f, z2 + 8)
+				+ readf32(key, y3 + 4) * readf64(f, z3 + 8)
+				+ readf32(key, y4 + 4) * readf64(f, z4 + 8)
+				- readf64(f, u + 8) * readf32(key, v + 4)
+		)
+		writef64(
+			f,
+			x + 16,
+			readf32(key, y0 + 8) * readf64(f, z0 + 16)
+				+ readf32(key, y1 + 8) * readf64(f, z1 + 16)
+				+ readf32(key, y2 + 8) * readf64(f, z2 + 16)
+				+ readf32(key, y3 + 8) * readf64(f, z3 + 16)
+				+ readf32(key, y4 + 8) * readf64(f, z4 + 16)
+				- readf64(f, u + 16) * readf32(key, v + 8)
+		)
+		writef64(
+			f,
+			x + 24,
+			readf32(key, y0 + 12) * readf64(f, z0 + 24)
+				+ readf32(key, y1 + 12) * readf64(f, z1 + 24)
+				+ readf32(key, y2 + 12) * readf64(f, z2 + 24)
+				+ readf32(key, y3 + 12) * readf64(f, z3 + 24)
+				+ readf32(key, y4 + 12) * readf64(f, z4 + 24)
+				- readf64(f, u + 24) * readf32(key, v + 12)
+		)
+		writef64(
+			f,
+			x + 32,
+			readf32(key, y0 + 16) * readf64(f, z0 + 32)
+				+ readf32(key, y1 + 16) * readf64(f, z1 + 32)
+				+ readf32(key, y2 + 16) * readf64(f, z2 + 32)
+				+ readf32(key, y3 + 16) * readf64(f, z3 + 32)
+				+ readf32(key, y4 + 16) * readf64(f, z4 + 32)
+				- readf64(f, u + 32) * readf32(key, v + 16)
+		)
+		writef64(
+			f,
+			x + 40,
+			readf32(key, y0 + 20) * readf64(f, z0 + 40)
+				+ readf32(key, y1 + 20) * readf64(f, z1 + 40)
+				+ readf32(key, y2 + 20) * readf64(f, z2 + 40)
+				+ readf32(key, y3 + 20) * readf64(f, z3 + 40)
+				+ readf32(key, y4 + 20) * readf64(f, z4 + 40)
+				- readf64(f, u + 40) * readf32(key, v + 20)
+		)
+		writef64(
+			f,
+			x + 48,
+			readf32(key, y0 + 24) * readf64(f, z0 + 48)
+				+ readf32(key, y1 + 24) * readf64(f, z1 + 48)
+				+ readf32(key, y2 + 24) * readf64(f, z2 + 48)
+				+ readf32(key, y3 + 24) * readf64(f, z3 + 48)
+				+ readf32(key, y4 + 24) * readf64(f, z4 + 48)
+				- readf64(f, u + 48) * readf32(key, v + 24)
+		)
+		writef64(
+			f,
+			x + 56,
+			readf32(key, y0 + 28) * readf64(f, z0 + 56)
+				+ readf32(key, y1 + 28) * readf64(f, z1 + 56)
+				+ readf32(key, y2 + 28) * readf64(f, z2 + 56)
+				+ readf32(key, y3 + 28) * readf64(f, z3 + 56)
+				+ readf32(key, y4 + 28) * readf64(f, z4 + 56)
+				- readf64(f, u + 56) * readf32(key, v + 28)
+		)
+	end
+end
+
+-- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, for l = 7. Its entries are
+-- 32-bit floats, 1,024 bytes a polynomial. The same sums as `verify` makes without one, so the
+-- same 2^49 bound holds and every result is the same exact integer.
+local function preparedRow7(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)
+	for o = 0, 992, 32 do
+		local w = o * 2
+		local x, u, v = row + w, c + w, t1 + o
+		local y0, y1, y2, y3, y4, y5, y6 =
+			a + 0 + o, a + 1024 + o, a + 2048 + o, a + 3072 + o, a + 4096 + o, a + 5120 + o, a + 6144 + o
+		local z0, z1, z2, z3, z4, z5, z6 =
+			vec + 0 + w,
+			vec + 2048 + w,
+			vec + 4096 + w,
+			vec + 6144 + w,
+			vec + 8192 + w,
+			vec + 10240 + w,
+			vec + 12288 + w
+		writef64(
+			f,
+			x,
+			readf32(key, y0) * readf64(f, z0)
+				+ readf32(key, y1) * readf64(f, z1)
+				+ readf32(key, y2) * readf64(f, z2)
+				+ readf32(key, y3) * readf64(f, z3)
+				+ readf32(key, y4) * readf64(f, z4)
+				+ readf32(key, y5) * readf64(f, z5)
+				+ readf32(key, y6) * readf64(f, z6)
+				- readf64(f, u) * readf32(key, v)
+		)
+		writef64(
+			f,
+			x + 8,
+			readf32(key, y0 + 4) * readf64(f, z0 + 8)
+				+ readf32(key, y1 + 4) * readf64(f, z1 + 8)
+				+ readf32(key, y2 + 4) * readf64(f, z2 + 8)
+				+ readf32(key, y3 + 4) * readf64(f, z3 + 8)
+				+ readf32(key, y4 + 4) * readf64(f, z4 + 8)
+				+ readf32(key, y5 + 4) * readf64(f, z5 + 8)
+				+ readf32(key, y6 + 4) * readf64(f, z6 + 8)
+				- readf64(f, u + 8) * readf32(key, v + 4)
+		)
+		writef64(
+			f,
+			x + 16,
+			readf32(key, y0 + 8) * readf64(f, z0 + 16)
+				+ readf32(key, y1 + 8) * readf64(f, z1 + 16)
+				+ readf32(key, y2 + 8) * readf64(f, z2 + 16)
+				+ readf32(key, y3 + 8) * readf64(f, z3 + 16)
+				+ readf32(key, y4 + 8) * readf64(f, z4 + 16)
+				+ readf32(key, y5 + 8) * readf64(f, z5 + 16)
+				+ readf32(key, y6 + 8) * readf64(f, z6 + 16)
+				- readf64(f, u + 16) * readf32(key, v + 8)
+		)
+		writef64(
+			f,
+			x + 24,
+			readf32(key, y0 + 12) * readf64(f, z0 + 24)
+				+ readf32(key, y1 + 12) * readf64(f, z1 + 24)
+				+ readf32(key, y2 + 12) * readf64(f, z2 + 24)
+				+ readf32(key, y3 + 12) * readf64(f, z3 + 24)
+				+ readf32(key, y4 + 12) * readf64(f, z4 + 24)
+				+ readf32(key, y5 + 12) * readf64(f, z5 + 24)
+				+ readf32(key, y6 + 12) * readf64(f, z6 + 24)
+				- readf64(f, u + 24) * readf32(key, v + 12)
+		)
+		writef64(
+			f,
+			x + 32,
+			readf32(key, y0 + 16) * readf64(f, z0 + 32)
+				+ readf32(key, y1 + 16) * readf64(f, z1 + 32)
+				+ readf32(key, y2 + 16) * readf64(f, z2 + 32)
+				+ readf32(key, y3 + 16) * readf64(f, z3 + 32)
+				+ readf32(key, y4 + 16) * readf64(f, z4 + 32)
+				+ readf32(key, y5 + 16) * readf64(f, z5 + 32)
+				+ readf32(key, y6 + 16) * readf64(f, z6 + 32)
+				- readf64(f, u + 32) * readf32(key, v + 16)
+		)
+		writef64(
+			f,
+			x + 40,
+			readf32(key, y0 + 20) * readf64(f, z0 + 40)
+				+ readf32(key, y1 + 20) * readf64(f, z1 + 40)
+				+ readf32(key, y2 + 20) * readf64(f, z2 + 40)
+				+ readf32(key, y3 + 20) * readf64(f, z3 + 40)
+				+ readf32(key, y4 + 20) * readf64(f, z4 + 40)
+				+ readf32(key, y5 + 20) * readf64(f, z5 + 40)
+				+ readf32(key, y6 + 20) * readf64(f, z6 + 40)
+				- readf64(f, u + 40) * readf32(key, v + 20)
+		)
+		writef64(
+			f,
+			x + 48,
+			readf32(key, y0 + 24) * readf64(f, z0 + 48)
+				+ readf32(key, y1 + 24) * readf64(f, z1 + 48)
+				+ readf32(key, y2 + 24) * readf64(f, z2 + 48)
+				+ readf32(key, y3 + 24) * readf64(f, z3 + 48)
+				+ readf32(key, y4 + 24) * readf64(f, z4 + 48)
+				+ readf32(key, y5 + 24) * readf64(f, z5 + 48)
+				+ readf32(key, y6 + 24) * readf64(f, z6 + 48)
+				- readf64(f, u + 48) * readf32(key, v + 24)
+		)
+		writef64(
+			f,
+			x + 56,
+			readf32(key, y0 + 28) * readf64(f, z0 + 56)
+				+ readf32(key, y1 + 28) * readf64(f, z1 + 56)
+				+ readf32(key, y2 + 28) * readf64(f, z2 + 56)
+				+ readf32(key, y3 + 28) * readf64(f, z3 + 56)
+				+ readf32(key, y4 + 28) * readf64(f, z4 + 56)
+				+ readf32(key, y5 + 28) * readf64(f, z5 + 56)
+				+ readf32(key, y6 + 28) * readf64(f, z6 + 56)
+				- readf64(f, u + 56) * readf32(key, v + 28)
+		)
+	end
+end
+
+-- Negative as a 32-bit integer when a coefficient of the `count` polynomials from f[base] has
+-- magnitude above `top`. Accumulates without branching, so only the answer depends on them.
+local function exceeds(f: buffer, base: number, count: number, top: number): number
+	local flag = 0
+	for o = base, base + count * 2048 - 64, 64 do
+		flag = bor(
+			flag,
+			top - math.abs(readf64(f, o)),
+			top - math.abs(readf64(f, o + 8)),
+			top - math.abs(readf64(f, o + 16)),
+			top - math.abs(readf64(f, o + 24)),
+			top - math.abs(readf64(f, o + 32)),
+			top - math.abs(readf64(f, o + 40)),
+			top - math.abs(readf64(f, o + 48)),
+			top - math.abs(readf64(f, o + 56))
+		)
+	end
+	return flag
+end
+
+-- Algorithm 36, Decompose, of a centered polynomial at f[base]. Writes w1Encode (Algorithm 28)
+-- of the high parts r1 to out[at], and replaces each coefficient by 4 r0 - (r1 ~= 0) for its
+-- low part r0, which is all that signing and verification need to know of either.
+--
+-- For centered x, k = x / (2 gamma2) rounded to the nearest integer, halves towards zero, which
+-- the factor just below 1 / (2 gamma2) sees to. Then r1 = k mod m, and r0 = x - 2 gamma2 k, plus
+-- 1 when k is negative, as r = x + q and q - 1 = 2 gamma2 m. The arithmetic spec checks every
+-- residue.
+local function decompose88(f: buffer, base: number, out: buffer, at: number)
+	for g = 0, 31 do
+		local j, o = base + g * 64, at + g * 6
+		local x0 = readf64(f, j)
+		local k0 = x0 * INV88 + ROUND - ROUND
+		local n0 = bor(k0, 0)
+		local h0 = bor(n0 + band(arshift(n0, 31), 44), 0)
+		writef64(f, j, x0 * 4 - k0 * 761856 + band(rshift(n0, 29), 4) - rshift(bor(n0, -k0), 31))
+		local x1 = readf64(f, j + 8)
+		local k1 = x1 * INV88 + ROUND - ROUND
+		local n1 = bor(k1, 0)
+		local h1 = bor(n1 + band(arshift(n1, 31), 44), 0)
+		writef64(f, j + 8, x1 * 4 - k1 * 761856 + band(rshift(n1, 29), 4) - rshift(bor(n1, -k1), 31))
+		local x2 = readf64(f, j + 16)
+		local k2 = x2 * INV88 + ROUND - ROUND
+		local n2 = bor(k2, 0)
+		local h2 = bor(n2 + band(arshift(n2, 31), 44), 0)
+		writef64(f, j + 16, x2 * 4 - k2 * 761856 + band(rshift(n2, 29), 4) - rshift(bor(n2, -k2), 31))
+		local x3 = readf64(f, j + 24)
+		local k3 = x3 * INV88 + ROUND - ROUND
+		local n3 = bor(k3, 0)
+		local h3 = bor(n3 + band(arshift(n3, 31), 44), 0)
+		writef64(f, j + 24, x3 * 4 - k3 * 761856 + band(rshift(n3, 29), 4) - rshift(bor(n3, -k3), 31))
+		local x4 = readf64(f, j + 32)
+		local k4 = x4 * INV88 + ROUND - ROUND
+		local n4 = bor(k4, 0)
+		local h4 = bor(n4 + band(arshift(n4, 31), 44), 0)
+		writef64(f, j + 32, x4 * 4 - k4 * 761856 + band(rshift(n4, 29), 4) - rshift(bor(n4, -k4), 31))
+		local x5 = readf64(f, j + 40)
+		local k5 = x5 * INV88 + ROUND - ROUND
+		local n5 = bor(k5, 0)
+		local h5 = bor(n5 + band(arshift(n5, 31), 44), 0)
+		writef64(f, j + 40, x5 * 4 - k5 * 761856 + band(rshift(n5, 29), 4) - rshift(bor(n5, -k5), 31))
+		writeu32(out, o, bor(h0, lshift(h1, 6), lshift(h2, 12), lshift(h3, 18), lshift(h4, 24), lshift(h5, 30)))
+		local x6 = readf64(f, j + 48)
+		local k6 = x6 * INV88 + ROUND - ROUND
+		local n6 = bor(k6, 0)
+		local h6 = bor(n6 + band(arshift(n6, 31), 44), 0)
+		writef64(f, j + 48, x6 * 4 - k6 * 761856 + band(rshift(n6, 29), 4) - rshift(bor(n6, -k6), 31))
+		local x7 = readf64(f, j + 56)
+		local k7 = x7 * INV88 + ROUND - ROUND
+		local n7 = bor(k7, 0)
+		local h7 = bor(n7 + band(arshift(n7, 31), 44), 0)
+		writef64(f, j + 56, x7 * 4 - k7 * 761856 + band(rshift(n7, 29), 4) - rshift(bor(n7, -k7), 31))
+		writeu16(out, o + 4, bor(rshift(h5, 2), lshift(h6, 4), lshift(h7, 10)))
+	end
+end
+
+local function decompose32(f: buffer, base: number, out: buffer, at: number)
+	for g = 0, 31 do
+		local j, o = base + g * 64, at + g * 4
+		local x0 = readf64(f, j)
+		local k0 = x0 * INV32 + ROUND - ROUND
+		local n0 = bor(k0, 0)
+		local h0 = band(n0, 15)
+		writef64(f, j, x0 * 4 - k0 * 2095104 + band(rshift(n0, 29), 4) - rshift(bor(n0, -k0), 31))
+		local x1 = readf64(f, j + 8)
+		local k1 = x1 * INV32 + ROUND - ROUND
+		local n1 = bor(k1, 0)
+		local h1 = band(n1, 15)
+		writef64(f, j + 8, x1 * 4 - k1 * 2095104 + band(rshift(n1, 29), 4) - rshift(bor(n1, -k1), 31))
+		local x2 = readf64(f, j + 16)
+		local k2 = x2 * INV32 + ROUND - ROUND
+		local n2 = bor(k2, 0)
+		local h2 = band(n2, 15)
+		writef64(f, j + 16, x2 * 4 - k2 * 2095104 + band(rshift(n2, 29), 4) - rshift(bor(n2, -k2), 31))
+		local x3 = readf64(f, j + 24)
+		local k3 = x3 * INV32 + ROUND - ROUND
+		local n3 = bor(k3, 0)
+		local h3 = band(n3, 15)
+		writef64(f, j + 24, x3 * 4 - k3 * 2095104 + band(rshift(n3, 29), 4) - rshift(bor(n3, -k3), 31))
+		local x4 = readf64(f, j + 32)
+		local k4 = x4 * INV32 + ROUND - ROUND
+		local n4 = bor(k4, 0)
+		local h4 = band(n4, 15)
+		writef64(f, j + 32, x4 * 4 - k4 * 2095104 + band(rshift(n4, 29), 4) - rshift(bor(n4, -k4), 31))
+		local x5 = readf64(f, j + 40)
+		local k5 = x5 * INV32 + ROUND - ROUND
+		local n5 = bor(k5, 0)
+		local h5 = band(n5, 15)
+		writef64(f, j + 40, x5 * 4 - k5 * 2095104 + band(rshift(n5, 29), 4) - rshift(bor(n5, -k5), 31))
+		local x6 = readf64(f, j + 48)
+		local k6 = x6 * INV32 + ROUND - ROUND
+		local n6 = bor(k6, 0)
+		local h6 = band(n6, 15)
+		writef64(f, j + 48, x6 * 4 - k6 * 2095104 + band(rshift(n6, 29), 4) - rshift(bor(n6, -k6), 31))
+		local x7 = readf64(f, j + 56)
+		local k7 = x7 * INV32 + ROUND - ROUND
+		local n7 = bor(k7, 0)
+		local h7 = band(n7, 15)
+		writef64(f, j + 56, x7 * 4 - k7 * 2095104 + band(rshift(n7, 29), 4) - rshift(bor(n7, -k7), 31))
+		writeu32(
+			out,
+			o,
+			bor(
+				h0,
+				lshift(h1, 4),
+				lshift(h2, 8),
+				lshift(h3, 12),
+				lshift(h4, 16),
+				lshift(h5, 20),
+				lshift(h6, 24),
+				lshift(h7, 28)
+			)
+		)
+	end
+end
+
+-- Algorithm 35, Power2Round, of t = f[a] + f[b] for a centered polynomial and one of magnitude
+-- at most 4. Writes BitPack of t1, 10 bits each, to pk[p], and of 4096 - t0, 13 bits each, to
+-- sk[s]. The sum lies strictly between -q and q, so adding q to a negative one is enough.
+local function power2Round(f: buffer, a: number, b: number, pk: buffer, p: number, sk: buffer, s: number)
+	for g = 0, 31 do
+		local x, y = a + g * 64, b + g * 64
+		local u, v = p + g * 10, s + g * 13
+		local t0 = readf64(f, x) + readf64(f, y)
+		local r0 = bor(t0 + band(arshift(t0, 31), Q), 0)
+		local h0 = rshift(r0 + 4095, 13)
+		local l0 = bor(4096 + lshift(h0, 13) - r0, 0)
+		local t1 = readf64(f, x + 8) + readf64(f, y + 8)
+		local r1 = bor(t1 + band(arshift(t1, 31), Q), 0)
+		local h1 = rshift(r1 + 4095, 13)
+		local l1 = bor(4096 + lshift(h1, 13) - r1, 0)
+		local t2 = readf64(f, x + 16) + readf64(f, y + 16)
+		local r2 = bor(t2 + band(arshift(t2, 31), Q), 0)
+		local h2 = rshift(r2 + 4095, 13)
+		local l2 = bor(4096 + lshift(h2, 13) - r2, 0)
+		writeu32(sk, v, bor(l0, lshift(l1, 13), lshift(l2, 26)))
+		local t3 = readf64(f, x + 24) + readf64(f, y + 24)
+		local r3 = bor(t3 + band(arshift(t3, 31), Q), 0)
+		local h3 = rshift(r3 + 4095, 13)
+		local l3 = bor(4096 + lshift(h3, 13) - r3, 0)
+		writeu32(pk, u, bor(h0, lshift(h1, 10), lshift(h2, 20), lshift(h3, 30)))
+		local t4 = readf64(f, x + 32) + readf64(f, y + 32)
+		local r4 = bor(t4 + band(arshift(t4, 31), Q), 0)
+		local h4 = rshift(r4 + 4095, 13)
+		local l4 = bor(4096 + lshift(h4, 13) - r4, 0)
+		writeu32(sk, v + 4, bor(rshift(l2, 6), lshift(l3, 7), lshift(l4, 20)))
+		local t5 = readf64(f, x + 40) + readf64(f, y + 40)
+		local r5 = bor(t5 + band(arshift(t5, 31), Q), 0)
+		local h5 = rshift(r5 + 4095, 13)
+		local l5 = bor(4096 + lshift(h5, 13) - r5, 0)
+		local t6 = readf64(f, x + 48) + readf64(f, y + 48)
+		local r6 = bor(t6 + band(arshift(t6, 31), Q), 0)
+		local h6 = rshift(r6 + 4095, 13)
+		local l6 = bor(4096 + lshift(h6, 13) - r6, 0)
+		writeu32(pk, u + 4, bor(rshift(h3, 2), lshift(h4, 8), lshift(h5, 18), lshift(h6, 28)))
+		local t7 = readf64(f, x + 56) + readf64(f, y + 56)
+		local r7 = bor(t7 + band(arshift(t7, 31), Q), 0)
+		local h7 = rshift(r7 + 4095, 13)
+		local l7 = bor(4096 + lshift(h7, 13) - r7, 0)
+		writeu16(pk, u + 8, bor(rshift(h6, 4), lshift(h7, 6)))
+		writeu32(sk, v + 8, bor(rshift(l4, 12), lshift(l5, 1), lshift(l6, 14), lshift(l7, 27)))
+		writeu8(sk, v + 12, rshift(l7, 5))
+	end
+end
+
+-- With v = c * (s1 + 1024 s2) at f[product]: z = y + c * s1 at f[z], and the low parts at f[w],
+-- as `decompose` left them, minus 4 c * s2. Both products have magnitude at most beta, below
+-- 512, so rounding v / 256 to a multiple of 4 gives 4 c * s2 exactly. Returns a flag that is
+-- negative as a 32-bit integer when a |z| is above zTop or a result at f[w] above wTop.
+local function splitRow(f: buffer, product: number, y: number, z: number, w: number, zTop: number, wTop: number): number
+	local flag = 0
+	for o = 0, 1984, 64 do
+		local a, b, d, e = product + o, y + o, z + o, w + o
+		do
+			local v = readf64(f, a)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b) + (v - high * 256)
+			local second = readf64(f, e) - high
+			writef64(f, d, first)
+			writef64(f, e, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 8)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 8) + (v - high * 256)
+			local second = readf64(f, e + 8) - high
+			writef64(f, d + 8, first)
+			writef64(f, e + 8, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 16)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 16) + (v - high * 256)
+			local second = readf64(f, e + 16) - high
+			writef64(f, d + 16, first)
+			writef64(f, e + 16, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 24)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 24) + (v - high * 256)
+			local second = readf64(f, e + 24) - high
+			writef64(f, d + 24, first)
+			writef64(f, e + 24, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 32)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 32) + (v - high * 256)
+			local second = readf64(f, e + 32) - high
+			writef64(f, d + 32, first)
+			writef64(f, e + 32, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 40)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 40) + (v - high * 256)
+			local second = readf64(f, e + 40) - high
+			writef64(f, d + 40, first)
+			writef64(f, e + 40, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 48)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 48) + (v - high * 256)
+			local second = readf64(f, e + 48) - high
+			writef64(f, d + 48, first)
+			writef64(f, e + 48, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 56)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 56) + (v - high * 256)
+			local second = readf64(f, e + 56) - high
+			writef64(f, d + 56, first)
+			writef64(f, e + 56, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+	end
+	return flag
+end
+
+-- The same for a row that has no s1, so v = c * s2.
+local function subtractRow(f: buffer, product: number, w: number, wTop: number): number
+	local flag = 0
+	for o = 0, 1984, 64 do
+		local a, e = product + o, w + o
+		do
+			local second = readf64(f, e) - 4 * readf64(f, a)
+			writef64(f, e, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 8) - 4 * readf64(f, a + 8)
+			writef64(f, e + 8, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 16) - 4 * readf64(f, a + 16)
+			writef64(f, e + 16, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 24) - 4 * readf64(f, a + 24)
+			writef64(f, e + 24, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 32) - 4 * readf64(f, a + 32)
+			writef64(f, e + 32, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 40) - 4 * readf64(f, a + 40)
+			writef64(f, e + 40, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 48) - 4 * readf64(f, a + 48)
+			writef64(f, e + 48, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 56) - 4 * readf64(f, a + 56)
+			writef64(f, e + 56, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+	end
+	return flag
+end
+
+-- MakeHint for one row, from c * t0 at f[product] and the values `splitRow` left at f[w]. For an
+-- accepted attempt those are 4 r0 - (r1 ~= 0) with r0 = LowBits(w - c s2) and r1 its high part.
+-- Adding c t0 changes the high part exactly when the sum leaves (-gamma2, gamma2], or, for high
+-- part 0, [-gamma2, gamma2]: when |4 (r0 + c t0) - (r1 ~= 0)| is above 4 gamma2. Writes a bit a
+-- coefficient to f[at], 32 bytes. Returns a flag that is negative as a 32-bit integer when a
+-- |c t0| is gamma2 or more.
+local function hintRow(f: buffer, product: number, w: number, at: number, gamma2: number): number
+	local flag, top, limit = 0, gamma2 - 1, 4 * gamma2
+	for g = 0, 31 do
+		local a, e = product + g * 64, w + g * 64
+		local t0 = readf64(f, a)
+		local h0 = rshift(limit - math.abs(readf64(f, e) + 4 * t0), 31)
+		local t1 = readf64(f, a + 8)
+		local h1 = rshift(limit - math.abs(readf64(f, e + 8) + 4 * t1), 31)
+		local t2 = readf64(f, a + 16)
+		local h2 = rshift(limit - math.abs(readf64(f, e + 16) + 4 * t2), 31)
+		local t3 = readf64(f, a + 24)
+		local h3 = rshift(limit - math.abs(readf64(f, e + 24) + 4 * t3), 31)
+		local t4 = readf64(f, a + 32)
+		local h4 = rshift(limit - math.abs(readf64(f, e + 32) + 4 * t4), 31)
+		local t5 = readf64(f, a + 40)
+		local h5 = rshift(limit - math.abs(readf64(f, e + 40) + 4 * t5), 31)
+		local t6 = readf64(f, a + 48)
+		local h6 = rshift(limit - math.abs(readf64(f, e + 48) + 4 * t6), 31)
+		local t7 = readf64(f, a + 56)
+		local h7 = rshift(limit - math.abs(readf64(f, e + 56) + 4 * t7), 31)
+		flag = bor(
+			flag,
+			top - math.abs(t0),
+			top - math.abs(t1),
+			top - math.abs(t2),
+			top - math.abs(t3),
+			top - math.abs(t4),
+			top - math.abs(t5),
+			top - math.abs(t6),
+			top - math.abs(t7)
+		)
+		writeu8(
+			f,
+			at + g,
+			bor(
+				h0,
+				lshift(h1, 1),
+				lshift(h2, 2),
+				lshift(h3, 3),
+				lshift(h4, 4),
+				lshift(h5, 5),
+				lshift(h6, 6),
+				lshift(h7, 7)
+			)
+		)
+	end
+	return flag
+end
+
+-- The accepted nibbles of the 512 bytes, for eta = 2: those below 15. Writes 128 words
+-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
+-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
+-- code stores what one pass hands to the next as doubles, so a pass takes two words. For the
+-- same reason the two values of eta have a function each: a branch would do the same to `bad`.
+local function gatherEta2(f: buffer, base: number, bytes: buffer)
+	local pending, used, flags = 0, 0, 0
+	for at = 0, 511, 8 do
+		local to = base + at
+		do
+			local x = readu32(bytes, at)
+			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 4)
+			local bad = band(x, rshift(x, 1), rshift(x, 2), rshift(x, 3), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 4, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		if band(at, 127) == 120 then
+			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
+		end
+	end
+end
+
+-- The accepted nibbles of the 512 bytes, for eta = 4: those below 9. Writes 128 words
+-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
+-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
+-- code stores what one pass hands to the next as doubles, so a pass takes two words. For the
+-- same reason the two values of eta have a function each: a branch would do the same to `bad`.
+local function gatherEta4(f: buffer, base: number, bytes: buffer)
+	local pending, used, flags = 0, 0, 0
+	for at = 0, 511, 8 do
+		local to = base + at
+		do
+			local x = readu32(bytes, at)
+			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x = readu32(bytes, at + 4)
+			local bad = band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111)
+			local gaps = bor(bad + lshift(bad, 4), 0)
+			gaps = bor(gaps + lshift(gaps, 8), 0)
+			gaps = bor(gaps + lshift(gaps, 16), 0)
+			local kept = bor(32 - band(rshift(gaps, 26), 60), 0)
+			local live = bnot(bor(lshift(bad, 4) - bad, 0))
+			x = band(x, live)
+			gaps = band(gaps, live)
+			local move = band(gaps, 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			local moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 4))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 4))
+			move = band(rshift(gaps, 1), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 8))
+			moved = band(gaps, move)
+			gaps = bxor(gaps, moved, rshift(moved, 8))
+			move = band(rshift(gaps, 2), 0x11111111)
+			move = bor(lshift(move, 4) - move, 0)
+			moved = band(x, move)
+			x = bxor(x, moved, rshift(moved, 16))
+			local grown = bor(used + kept, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 4, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		if band(at, 127) == 120 then
+			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
+		end
+	end
+end
+
+-- The accepted challenge positions among the 256 bytes after the 8 sign bytes. A byte is
+-- accepted when it is below a limit that starts at 257 - tau and grows by one each time.
+-- Writes 64 words at f[base] and their flags after them. The pending word starts part full,
+-- so that the last of tau positions completes a word. Returns the final limit.
+local function gatherPositions(f: buffer, base: number, bytes: buffer, tau: number): number
+	local limit = 257 - tau
+	local pending, used, flags = 0, lshift(band(-tau, 3), 3), 0
+	for at = 0, 255, 8 do
+		local to, from = base + at, at + 8
+		do
+			local x, fill = 0, 0
+			do
+				local j = readu8(bytes, from)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 1)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 2)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 3)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			local grown = bor(used + fill, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		do
+			local x, fill = 0, 0
+			do
+				local j = readu8(bytes, from + 4)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 5)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 6)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			do
+				local j = readu8(bytes, from + 7)
+				local live = arshift(j - limit, 31)
+				limit = bor(limit - live, 0)
+				x = bor(x, lshift(band(j, live), fill))
+				fill = bor(fill + band(live, 8), 0)
+			end
+			local grown = bor(used + fill, 0)
+			local low = bor(pending, lshift(x, used))
+			local high = rshift(rshift(x, bxor(used, 31)), 1)
+			local full = arshift(lshift(grown, 26), 31)
+			writeu32(f, to + 4, low)
+			pending = bxor(low, band(bxor(low, high), full))
+			used = band(grown, 31)
+			flags = bor(rshift(flags, 1), band(full, 0x80000000))
+		end
+		if band(at, 127) == 120 then
+			writeu32(f, base + 256 + rshift(at, 5) - 3, flags)
+		end
+	end
+	writeu32(f, base + 264, 0)
+	writeu32(f, base + 268, 0)
+	return limit
+end
+
+-- The swaps of Algorithm 29 for the positions at f[positions], a byte each, into the polynomial at
+-- f[base], which they may overlap. 256 coefficients of 0, 1 and -1 are held as a bit that says a
+-- coefficient is set, in n0 to n7, and one that says it is negative, in s0 to s7. Step i moves c_j
+-- to c_i and puts the new sign at c_j. Every step reads and writes all 16 words, with a mask that
+-- is empty in all but the pair holding c_j. c_i is still zero then, so what c_j held is just
+-- added to it, and nothing is when i = j. Its word follows from i, which is the loop counter:
+-- the seventh or eighth, as i is at least 196.
+local function place(f: buffer, base: number, positions: number, tau: number, low: number, high: number)
+	local n0, n1, n2, n3, n4, n5, n6, n7 = 0, 0, 0, 0, 0, 0, 0, 0
+	local s0, s1, s2, s3, s4, s5, s6, s7 = 0, 0, 0, 0, 0, 0, 0, 0
+	local signs = low
+	for step = 0, tau - 1 do
+		if step == 32 then
+			signs = high
+		end
+		local negative = arshift(lshift(signs, 31), 31)
+		signs = rshift(signs, 1)
+		local j = readu8(f, positions + step)
+		local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))
+		local m, held, minus = 0, 0, 0
+		m = band(arshift(lshift(sel, 31), 31), spot)
+		held = bor(held, band(n0, m))
+		minus = bor(minus, band(s0, m))
+		n0 = bor(n0, m)
+		s0 = bxor(s0, band(bxor(s0, negative), m))
+		m = band(arshift(lshift(sel, 30), 31), spot)
+		held = bor(held, band(n1, m))
+		minus = bor(minus, band(s1, m))
+		n1 = bor(n1, m)
+		s1 = bxor(s1, band(bxor(s1, negative), m))
+		m = band(arshift(lshift(sel, 29), 31), spot)
+		held = bor(held, band(n2, m))
+		minus = bor(minus, band(s2, m))
+		n2 = bor(n2, m)
+		s2 = bxor(s2, band(bxor(s2, negative), m))
+		m = band(arshift(lshift(sel, 28), 31), spot)
+		held = bor(held, band(n3, m))
+		minus = bor(minus, band(s3, m))
+		n3 = bor(n3, m)
+		s3 = bxor(s3, band(bxor(s3, negative), m))
+		m = band(arshift(lshift(sel, 27), 31), spot)
+		held = bor(held, band(n4, m))
+		minus = bor(minus, band(s4, m))
+		n4 = bor(n4, m)
+		s4 = bxor(s4, band(bxor(s4, negative), m))
+		m = band(arshift(lshift(sel, 26), 31), spot)
+		held = bor(held, band(n5, m))
+		minus = bor(minus, band(s5, m))
+		n5 = bor(n5, m)
+		s5 = bxor(s5, band(bxor(s5, negative), m))
+		m = band(arshift(lshift(sel, 25), 31), spot)
+		held = bor(held, band(n6, m))
+		minus = bor(minus, band(s6, m))
+		n6 = bor(n6, m)
+		s6 = bxor(s6, band(bxor(s6, negative), m))
+		m = band(arshift(lshift(sel, 24), 31), spot)
+		held = bor(held, band(n7, m))
+		minus = bor(minus, band(s7, m))
+		n7 = bor(n7, m)
+		s7 = bxor(s7, band(bxor(s7, negative), m))
+		local i = 256 - tau + step
+		local slot = band(i, 31)
+		held = lshift(rshift(held, band(j, 31)), slot)
+		minus = lshift(rshift(minus, band(j, 31)), slot)
+		if i < 224 then
+			n6, s6 = bor(n6, held), bor(s6, minus)
+		else
+			n7, s7 = bor(n7, held), bor(s7, minus)
+		end
+	end
+	writeu32(f, base, n0)
+	writeu32(f, base + 4, s0)
+	writeu32(f, base + 8, n1)
+	writeu32(f, base + 12, s1)
+	writeu32(f, base + 16, n2)
+	writeu32(f, base + 20, s2)
+	writeu32(f, base + 24, n3)
+	writeu32(f, base + 28, s3)
+	writeu32(f, base + 32, n4)
+	writeu32(f, base + 36, s4)
+	writeu32(f, base + 40, n5)
+	writeu32(f, base + 44, s5)
+	writeu32(f, base + 48, n6)
+	writeu32(f, base + 52, s6)
+	writeu32(f, base + 56, n7)
+	writeu32(f, base + 60, s7)
+	-- Going down, no word is overwritten before it is read: 16 bits become 128 bytes.
+	for w = 15, 0, -1 do
+		local n, s =
+			readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2), readu16(f, base + band(w, 14) * 4 + band(w, 1) * 2 + 4)
+		local o = base + w * 128
+		writef64(f, o, band(n, 1) - 2 * band(s, 1))
+		writef64(f, o + 8, band(rshift(n, 1), 1) - 2 * band(rshift(s, 1), 1))
+		writef64(f, o + 16, band(rshift(n, 2), 1) - 2 * band(rshift(s, 2), 1))
+		writef64(f, o + 24, band(rshift(n, 3), 1) - 2 * band(rshift(s, 3), 1))
+		writef64(f, o + 32, band(rshift(n, 4), 1) - 2 * band(rshift(s, 4), 1))
+		writef64(f, o + 40, band(rshift(n, 5), 1) - 2 * band(rshift(s, 5), 1))
+		writef64(f, o + 48, band(rshift(n, 6), 1) - 2 * band(rshift(s, 6), 1))
+		writef64(f, o + 56, band(rshift(n, 7), 1) - 2 * band(rshift(s, 7), 1))
+		writef64(f, o + 64, band(rshift(n, 8), 1) - 2 * band(rshift(s, 8), 1))
+		writef64(f, o + 72, band(rshift(n, 9), 1) - 2 * band(rshift(s, 9), 1))
+		writef64(f, o + 80, band(rshift(n, 10), 1) - 2 * band(rshift(s, 10), 1))
+		writef64(f, o + 88, band(rshift(n, 11), 1) - 2 * band(rshift(s, 11), 1))
+		writef64(f, o + 96, band(rshift(n, 12), 1) - 2 * band(rshift(s, 12), 1))
+		writef64(f, o + 104, band(rshift(n, 13), 1) - 2 * band(rshift(s, 13), 1))
+		writef64(f, o + 112, band(rshift(n, 14), 1) - 2 * band(rshift(s, 14), 1))
+		writef64(f, o + 120, rshift(n, 15) - 2 * rshift(s, 15))
+	end
+end
+
+-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64
+-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are
+-- complete, so each stage skips the words that can no longer reach them. Returns the first 32
+-- flags of the result: bit i tells whether more than i words were flagged.
+local function settle(f: buffer, base: number, count: number, needed: number): number
+	local flagsAt = base + 4 * count
+	local m0 = readu32(f, flagsAt)
+	local m1 = readu32(f, flagsAt + 4)
+	local m2 = readu32(f, flagsAt + 8)
+	local m3 = readu32(f, flagsAt + 12)
+	-- Bit i of k: whether flag i - 1 is clear.
+	local k0 = lshift(bnot(m0), 1)
+	local k1 = bor(lshift(bnot(m1), 1), rshift(bnot(m0), 31))
+	local k2 = bor(lshift(bnot(m2), 1), rshift(bnot(m1), 31))
+	local k3 = bor(lshift(bnot(m3), 1), rshift(bnot(m2), 31))
+	local step = 1
+	while step < count do
+		-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i.
+		local p0 = bxor(k0, lshift(k0, 1))
+		p0 = bxor(p0, lshift(p0, 2))
+		p0 = bxor(p0, lshift(p0, 4))
+		p0 = bxor(p0, lshift(p0, 8))
+		p0 = bxor(p0, lshift(p0, 16))
+		local p1 = bxor(k1, lshift(k1, 1))
+		p1 = bxor(p1, lshift(p1, 2))
+		p1 = bxor(p1, lshift(p1, 4))
+		p1 = bxor(p1, lshift(p1, 8))
+		p1 = bxor(p1, lshift(p1, 16))
+		p1 = bxor(p1, arshift(p0, 31))
+		local p2 = bxor(k2, lshift(k2, 1))
+		p2 = bxor(p2, lshift(p2, 2))
+		p2 = bxor(p2, lshift(p2, 4))
+		p2 = bxor(p2, lshift(p2, 8))
+		p2 = bxor(p2, lshift(p2, 16))
+		p2 = bxor(p2, arshift(p1, 31))
+		local p3 = bxor(k3, lshift(k3, 1))
+		p3 = bxor(p3, lshift(p3, 2))
+		p3 = bxor(p3, lshift(p3, 4))
+		p3 = bxor(p3, lshift(p3, 8))
+		p3 = bxor(p3, lshift(p3, 16))
+		p3 = bxor(p3, arshift(p2, 31))
+		local v0 = band(p0, m0)
+		local v1 = band(p1, m1)
+		local v2 = band(p2, m2)
+		local v3 = band(p3, m3)
+		-- Bit i of d: whether word i takes word i + step.
+		local d0, d1, d2, d3
+		if step < 32 then
+			local back = 32 - step
+			d0 = bor(rshift(v0, step), lshift(v1, back))
+			d1 = bor(rshift(v1, step), lshift(v2, back))
+			d2 = bor(rshift(v2, step), lshift(v3, back))
+			d3 = rshift(v3, step)
+		elseif step == 32 then
+			d0, d1, d2, d3 = v1, v2, v3, 0
+		else
+			d0, d1, d2, d3 = v2, v3, 0, 0
+		end
+		m0 = bor(bxor(m0, v0), d0)
+		m1 = bor(bxor(m1, v1), d1)
+		m2 = bor(bxor(m2, v2), d2)
+		m3 = bor(bxor(m3, v3), d3)
+		k0 = band(k0, bnot(p0))
+		k1 = band(k1, bnot(p1))
+		k2 = band(k2, bnot(p2))
+		k3 = band(k3, bnot(p3))
+		writeu32(f, flagsAt, d0)
+		writeu32(f, flagsAt + 4, d1)
+		writeu32(f, flagsAt + 8, d2)
+		writeu32(f, flagsAt + 12, d3)
+		local ahead = 4 * step
+		local stop = 4 * math.min(count - step, count - 2 * step + needed)
+		for at = 0, stop - 1, 32 do
+			local to = base + at
+			local from = to + ahead
+			local d = readu8(f, flagsAt + rshift(at, 5))
+			do
+				local here = readu32(f, to)
+				local take = arshift(lshift(d, 31), 31)
+				writeu32(f, to, bxor(here, band(bxor(here, readu32(f, from)), take)))
+			end
+			do
+				local here = readu32(f, to + 4)
+				local take = arshift(lshift(d, 30), 31)
+				writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, from + 4)), take)))
+			end
+			do
+				local here = readu32(f, to + 8)
+				local take = arshift(lshift(d, 29), 31)
+				writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, from + 8)), take)))
+			end
+			do
+				local here = readu32(f, to + 12)
+				local take = arshift(lshift(d, 28), 31)
+				writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, from + 12)), take)))
+			end
+			do
+				local here = readu32(f, to + 16)
+				local take = arshift(lshift(d, 27), 31)
+				writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, from + 16)), take)))
+			end
+			do
+				local here = readu32(f, to + 20)
+				local take = arshift(lshift(d, 26), 31)
+				writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, from + 20)), take)))
+			end
+			do
+				local here = readu32(f, to + 24)
+				local take = arshift(lshift(d, 25), 31)
+				writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, from + 24)), take)))
+			end
+			do
+				local here = readu32(f, to + 28)
+				local take = arshift(lshift(d, 24), 31)
+				writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, from + 28)), take)))
+			end
+		end
+		step *= 2
+	end
+	return m0
+end
+
+-- Replaces the 32 words of nibbles z at f[base] by the 256 coefficients 2 - (z mod 5), and writes
+-- BitPack of them, 3 bits each, to out[at]. Going down, no word is overwritten before it is read.
+local function spreadEta2(f: buffer, base: number, out: buffer, at: number)
+	for w = 31, 0, -1 do
+		local x = readu32(f, base + w * 4)
+		-- floor(z / 5) = floor(13 z / 64) for z below 15, in four byte lanes at a time.
+		local even, odd = band(x, 0x0f0f0f0f), band(rshift(x, 4), 0x0f0f0f0f)
+		even -= band(rshift(even * 13, 6), 0x03030303) * 5
+		odd -= band(rshift(odd * 13, 6), 0x03030303) * 5
+		x = bor(even, lshift(odd, 4))
+		local y = bor(band(x, 0x07070707), band(rshift(x, 1), 0x38383838))
+		y = bor(band(y, 0x003f003f), band(rshift(y, 2), 0x0fc00fc0))
+		writeu16(out, at + w * 3, bor(band(y, 0xfff), rshift(band(y, 0x000f0000), 4)))
+		writeu8(out, at + w * 3 + 2, rshift(y, 20))
+		local o = base + w * 64
+		writef64(f, o, 2 - band(x, 15))
+		writef64(f, o + 8, 2 - band(rshift(x, 4), 15))
+		writef64(f, o + 16, 2 - band(rshift(x, 8), 15))
+		writef64(f, o + 24, 2 - band(rshift(x, 12), 15))
+		writef64(f, o + 32, 2 - band(rshift(x, 16), 15))
+		writef64(f, o + 40, 2 - band(rshift(x, 20), 15))
+		writef64(f, o + 48, 2 - band(rshift(x, 24), 15))
+		writef64(f, o + 56, 2 - rshift(x, 28))
+	end
+end
+
+-- Replaces the 32 words of nibbles z at f[base] by the 256 coefficients 4 - z, and writes
+-- BitPack of them, 4 bits each, to out[at]. Going down, no word is overwritten before it is read.
+local function spreadEta4(f: buffer, base: number, out: buffer, at: number)
+	for w = 31, 0, -1 do
+		local x = readu32(f, base + w * 4)
+		writeu32(out, at + w * 4, x)
+		local o = base + w * 64
+		writef64(f, o, 4 - band(x, 15))
+		writef64(f, o + 8, 4 - band(rshift(x, 4), 15))
+		writef64(f, o + 16, 4 - band(rshift(x, 8), 15))
+		writef64(f, o + 24, 4 - band(rshift(x, 12), 15))
+		writef64(f, o + 32, 4 - band(rshift(x, 16), 15))
+		writef64(f, o + 40, 4 - band(rshift(x, 20), 15))
+		writef64(f, o + 48, 4 - band(rshift(x, 24), 15))
+		writef64(f, o + 56, 4 - rshift(x, 28))
 	end
 end
 
@@ -1444,21 +2887,21 @@ local function pack(bits: number, out: buffer, at: number, f: buffer, base: numb
 	end
 end
 
-local function unpack(bits: number, f: buffer, base: number, data: buffer, at: number, offset: number, sign: number)
+local function unpack(bits: number, f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)
 	if bits == 3 then
-		unpack3(f, base, data, at, offset, sign)
+		unpack3(f, base, data, at, offset, scale)
 	elseif bits == 4 then
-		unpack4(f, base, data, at, offset, sign)
+		unpack4(f, base, data, at, offset, scale)
 	elseif bits == 6 then
-		unpack6(f, base, data, at, offset, sign)
+		unpack6(f, base, data, at, offset, scale)
 	elseif bits == 10 then
-		unpack10(f, base, data, at, offset, sign)
+		unpack10(f, base, data, at, offset, scale)
 	elseif bits == 13 then
-		unpack13(f, base, data, at, offset, sign)
+		unpack13(f, base, data, at, offset, scale)
 	elseif bits == 18 then
-		unpack18(f, base, data, at, offset, sign)
+		unpack18(f, base, data, at, offset, scale)
 	else
-		unpack20(f, base, data, at, offset, sign)
+		unpack20(f, base, data, at, offset, scale)
 	end
 end
 -- END GENERATED
@@ -1530,67 +2973,6 @@ local ML_DSA_87 = parameters("mldsa87", 8, 7, 2, 60, 2 ^ 19, (Q - 1) / 32, 75, 2
 
 -- Arithmetic ---------------------------------------------------------------------------------
 
--- out = a * b, coefficient by coefficient in the NTT domain.
-local function multiply(out: buffer, outAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
-	for o = 0, POLY - 8, 8 do
-		writef64(out, outAt + o, readf64(a, aAt + o) * readf64(b, bAt + o))
-	end
-end
-
--- acc += a * b, coefficient by coefficient in the NTT domain. With reduced inputs below 2^23,
--- each product is below 2^46, so a row of up to seven stays below the 2^49 `intt` accepts.
-local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
-	for o = 0, POLY - 8, 8 do
-		writef64(acc, accAt + o, readf64(acc, accAt + o) + readf64(a, aAt + o) * readf64(b, bAt + o))
-	end
-end
-
--- One row of A * vec in the NTT domain, for l in { 4, 5, 7 }. Same 2^49 bound as multiplyAdd.
-local function matrixRow(work: buffer, row: number, aRow: number, vec: number, l: number)
-	if l == 4 then
-		for o = 0, POLY - 8, 8 do
-			writef64(
-				work,
-				row + o,
-				readf64(work, aRow + o) * readf64(work, vec + o)
-					+ readf64(work, aRow + 2048 + o) * readf64(work, vec + 2048 + o)
-					+ readf64(work, aRow + 4096 + o) * readf64(work, vec + 4096 + o)
-					+ readf64(work, aRow + 6144 + o) * readf64(work, vec + 6144 + o)
-			)
-		end
-	elseif l == 5 then
-		for o = 0, POLY - 8, 8 do
-			writef64(
-				work,
-				row + o,
-				readf64(work, aRow + o) * readf64(work, vec + o)
-					+ readf64(work, aRow + 2048 + o) * readf64(work, vec + 2048 + o)
-					+ readf64(work, aRow + 4096 + o) * readf64(work, vec + 4096 + o)
-					+ readf64(work, aRow + 6144 + o) * readf64(work, vec + 6144 + o)
-					+ readf64(work, aRow + 8192 + o) * readf64(work, vec + 8192 + o)
-			)
-		end
-	else
-		for o = 0, POLY - 8, 8 do
-			writef64(
-				work,
-				row + o,
-				readf64(work, aRow + o) * readf64(work, vec + o)
-					+ readf64(work, aRow + 2048 + o) * readf64(work, vec + 2048 + o)
-					+ readf64(work, aRow + 4096 + o) * readf64(work, vec + 4096 + o)
-					+ readf64(work, aRow + 6144 + o) * readf64(work, vec + 6144 + o)
-					+ readf64(work, aRow + 8192 + o) * readf64(work, vec + 8192 + o)
-					+ readf64(work, aRow + 10240 + o) * readf64(work, vec + 10240 + o)
-					+ readf64(work, aRow + 12288 + o) * readf64(work, vec + 12288 + o)
-			)
-		end
-	end
-end
-
--- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, whose entries are 32-bit
--- floats, 1,024 bytes a polynomial, for l in { 4, 5, 7 }. The same sums as `verify` makes
--- without a prepared key, so the same 2^49 bound holds and every result is the same exact
--- integer.
 local function preparedRow(
 	work: buffer,
 	row: number,
@@ -1602,122 +2984,34 @@ local function preparedRow(
 	l: number
 )
 	if l == 4 then
-		for i = 0, 255 do
-			local o, a = i * 8, aRow + i * 4
-			local z = vec + o
-			writef64(
-				work,
-				row + o,
-				readf32(prepared, a) * readf64(work, z)
-					+ readf32(prepared, a + 1024) * readf64(work, z + 2048)
-					+ readf32(prepared, a + 2048) * readf64(work, z + 4096)
-					+ readf32(prepared, a + 3072) * readf64(work, z + 6144)
-					- readf64(work, c + o) * readf32(prepared, t1 + i * 4)
-			)
-		end
+		preparedRow4(work, row, vec, c, prepared, aRow, t1)
 	elseif l == 5 then
-		for i = 0, 255 do
-			local o, a = i * 8, aRow + i * 4
-			local z = vec + o
-			writef64(
-				work,
-				row + o,
-				readf32(prepared, a) * readf64(work, z)
-					+ readf32(prepared, a + 1024) * readf64(work, z + 2048)
-					+ readf32(prepared, a + 2048) * readf64(work, z + 4096)
-					+ readf32(prepared, a + 3072) * readf64(work, z + 6144)
-					+ readf32(prepared, a + 4096) * readf64(work, z + 8192)
-					- readf64(work, c + o) * readf32(prepared, t1 + i * 4)
-			)
-		end
+		preparedRow5(work, row, vec, c, prepared, aRow, t1)
 	else
-		for i = 0, 255 do
-			local o, a = i * 8, aRow + i * 4
-			local z = vec + o
-			writef64(
-				work,
-				row + o,
-				readf32(prepared, a) * readf64(work, z)
-					+ readf32(prepared, a + 1024) * readf64(work, z + 2048)
-					+ readf32(prepared, a + 2048) * readf64(work, z + 4096)
-					+ readf32(prepared, a + 3072) * readf64(work, z + 6144)
-					+ readf32(prepared, a + 4096) * readf64(work, z + 8192)
-					+ readf32(prepared, a + 5120) * readf64(work, z + 10240)
-					+ readf32(prepared, a + 6144) * readf64(work, z + 12288)
-					- readf64(work, c + o) * readf32(prepared, t1 + i * 4)
-			)
-		end
+		preparedRow7(work, row, vec, c, prepared, aRow, t1)
 	end
 end
 
--- Whether any coefficient of the `count` polynomials from `base` has magnitude `bound` or more.
--- Accumulates without branching, so only the answer depends on the values.
-local function exceeds(f: buffer, base: number, count: number, bound: number): number
-	local flag = 0
-	for o = base, base + count * POLY - 8, 8 do
-		flag = bor(flag, rshift(bound - 1 - math.abs(readf64(f, o)), 31))
-	end
-	return flag
-end
-
--- The canonical residue in [0, q) of a centered one.
-local function canonical(x: number): number
-	return x + band(arshift(x, 31), Q)
-end
-
--- Algorithm 36, Decompose, gives r1 = HighBits(r) and r0 = LowBits(r). The quotient by
--- 2 gamma2 comes from multiplying and shifting, and the arithmetic spec checks every residue.
-
--- HighBits (r1) of every coefficient of a centered polynomial at f[from], written to g[to],
--- with the choice of gamma2 outside the loop.
-local function highBits(g: buffer, to: number, f: buffer, from: number, gamma2: number)
+-- Decompose with the choice of gamma2 outside the loop.
+local function decompose(f: buffer, base: number, out: buffer, at: number, gamma2: number)
 	if gamma2 == 261888 then
-		for o = 0, POLY - 8, 8 do
-			local x = readf64(f, from + o)
-			local r = x + band(arshift(x, 31), Q)
-			writef64(g, to + o, band(rshift(rshift(r + 127, 7) * 1025 + 2097152, 22), 15))
-		end
+		decompose32(f, base, out, at)
 	else
-		for o = 0, POLY - 8, 8 do
-			local x = readf64(f, from + o)
-			local r = x + band(arshift(x, 31), Q)
-			local r1 = rshift(rshift(r + 127, 7) * 11275 + 8388608, 24)
-			writef64(g, to + o, bxor(r1, band(arshift(43 - r1, 31), r1)))
-		end
-	end
-end
-
--- LowBits (r0) of every coefficient of a centered polynomial at f[from], written to g[to].
-local function lowBits(g: buffer, to: number, f: buffer, from: number, gamma2: number)
-	if gamma2 == 261888 then
-		for o = 0, POLY - 8, 8 do
-			local x = readf64(f, from + o)
-			local r = x + band(arshift(x, 31), Q)
-			local r0 = r - band(rshift(rshift(r + 127, 7) * 1025 + 2097152, 22), 15) * 523776
-			writef64(g, to + o, r0 - band(arshift(4190208 - r0, 31), Q))
-		end
-	else
-		for o = 0, POLY - 8, 8 do
-			local x = readf64(f, from + o)
-			local r = x + band(arshift(x, 31), Q)
-			local r1 = rshift(rshift(r + 127, 7) * 11275 + 8388608, 24)
-			local r0 = r - bxor(r1, band(arshift(43 - r1, 31), r1)) * 190464
-			writef64(g, to + o, r0 - band(arshift(4190208 - r0, 31), Q))
-		end
+		decompose88(f, base, out, at)
 	end
 end
 
 -- Sampling -----------------------------------------------------------------------------------
 
--- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r). Public data only. Each group of
+-- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r), with rho already in MATRIX_INPUT. Public
+-- data only. Each group of
 -- 24 bytes gives eight 23-bit candidates from six words. Every candidate is written, and
 -- the output advances only past one below q, so a rejected one is overwritten. The count is
 -- tested once per group, so up to seven coefficients land past the polynomial: callers leave
 -- SAMPLE_SLACK bytes after it, which they overwrite or wipe later.
 local SAMPLE_SLACK = 7 * 8
-local function rejNttPoly(f: buffer, base: number, rho: buffer, rhoAt: number, s: number, r: number)
+local function rejNttPoly(f: buffer, base: number, s: number, r: number)
 	local input, state, block = MATRIX_INPUT, XOF_STATE, BLOCK128
-	buffer.copy(input, 0, rho, rhoAt, 32)
 	writeu8(input, 32, s)
 	writeu8(input, 33, r)
 	xofStart(state, input, 168, 0x1f)
@@ -1758,107 +3052,48 @@ local function rejNttPoly(f: buffer, base: number, rho: buffer, rhoAt: number, s
 			end
 		end
 	end
-	xofWipe(state)
-	buffer.fill(block, 0, 0)
-	buffer.fill(input, 0, 0)
 end
 
--- Stable compaction in pairs of 16-bit lanes. Above each payload are the
--- bits of its number of preceding holes. Move left by that distance, low
--- bit first. After stride d the destination is rank + 2d * floor(holes / (2d)).
--- These destinations are strictly increasing with rank. A pair of isolated
--- bits times 65535 expands to independent masks (at most 0xffffffff).
--- Every pass reads and writes the same offsets whatever the lanes hold.
-local function compact(words: buffer, count: number, shift: number, needed: number)
-	local step = 2
-	while step < count * 2 do
-		-- Later moves are multiples of 2 * step bytes. Skip the final suffix
-		-- that cannot reach the requested prefix. All bounds are public.
-		local stop = count * 2 - math.max(0, 2 * step - needed * 2)
-		if step >= 4 and step <= 16 then
-			-- The word read as `nextWord` at `at` is the one at `at + step`, unchanged until
-			-- that iteration writes it. Walk each residue class in order and carry it with its
-			-- mask. Interpreted this saves a read and a mask a word; native code gains only
-			-- for short steps.
-			for start = 0, step - 4, 4 do
-				local here = readu32(words, start)
-				local leave = band(rshift(here, shift), 0x10001) * 65535
-				for at = start, stop - 4, step do
-					local nextWord = readu32(words, at + step)
-					local take = band(rshift(nextWord, shift), 0x10001) * 65535
-					writeu32(words, at, bor(band(here, bnot(leave)), band(nextWord, take)))
-					here, leave = nextWord, take
-				end
-			end
-		else
-			for at = 0, stop - 4, 4 do
-				local here = readu32(words, at)
-				local nextWord = readu32(words, at + step)
-				local leave = band(rshift(here, shift), 0x10001) * 65535
-				local take = band(rshift(nextWord, shift), 0x10001) * 65535
-				writeu32(words, at, bor(band(here, bnot(leave)), band(nextWord, take)))
-			end
-		end
-		step *= 2
-		shift += 1
-	end
+-- Clears what `rejNttPoly` leaves behind, once an operation has sampled its last entry.
+local function wipeMatrixScratch()
+	xofWipe(XOF_STATE)
+	buffer.fill(BLOCK128, 0, 0)
+	buffer.fill(MATRIX_INPUT, 0, 0)
 end
 
--- Algorithm 31. Take 512 bytes (Appendix C requires at least 481). Each byte gives two
--- candidates, written as one word of two lanes: the hole count (i - kept) above six bits of
--- value + 16, or zero when rejected.
-local function rejBoundedPoly(f: buffer, base: number, seed: buffer, seedAt: number, index: number, eta: number)
-	local input, state, block = SEED_INPUT, XOF_STATE, BLOCK256
+-- Algorithm 31, RejBoundedPoly: 256 coefficients at f[base], and BitPack of them at out[at].
+-- Takes 512 bytes (Appendix C requires at least 481) and returns 1 if fewer than 256 of their
+-- nibbles were accepted, otherwise 0. The steps and offsets are the same whatever they hold.
+local function rejBoundedPoly(
+	f: buffer,
+	base: number,
+	out: buffer,
+	at: number,
+	seed: buffer,
+	seedAt: number,
+	index: number,
+	eta: number
+): number
+	local input = SEED_INPUT
 	buffer.copy(input, 0, seed, seedAt, 64)
 	writeu8(input, 64, band(index, 255))
 	writeu8(input, 65, rshift(index, 8))
-	xofStart(state, input, 136, 0x1f)
-	local words = buffer.create((1024 + 512) * 2)
-	local kept = 0
-	for b = 0, 3 do
-		xofSqueeze(state, block, b == 0)
-		local i = b * 272
-		local last = if b == 3 then 103 else 135
-		if eta == 2 then
-			-- value = 2 - (z mod 5), with z mod 5 = z - 5 floor(z / 5) for z below 15.
-			for o = 0, last do
-				local byte = readu8(block, o)
-				local z0, z1 = band(byte, 15), rshift(byte, 4)
-				local value0 = 2 - z0 + 5 * rshift(z0 * 205, 10)
-				local value1 = 2 - z1 + 5 * rshift(z1 * 205, 10)
-				local live0 = arshift(z0 - 15, 31)
-				local lane0 = band(live0, (i - kept) * 64 + value0 + 16)
-				kept -= live0
-				local live1 = arshift(z1 - 15, 31)
-				local lane1 = band(live1, (i + 1 - kept) * 64 + value1 + 16)
-				kept -= live1
-				writeu32(words, i * 2, lane0 + lane1 * 65536)
-				i += 2
-			end
-		else
-			for o = 0, last do
-				local byte = readu8(block, o)
-				local z0, z1 = band(byte, 15), rshift(byte, 4)
-				local live0 = arshift(z0 - 9, 31)
-				local lane0 = band(live0, (i - kept) * 64 + 4 - z0 + 16)
-				kept -= live0
-				local live1 = arshift(z1 - 9, 31)
-				local lane1 = band(live1, (i + 1 - kept) * 64 + 4 - z1 + 16)
-				kept -= live1
-				writeu32(words, i * 2, lane0 + lane1 * 65536)
-				i += 2
-			end
-		end
+	local bytes = shake256(input, 512)
+	local first
+	if eta == 2 then
+		gatherEta2(f, base, bytes)
+		first = settle(f, base, 128, 32)
+		spreadEta2(f, base, out, at)
+	else
+		gatherEta4(f, base, bytes)
+		first = settle(f, base, 128, 32)
+		spreadEta4(f, base, out, at)
 	end
-	compact(words, 1024, 6, 256)
-	for i = 0, 255 do
-		writef64(f, base + i * 8, band(readu8(words, i * 2), 63) - 16)
-	end
-	buffer.fill(words, 0, 0)
-	-- keyPair immediately runs rejNttPoly on XOF_STATE, which overwrites and wipes it.
-	buffer.fill(block, 0, 0)
+	buffer.fill(bytes, 0, 0)
 	buffer.fill(input, 0, 0)
-	return rshift(kept - 256, 31)
+	-- 32 full words of eight nibbles, or not.
+	local missing = bnot(first)
+	return rshift(bor(missing, -missing), 31)
 end
 
 -- Algorithm 34, ExpandMask: y[r] = BitUnpack(SHAKE256(seed || (kappa + r)), gamma1 - 1, gamma1).
@@ -1876,209 +3111,54 @@ local function expandMask(set: Set, y: buffer, yAt: number, seed: buffer, kappa:
 	buffer.fill(input, 0, 0)
 end
 
--- Algorithm 29, SampleInBall: tau coefficients of +-1 from SHAKE256(challenge). When
--- `private`, as in signing, the challenge is built as 256 signed two-bit fields in 16 local
--- words, and each step reads and writes all 16 with masks instead of indexing by the sampled
--- position, with fixed work. Only the slot i written next is chosen by a branch, and i is the
--- loop counter. Verification has only public data and indexes directly, expecting
--- c[cAt .. cAt + POLY) to be zero.
-local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: number, private: boolean)
+-- Algorithm 29, SampleInBall: tau coefficients of +-1 from SHAKE256(challenge), which gives
+-- eight bytes of sign bits and then 256 candidates. When `private`, as in signing, the accepted
+-- positions are gathered as RejBoundedPoly's nibbles are and the swaps done with masks, all with
+-- fixed work and offsets. Verification has only public data, so it stops at the last position it
+-- needs and indexes directly, expecting c[cAt .. cAt + POLY) to be zero.
+local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: number, private: boolean): boolean
+	if private then
+		local bytes = shake256(challenge, 264)
+		local low, high = readu32(bytes, 0), readu32(bytes, 4)
+		local limit = gatherPositions(c, cAt, bytes, tau)
+		buffer.fill(bytes, 0, 0)
+		settle(c, cAt, 64, rshift(tau + 3, 2))
+		place(c, cAt, cAt + band(-tau, 3), tau, low, high)
+		return limit > 256
+	end
 	local state, block = XOF_STATE, BLOCK256
 	xofStart(state, challenge, 136, 0x1f)
-	xofSqueeze(state, block, true)
-	local low, high = readu32(block, 0), readu32(block, 4)
-	-- Two blocks supply the sign bits and 256 candidates. Once tau have
-	-- been accepted, any extra positions are ignored.
-	local positions = buffer.create((256 + 128) * 2)
-	local kept = 0
+	local signs, high = 0, 0
+	local i = 256 - tau
 	for b = 0, 1 do
-		if b > 0 then
-			xofSqueeze(state, block, false)
+		xofSqueezePublic(state, block, b == 0)
+		if b == 0 then
+			signs, high = readu32(block, 0), readu32(block, 4)
 		end
 		for o = if b == 0 then 8 else 0, if b == 0 then 135 else 127 do
 			local j = readu8(block, o)
-			local i = b * 136 + o - 8
-			local live = arshift(j - (257 - tau + kept), 31)
-			buffer.writeu16(positions, i * 2, band(live, (i - kept) * 256 + j))
-			kept += band(live, 1)
-		end
-	end
-	compact(positions, 256, 8, 60)
-	if private then
-		local w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15 =
-			0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
-		for i = 256 - tau, 255 do
-			local j = readu8(positions, (i + tau - 256) * 2)
-			local bit = i + tau - 256
-			local sign = 1 - 2 * band(rshift(if bit < 32 then low else high, band(bit, 31)), 1)
-			-- c_j moves to c_i, then c_j becomes the sign. Two-bit fields encode -1 as 3.
-			-- Bit q of `sel` is set for the word holding c_j; shifting it to bit 31 and back
-			-- gives a mask for word q.
-			local signBits = band(sign, 3)
-			local shift = lshift(band(j, 15), 1)
-			local fieldMask = lshift(3, shift)
-			local placed = lshift(signBits, shift)
-			local sel = lshift(1, rshift(j, 4))
-			local picked, m = 0, 0
-			m = band(arshift(lshift(sel, 31), 31), fieldMask)
-			picked = bor(picked, band(w0, m))
-			w0 = bxor(w0, band(bxor(w0, placed), m))
-			m = band(arshift(lshift(sel, 30), 31), fieldMask)
-			picked = bor(picked, band(w1, m))
-			w1 = bxor(w1, band(bxor(w1, placed), m))
-			m = band(arshift(lshift(sel, 29), 31), fieldMask)
-			picked = bor(picked, band(w2, m))
-			w2 = bxor(w2, band(bxor(w2, placed), m))
-			m = band(arshift(lshift(sel, 28), 31), fieldMask)
-			picked = bor(picked, band(w3, m))
-			w3 = bxor(w3, band(bxor(w3, placed), m))
-			m = band(arshift(lshift(sel, 27), 31), fieldMask)
-			picked = bor(picked, band(w4, m))
-			w4 = bxor(w4, band(bxor(w4, placed), m))
-			m = band(arshift(lshift(sel, 26), 31), fieldMask)
-			picked = bor(picked, band(w5, m))
-			w5 = bxor(w5, band(bxor(w5, placed), m))
-			m = band(arshift(lshift(sel, 25), 31), fieldMask)
-			picked = bor(picked, band(w6, m))
-			w6 = bxor(w6, band(bxor(w6, placed), m))
-			m = band(arshift(lshift(sel, 24), 31), fieldMask)
-			picked = bor(picked, band(w7, m))
-			w7 = bxor(w7, band(bxor(w7, placed), m))
-			m = band(arshift(lshift(sel, 23), 31), fieldMask)
-			picked = bor(picked, band(w8, m))
-			w8 = bxor(w8, band(bxor(w8, placed), m))
-			m = band(arshift(lshift(sel, 22), 31), fieldMask)
-			picked = bor(picked, band(w9, m))
-			w9 = bxor(w9, band(bxor(w9, placed), m))
-			m = band(arshift(lshift(sel, 21), 31), fieldMask)
-			picked = bor(picked, band(w10, m))
-			w10 = bxor(w10, band(bxor(w10, placed), m))
-			m = band(arshift(lshift(sel, 20), 31), fieldMask)
-			picked = bor(picked, band(w11, m))
-			w11 = bxor(w11, band(bxor(w11, placed), m))
-			m = band(arshift(lshift(sel, 19), 31), fieldMask)
-			picked = bor(picked, band(w12, m))
-			w12 = bxor(w12, band(bxor(w12, placed), m))
-			m = band(arshift(lshift(sel, 18), 31), fieldMask)
-			picked = bor(picked, band(w13, m))
-			w13 = bxor(w13, band(bxor(w13, placed), m))
-			m = band(arshift(lshift(sel, 17), 31), fieldMask)
-			picked = bor(picked, band(w14, m))
-			w14 = bxor(w14, band(bxor(w14, placed), m))
-			m = band(arshift(lshift(sel, 16), 31), fieldMask)
-			picked = bor(picked, band(w15, m))
-			w15 = bxor(w15, band(bxor(w15, placed), m))
-			picked = rshift(picked, shift)
-			local d = i - j
-			local same = 1 - rshift(bor(d, -d), 31)
-			local value = picked + same * (signBits - picked)
-			local iw, is = rshift(i, 4), lshift(band(i, 15), 1)
-			local keep, put = bnot(lshift(3, is)), lshift(value, is)
-			if iw == 0 then
-				w0 = bor(band(w0, keep), put)
-			elseif iw == 1 then
-				w1 = bor(band(w1, keep), put)
-			elseif iw == 2 then
-				w2 = bor(band(w2, keep), put)
-			elseif iw == 3 then
-				w3 = bor(band(w3, keep), put)
-			elseif iw == 4 then
-				w4 = bor(band(w4, keep), put)
-			elseif iw == 5 then
-				w5 = bor(band(w5, keep), put)
-			elseif iw == 6 then
-				w6 = bor(band(w6, keep), put)
-			elseif iw == 7 then
-				w7 = bor(band(w7, keep), put)
-			elseif iw == 8 then
-				w8 = bor(band(w8, keep), put)
-			elseif iw == 9 then
-				w9 = bor(band(w9, keep), put)
-			elseif iw == 10 then
-				w10 = bor(band(w10, keep), put)
-			elseif iw == 11 then
-				w11 = bor(band(w11, keep), put)
-			elseif iw == 12 then
-				w12 = bor(band(w12, keep), put)
-			elseif iw == 13 then
-				w13 = bor(band(w13, keep), put)
-			elseif iw == 14 then
-				w14 = bor(band(w14, keep), put)
-			elseif iw == 15 then
-				w15 = bor(band(w15, keep), put)
+			if j <= i then
+				writef64(c, cAt + i * 8, readf64(c, cAt + j * 8))
+				writef64(c, cAt + j * 8, 1 - 2 * band(signs, 1))
+				signs = rshift(signs, 1)
+				i += 1
+				if i == 288 - tau then
+					signs = high
+				elseif i == 256 then
+					break
+				end
 			end
 		end
-		for f = 0, 15 do
-			writef64(c, cAt + 0 + f * 8, bxor(band(rshift(w0, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 128 + f * 8, bxor(band(rshift(w1, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 256 + f * 8, bxor(band(rshift(w2, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 384 + f * 8, bxor(band(rshift(w3, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 512 + f * 8, bxor(band(rshift(w4, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 640 + f * 8, bxor(band(rshift(w5, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 768 + f * 8, bxor(band(rshift(w6, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 896 + f * 8, bxor(band(rshift(w7, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1024 + f * 8, bxor(band(rshift(w8, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1152 + f * 8, bxor(band(rshift(w9, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1280 + f * 8, bxor(band(rshift(w10, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1408 + f * 8, bxor(band(rshift(w11, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1536 + f * 8, bxor(band(rshift(w12, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1664 + f * 8, bxor(band(rshift(w13, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1792 + f * 8, bxor(band(rshift(w14, 2 * f), 3), 2) - 2)
-		end
-		for f = 0, 15 do
-			writef64(c, cAt + 1920 + f * 8, bxor(band(rshift(w15, 2 * f), 3), 2) - 2)
-		end
-	else
-		for i = 256 - tau, 255 do
-			local j = readu8(positions, (i + tau - 256) * 2)
-			local bit = i + tau - 256
-			local sign = 1 - 2 * band(rshift(if bit < 32 then low else high, band(bit, 31)), 1)
-			writef64(c, cAt + i * 8, readf64(c, cAt + j * 8))
-			writef64(c, cAt + j * 8, sign)
+		if i == 256 then
+			break
 		end
 	end
-	buffer.fill(positions, 0, 0)
 	xofWipe(state)
 	buffer.fill(block, 0, 0)
-	return kept >= tau
+	return i == 256
 end
 
 -- Encodings ----------------------------------------------------------------------------------
-
--- Algorithm 28, w1Encode, of the k high parts in w1 (as canonical values) into out.
-local function w1Encode(set: Set, out: buffer, at: number, w1: buffer, w1At: number)
-	for i = 0, set.k - 1 do
-		pack(set.w1Bits, out, at + i * 32 * set.w1Bits, w1, w1At + i * POLY, 0, 1)
-	end
-end
 
 -- Algorithm 21, validate HintBitUnpack before using the sparse indices directly.
 -- Returns false for every malformed encoding. Public data only.
@@ -2107,14 +3187,30 @@ local function validHints(set: Set, data: buffer, at: number): boolean
 	return true
 end
 
--- Algorithm 20, HintBitPack, of an accepted signature's hints. They are published with it.
-local function hintPack(set: Set, out: buffer, at: number, h: buffer, hAt: number)
+-- The number of set bits in the `count` words at f[at].
+local function countBits(f: buffer, at: number, count: number): number
+	local total = 0
+	for o = at, at + 4 * count - 4, 4 do
+		local x = readu32(f, o)
+		x = bor(x - band(rshift(x, 1), 0x55555555), 0)
+		x = bor(band(x, 0x33333333) + band(rshift(x, 2), 0x33333333), 0)
+		x = band(x + rshift(x, 4), 0x0f0f0f0f)
+		total += rshift(x * 0x01010101, 24)
+	end
+	return total
+end
+
+-- Algorithm 20, HintBitPack, of an accepted signature's hints, a bit each from f[hAt]. They are
+-- published with it.
+local function hintPack(set: Set, out: buffer, at: number, f: buffer, hAt: number)
 	local omega = set.omega
 	local index = 0
 	for i = 0, set.k - 1 do
-		for j = 0, 255 do
-			if readf64(h, hAt + i * POLY + j * 8) ~= 0 then
-				writeu8(out, at + index, j)
+		for w = 0, 7 do
+			local bits = readu32(f, hAt + i * 32 + w * 4)
+			while bits ~= 0 do
+				writeu8(out, at + index, w * 32 + bit32.countrz(bits))
+				bits = band(bits, bits - 1)
 				index += 1
 			end
 		end
@@ -2158,18 +3254,25 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	-- s1 (l), NTT(s1) (l), s2 (k), the accumulator and one matrix entry.
 	local s1, s1Hat, s2 = 0, l * POLY, 2 * l * POLY
 	local acc, entry = (2 * l + k) * POLY, (2 * l + k + 1) * POLY
-	local work = buffer.create((2 * l + k + 2) * POLY + SAMPLE_SLACK)
+	local workSize = (2 * l + k + 2) * POLY + SAMPLE_SLACK
+	local work = workspace(workSize)
+	local pk = buffer.create(set.publicKeySize)
+	local sk = buffer.create(set.secretKeySize)
+	local etaSize = 32 * set.etaBits
+	local s1At = 128
+	local s2At = s1At + l * etaSize
+	local t0At = s2At + k * etaSize
 	local failed = 0
 	for r = 0, l - 1 do
-		failed += rejBoundedPoly(work, s1 + r * POLY, expanded, 32, r, eta)
+		failed += rejBoundedPoly(work, s1 + r * POLY, sk, s1At + r * etaSize, expanded, 32, r, eta)
 	end
 	for r = 0, k - 1 do
-		failed += rejBoundedPoly(work, s2 + r * POLY, expanded, 32, l + r, eta)
+		failed += rejBoundedPoly(work, s2 + r * POLY, sk, s2At + r * etaSize, expanded, 32, l + r, eta)
 	end
 	if failed ~= 0 then
-		xofWipe(XOF_STATE)
+		buffer.fill(sk, 0, 0)
 		buffer.fill(expanded, 0, 0)
-		buffer.fill(work, 0, 0)
+		buffer.fill(work, 0, 0, workSize)
 		return EMPTY, EMPTY
 	end
 	buffer.copy(work, s1Hat, work, s1, l * POLY)
@@ -2177,42 +3280,24 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		ntt(work, s1Hat + r * POLY)
 	end
 
-	local pk = buffer.create(set.publicKeySize)
-	local sk = buffer.create(set.secretKeySize)
 	buffer.copy(pk, 0, expanded, 0, 32)
 	buffer.copy(sk, 0, expanded, 0, 32)
 	buffer.copy(sk, 32, expanded, 96, 32)
-	local etaBits = set.etaBits
-	local s1At = 128
-	local s2At = s1At + l * 32 * etaBits
-	local t0At = s2At + k * 32 * etaBits
-	for r = 0, l - 1 do
-		pack(etaBits, sk, s1At + r * 32 * etaBits, work, s1 + r * POLY, eta, -1)
-	end
-	for r = 0, k - 1 do
-		pack(etaBits, sk, s2At + r * 32 * etaBits, work, s2 + r * POLY, eta, -1)
-	end
 
 	-- t = NTT^-1(A s1) + s2, one row at a time, then Power2Round into t1 and t0.
+	buffer.copy(MATRIX_INPUT, 0, expanded, 0, 32)
 	for i = 0, k - 1 do
-		rejNttPoly(work, entry, expanded, 0, 0, i)
-		multiply(work, acc, work, entry, work, s1Hat)
+		rejNttPoly(work, entry, 0, i)
+		multiply(work, acc, entry, s1Hat)
 		for j = 1, l - 1 do
-			rejNttPoly(work, entry, expanded, 0, j, i)
-			multiplyAdd(work, acc, work, entry, work, s1Hat + j * POLY)
+			rejNttPoly(work, entry, j, i)
+			multiplyAdd(work, acc, entry, s1Hat + j * POLY)
 		end
 		intt(work, acc)
-		for o = 0, POLY - 8, 8 do
-			local t = canonical(readf64(work, acc + o) + readf64(work, s2 + i * POLY + o))
-			t -= band(arshift(Q - 1 - t, 31), Q)
-			local t1 = rshift(t + 4095, 13)
-			writef64(work, acc + o, t1)
-			writef64(work, entry + o, t - lshift(t1, 13))
-		end
-		pack(10, pk, 32 + i * 320, work, acc, 0, 1)
-		pack(13, sk, t0At + i * 416, work, entry, 4096, -1)
+		power2Round(work, acc, s2 + i * POLY, pk, 32 + i * 320, sk, t0At + i * 416)
 	end
-	buffer.fill(work, 0, 0)
+	wipeMatrixScratch()
+	buffer.fill(work, 0, 0, workSize)
 
 	local tr = shake256(pk, 64)
 	buffer.copy(sk, 64, tr)
@@ -2225,20 +3310,23 @@ end
 -- A key that fails was damaged, since key generation never writes one. Accumulates without
 -- branching, so only the answer depends on the key.
 local function checkSecretKey(set: Set, sk: buffer): boolean
-	local bits, limit = set.etaBits, 2 * set.eta
-	local acc, held, o, flag = 0, 0, 128, 0
-	local mask = lshift(1, bits) - 1
-	for _ = 1, 256 * (set.k + set.l) do
-		while held < bits do
-			acc = bor(acc, lshift(readu8(sk, o), held))
-			held += 8
-			o += 1
+	local bad = 0
+	local count = set.k + set.l
+	if set.eta == 2 then
+		-- Three-bit fields above 4 have the top bit and another set. The last word read also
+		-- holds the first byte of t0, which the mask drops.
+		for o = 128, 128 + count * 96 - 3, 3 do
+			local x = readu32(sk, o)
+			bad = bor(bad, band(rshift(x, 2), bor(x, rshift(x, 1)), 0x249249))
 		end
-		flag = bor(flag, rshift(limit - band(acc, mask), 31))
-		acc = rshift(acc, bits)
-		held -= bits
+	else
+		-- Four-bit fields above 8.
+		for o = 128, 128 + count * 128 - 4, 4 do
+			local x = readu32(sk, o)
+			bad = bor(bad, band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111))
+		end
 	end
-	return flag == 0
+	return bad == 0
 end
 
 -- Signing (Algorithm 7) ----------------------------------------------------------------------
@@ -2253,35 +3341,42 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 	local s2At = s1At + l * 32 * etaBits
 	local t0At = s2At + k * 32 * etaBits
 
-	-- The matrix (k * l), NTT(s1) (l), NTT(s2) (k), NTT(t0) (k), y (l), NTT(y) (l), w (k),
-	-- the high parts of w (k), c (1), and one product. After the matrix
-	-- multiplication, yHat can hold z and each consumed w row can hold hints.
+	-- The matrix (k * l), the secrets' transform (k), NTT(t0) (k), y (l), NTT(y) (l), w (k), c (1),
+	-- one product, then a bit a hint. After the matrix multiplication, yHat can hold z.
 	local matrix = 0
-	local s1Hat = matrix + k * l * POLY
-	local s2Hat = s1Hat + l * POLY
-	local t0Hat = s2Hat + k * POLY
+	local sHat = matrix + k * l * POLY
+	local t0Hat = sHat + k * POLY
 	local y = t0Hat + k * POLY
 	local yHat = y + l * POLY
 	local w = yHat + l * POLY
-	local w1 = w + k * POLY
-	local c = w1 + k * POLY
-	local cs1, hints = yHat, w
-	local cs2 = c + POLY
-	local work = buffer.create(cs2 + POLY)
+	local c = w + k * POLY
+	local product = c + POLY
+	local hints = product + POLY
+	local z = yHat
+	local workSize = hints + k * 32
+	local work = workspace(workSize)
 
-	-- The matrix first: sampling its last entry runs into s1Hat, which is written next.
+	-- The matrix first: sampling its last entry runs into sHat, which is written next.
+	buffer.copy(MATRIX_INPUT, 0, sk, 0, 32)
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPoly(work, matrix + (i * l + j) * POLY, sk, 0, j, i)
+			rejNttPoly(work, matrix + (i * l + j) * POLY, j, i)
 		end
 	end
-	for r = 0, l - 1 do
-		unpack(etaBits, work, s1Hat + r * POLY, sk, s1At + r * 32 * etaBits, eta, -1)
-		ntt(work, s1Hat + r * POLY)
-	end
+	wipeMatrixScratch()
+	-- Row r of sHat is NTT(s1[r] + 1024 s2[r]), or NTT(s2[r]) when s1 has no such row.
 	for r = 0, k - 1 do
-		unpack(etaBits, work, s2Hat + r * POLY, sk, s2At + r * 32 * etaBits, eta, -1)
-		ntt(work, s2Hat + r * POLY)
+		local row = sHat + r * POLY
+		if r < l then
+			unpack(etaBits, work, row, sk, s2At + r * 32 * etaBits, 1024 * eta, -1024)
+			unpack(etaBits, work, product, sk, s1At + r * 32 * etaBits, eta, -1)
+			for o = 0, POLY - 8, 8 do
+				writef64(work, row + o, readf64(work, row + o) + readf64(work, product + o))
+			end
+		else
+			unpack(etaBits, work, row, sk, s2At + r * 32 * etaBits, eta, -1)
+		end
+		ntt(work, row)
 		unpack(13, work, t0Hat + r * POLY, sk, t0At + r * 416, 4096, -1)
 		ntt(work, t0Hat + r * POLY)
 	end
@@ -2296,9 +3391,12 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 	buffer.fill(seedInput, 0, 0)
 
 	local challengeSize = set.challengeSize
-	local w1Size = k * 32 * set.w1Bits
-	local challengeInput = buffer.create(64 + w1Size)
+	local w1Row = 32 * set.w1Bits
+	local challengeInput = buffer.create(64 + k * w1Row)
 	buffer.copy(challengeInput, 0, mu)
+	-- The largest |z|, and the largest |4 r0 - (r1 ~= 0)| of an |r0| below gamma2 - beta.
+	local zTop = gamma1 - beta - 1
+	local wTop = 4 * (gamma2 - beta) - 2
 	local signature = buffer.create(set.signatureSize)
 	local kappa = 0
 	while true do
@@ -2307,60 +3405,37 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 		for r = 0, l - 1 do
 			ntt(work, yHat + r * POLY)
 		end
-		-- w = NTT^-1(A y), and its high parts.
+		-- w = NTT^-1(A y), split into its high parts, packed for the hash, and its low parts.
 		for i = 0, k - 1 do
 			local row = w + i * POLY
 			matrixRow(work, row, matrix + i * l * POLY, yHat, l)
 			intt(work, row)
-			highBits(work, w1 + i * POLY, work, row, gamma2)
+			decompose(work, row, challengeInput, 64 + i * w1Row, gamma2)
 		end
-		w1Encode(set, challengeInput, 64, work, w1)
 		local challenge = shake256(challengeInput, challengeSize)
 		local sampled = sampleInBall(work, c, challenge, set.tau, true)
 		ntt(work, c)
-		-- Compute z and accumulate its norm check in the same pass.
-		local rejected = 0
-		for r = 0, l - 1 do
-			local at = cs1 + r * POLY
-			inttProduct(work, at, c, s1Hat + r * POLY)
-			for o = 0, POLY - 8, 8 do
-				local z = readf64(work, at + o) + readf64(work, y + r * POLY + o)
-				rejected = bor(rejected, rshift(gamma1 - beta - 1 - math.abs(z), 31))
-				writef64(work, at + o, z)
-			end
-		end
-		local count = 0
+		-- z, LowBits(w) - c s2 and the hints, with every norm check, whatever they find.
+		-- LowBits(w) - c s2 is below gamma2 - beta in magnitude exactly when
+		-- LowBits(w - c s2) is, and then the two are equal.
+		local flag = 0
 		for r = 0, k - 1 do
-			local at = hints + r * POLY
-			inttProduct(work, cs2, c, s2Hat + r * POLY)
-			for o = 0, POLY - 8, 8 do
-				local value = readf64(work, at + o) - readf64(work, cs2 + o)
-				value -= (value * QINV + ROUND - ROUND) * Q
-				writef64(work, cs2 + o, value)
+			local row = w + r * POLY
+			inttProduct(work, product, c, sHat + r * POLY)
+			if r < l then
+				flag = bor(flag, splitRow(work, product, y + r * POLY, z + r * POLY, row, zTop, wTop))
+			else
+				flag = bor(flag, subtractRow(work, product, row, wTop))
 			end
-			lowBits(work, cs2, work, cs2, gamma2)
-			inttProduct(work, at, c, t0Hat + r * POLY)
-			-- For accepted attempts |r0| < gamma2-beta and |cs2| <= beta,
-			-- so HighBits(w-cs2) equals w1. Adding ct0 changes that high
-			-- part exactly outside (-gamma2, gamma2], with -gamma2 also
-			-- included at high part zero (the q-1 wrap in Decompose).
-			for o = 0, POLY - 8, 8 do
-				local r0 = readf64(work, cs2 + o)
-				local ct0 = readf64(work, at + o)
-				rejected =
-					bor(rejected, rshift(gamma2 - beta - 1 - math.abs(r0), 31), rshift(gamma2 - 1 - math.abs(ct0), 31))
-				local plus = r0 + ct0
-				local nonzero = rshift(-readf64(work, w1 + r * POLY + o), 31)
-				local hint = bor(rshift(gamma2 - plus, 31), rshift(plus + gamma2 - nonzero, 31))
-				count += hint
-				writef64(work, at + o, hint)
-			end
+			inttProduct(work, product, c, t0Hat + r * POLY)
+			flag = bor(flag, hintRow(work, product, row, hints + r * 32, gamma2))
 		end
+		flag = bor(flag, set.omega - countBits(work, hints, k * 8))
 		local accepted = false
-		if sampled and rejected + rshift(set.omega - count, 31) == 0 then
+		if sampled and rshift(flag, 31) == 0 then
 			buffer.copy(signature, 0, challenge)
 			for r = 0, l - 1 do
-				pack(set.zBits, signature, challengeSize + r * 32 * set.zBits, work, cs1 + r * POLY, gamma1, -1)
+				pack(set.zBits, signature, challengeSize + r * 32 * set.zBits, work, z + r * POLY, gamma1, -1)
 			end
 			hintPack(set, signature, challengeSize + l * 32 * set.zBits, work, hints)
 			accepted = true
@@ -2375,7 +3450,7 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 		end
 		kappa += l
 	end
-	buffer.fill(work, 0, 0)
+	buffer.fill(work, 0, 0, workSize)
 	buffer.fill(seed, 0, 0)
 	buffer.fill(mu, 0, 0)
 	buffer.fill(challengeInput, 0, 0)
@@ -2406,13 +3481,14 @@ local function verify(
 	local t1 = c + POLY
 	local acc = t1 + POLY
 	local entry = acc + POLY
-	local work = buffer.create(entry + POLY + SAMPLE_SLACK)
+	local workSize = entry + POLY + SAMPLE_SLACK
+	local work = workspace(workSize)
 	local ok = false
 	if validHints(set, signature, hintAt) then
 		for r = 0, l - 1 do
 			unpack(set.zBits, work, z + r * POLY, signature, zAt + r * 32 * set.zBits, set.gamma1, -1)
 		end
-		if exceeds(work, z, l, set.gamma1 - set.beta) == 0 then
+		if rshift(exceeds(work, z, l, set.gamma1 - set.beta - 1), 31) == 0 then
 			for r = 0, l - 1 do
 				ntt(work, z + r * POLY)
 			end
@@ -2430,45 +3506,50 @@ local function verify(
 				mu = messageHash(tr, 0, message, context)
 				buffer.fill(tr, 0, 0)
 			end
-			local w1Size = k * 32 * set.w1Bits
-			local challengeInput = buffer.create(64 + w1Size)
+			local w1Bits = set.w1Bits
+			local challengeInput = buffer.create(64 + k * 32 * w1Bits)
 			buffer.copy(challengeInput, 0, mu)
 			buffer.fill(mu, 0, 0)
 			local gamma2, m = set.gamma2, set.m
 			local hintIndex = 0
+			if not prepared then
+				buffer.copy(MATRIX_INPUT, 0, pk, 0, 32)
+			end
 			for i = 0, k - 1 do
 				if prepared then
 					preparedRow(work, acc, z, c, prepared, i * l * 1024, (k * l + i) * 1024, l)
 				else
-					rejNttPoly(work, entry, pk, 0, 0, i)
-					multiply(work, acc, work, entry, work, z)
+					rejNttPoly(work, entry, 0, i)
+					multiply(work, acc, entry, z)
 					for j = 1, l - 1 do
-						rejNttPoly(work, entry, pk, 0, j, i)
-						multiplyAdd(work, acc, work, entry, work, z + j * POLY)
+						rejNttPoly(work, entry, j, i)
+						multiplyAdd(work, acc, entry, z + j * POLY)
 					end
 					unpack(10, work, t1, pk, 32 + i * 320, 0, 8192)
 					ntt(work, t1)
-					for o = 0, POLY - 8, 8 do
-						writef64(work, acc + o, readf64(work, acc + o) - readf64(work, c + o) * readf64(work, t1 + o))
-					end
+					multiplySubtract(work, acc, c, t1)
 				end
 				intt(work, acc)
-				-- Algorithm 40, UseHint, on public values.
-				highBits(work, entry, work, acc, gamma2)
+				local packed = 64 + i * 32 * w1Bits
+				decompose(work, acc, challengeInput, packed, gamma2)
+				-- Algorithm 40, UseHint, on public values. The low part r0 is positive exactly
+				-- when 4 r0 - (r1 ~= 0) is.
 				local stop = readu8(signature, hintAt + set.omega + i)
 				while hintIndex < stop do
-					local o = readu8(signature, hintAt + hintIndex) * 8
-					local r1 = readf64(work, entry + o)
-					local low = canonical(readf64(work, acc + o)) - r1 * (2 * gamma2)
-					if low > 0 and low <= 4190208 then
+					local j = readu8(signature, hintAt + hintIndex)
+					local place = packed * 8 + j * w1Bits
+					local r1 = buffer.readbits(challengeInput, place, w1Bits)
+					if readf64(work, acc + j * 8) > 0 then
 						r1 = if r1 == m - 1 then 0 else r1 + 1
 					else
 						r1 = if r1 == 0 then m - 1 else r1 - 1
 					end
-					writef64(work, entry + o, r1)
+					buffer.writebits(challengeInput, place, w1Bits, r1)
 					hintIndex += 1
 				end
-				pack(set.w1Bits, challengeInput, 64 + i * 32 * set.w1Bits, work, entry, 0, 1)
+			end
+			if not prepared then
+				wipeMatrixScratch()
 			end
 			local expected = shake256(challengeInput, challengeSize)
 			buffer.fill(challengeInput, 0, 0)
@@ -2480,7 +3561,7 @@ local function verify(
 			ok = sampled and difference == 0
 		end
 	end
-	buffer.fill(work, 0, 0)
+	buffer.fill(work, 0, 0, workSize)
 	return ok
 end
 
@@ -2491,7 +3572,9 @@ end
 local function prepare(set: Set, pk: buffer): buffer
 	local k, l = set.k, set.l
 	local prepared = buffer.create((k * l + k) * 1024 + 64)
-	local work = buffer.create(POLY + SAMPLE_SLACK)
+	local workSize = POLY + SAMPLE_SLACK
+	local work = workspace(workSize)
+	buffer.copy(MATRIX_INPUT, 0, pk, 0, 32)
 	local function store(at: number)
 		for i = 0, 255 do
 			writef32(prepared, at + i * 4, readf64(work, i * 8))
@@ -2499,16 +3582,17 @@ local function prepare(set: Set, pk: buffer): buffer
 	end
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPoly(work, 0, pk, 0, j, i)
+			rejNttPoly(work, 0, j, i)
 			store((i * l + j) * 1024)
 		end
 	end
+	wipeMatrixScratch()
 	for i = 0, k - 1 do
 		unpack(10, work, 0, pk, 32 + i * 320, 0, 8192)
 		ntt(work, 0)
 		store((k * l + i) * 1024)
 	end
-	buffer.fill(work, 0, 0)
+	buffer.fill(work, 0, 0, workSize)
 	local tr = shake256(pk, 64)
 	buffer.copy(prepared, (k * l + k) * 1024, tr)
 	buffer.fill(tr, 0, 0)
@@ -2749,8 +3833,7 @@ return table.freeze({
 	prepare = prepare,
 	create = create,
 	-- Only for the specs.
-	highBits = highBits,
-	lowBits = lowBits,
+	decompose = decompose,
 	ntt = function(f: buffer, base: number)
 		ntt(f, base)
 	end,
