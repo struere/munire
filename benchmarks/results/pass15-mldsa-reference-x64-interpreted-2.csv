@@ -1,0 +1,40 @@
+ML-DSA-44: 8 keys agree, signatures match and verify both ways, damage rejected by both
+ML-DSA-65: 8 keys agree, signatures match and verify both ways, damage rejected by both
+ML-DSA-87: 8 keys agree, signatures match and verify both ways, damage rejected by both
+set,operation,library,median_us,q1_us,q3_us
+ML-DSA-44,key generation,munire,4115.90,4093.90,4133.65
+ML-DSA-44,key generation,reference,5514.30,5479.55,5560.10
+ML-DSA-44,signing,munire,6592.50,6562.95,6653.65
+ML-DSA-44,signing,reference,10252.60,10095.25,10507.45
+ML-DSA-44,verification,munire,3221.30,3159.20,3297.35
+ML-DSA-44,verification,reference,5657.20,5323.85,5686.30
+ML-DSA-44,signing with kept key,munire,6552.30,6517.45,6687.15
+ML-DSA-44,signing with kept key,reference,5909.80,5887.20,5971.15
+ML-DSA-44,key preparation,munire,2573.30,2495.25,2611.05
+ML-DSA-44,key preparation,reference,4505.90,4398.85,4567.05
+ML-DSA-44,verification with kept key,munire,601.30,596.85,604.50
+ML-DSA-44,verification with kept key,reference,874.20,871.75,875.75
+ML-DSA-65,key generation,munire,6741.80,6714.45,6804.05
+ML-DSA-65,key generation,reference,9848.80,9825.40,9983.75
+ML-DSA-65,signing,munire,14824.00,14759.25,14910.70
+ML-DSA-65,signing,reference,22024.40,21919.55,22302.40
+ML-DSA-65,verification,munire,5230.50,5197.60,5248.70
+ML-DSA-65,verification,reference,9126.50,9064.25,9185.60
+ML-DSA-65,signing with kept key,munire,14858.60,14807.50,15044.40
+ML-DSA-65,signing with kept key,reference,14093.20,14061.75,14238.65
+ML-DSA-65,key preparation,munire,4528.90,4497.30,4558.70
+ML-DSA-65,key preparation,reference,8061.80,8023.05,8137.45
+ML-DSA-65,verification with kept key,munire,753.80,727.10,796.55
+ML-DSA-65,verification with kept key,reference,1035.70,1023.20,1077.55
+ML-DSA-87,key generation,munire,11516.10,11218.55,11629.55
+ML-DSA-87,key generation,reference,17026.60,16938.20,17276.15
+ML-DSA-87,signing,munire,16310.60,15854.90,16862.35
+ML-DSA-87,signing,reference,26742.60,26217.45,31969.25
+ML-DSA-87,verification,munire,9740.10,9706.65,9803.25
+ML-DSA-87,verification,reference,16957.50,16764.10,17233.85
+ML-DSA-87,signing with kept key,munire,15537.40,15083.35,15770.20
+ML-DSA-87,signing with kept key,reference,10398.70,10111.00,10634.90
+ML-DSA-87,key preparation,munire,8554.30,8395.00,8811.90
+ML-DSA-87,key preparation,reference,14913.60,14706.75,15522.40
+ML-DSA-87,verification with kept key,munire,1019.10,1013.20,1028.10
+ML-DSA-87,verification with kept key,reference,1343.70,1337.50,1349.15

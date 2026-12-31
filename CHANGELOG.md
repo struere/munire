@@ -4,7 +4,34 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
-Nothing yet.
+Every output is unchanged. Measured on Windows x64 (Core i7-12700F, Luau 0.751.0, pinned);
+see [Pass 15](benchmarks/PASS15.md).
+
+- ML-DSA is faster: in native code, key generation 2.1 to 2.5 times, signing 1.7 times and
+  verification 1.4 times; interpreted, 1.05 to 1.31 times. Private sampling still does fixed
+  work, now compacting inside registers. Native verification now leads rbx-cryptography
+  (1.04 to 1.06 times); key generation and signing still trail it (0.75 to 0.95 times).
+- ML-KEM is 1.34 to 1.48 times as fast in native code and 1.08 to 1.10 times interpreted.
+  Native encapsulation, decapsulation and the exchange now lead rbx-cryptography (1.02 to
+  1.18 times); key generation trails it slightly (0.91 to 0.94 times).
+- SHA-3, SHAKE and KMAC are 1.10 to 1.28 times as fast in native code, with a new buffer
+  kernel and unrolled absorption and output. ML-KEM and ML-DSA hash from seeded Keccak states
+  and reuse one workspace each, which is always cleared and held only weakly.
+- Interpreted Base64 is 1.31 to 1.50 times as fast to encode and 1.82 to 2.56 times to decode,
+  through a second kernel in the new non-native module `EncodingInterpreted`, picked once on
+  first use. Native Base64 is unchanged. It now leads rbx-cryptography interpreted.
+- CSPRNG draws are 1.64 to 1.68 times as fast interpreted and 1.08 to 1.16 times in native
+  code. Refills write straight into the output, and an interpreter kernel is picked once by
+  timing a public zero-key block. The byte stream for a seed is unchanged.
+- Interpreted, Munire now leads rbx-cryptography in 54 of the 57 shared rows (1.37 times on
+  geometric mean); the three losses are Ed25519 key generation and signing and X25519 key
+  generation, which keep constant-time table scans. In native code it leads 26, ties 6 and
+  loses 25 (0.96 times).
+- Robustness: every one-shot hash initializes all of its state, so a call that a script
+  timeout stops cannot corrupt the next; ML-KEM and ML-DSA pick the Keccak kernel and make every
+  allocation before they stage a secret.
+- The full import loads 12 to 13% more slowly and keeps 11% more heap, from larger generated
+  kernels. Lite adds only the non-native `EncodingInterpreted`.
 
 ## 0.3.0 - 30 December 2026
 

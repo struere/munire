@@ -769,7 +769,7 @@ This is the check CI runs. It writes both models to `build/` only when everythin
 | Source specs | published vectors, malformed input, tampering, streaming and argument checks in Lune and in standalone Luau, interpreted and as native code |
 | Other implementations | the same inputs through Python's standard library and Node's OpenSSL |
 | Native code | the hot functions really compile, which fails silently when one grows too large |
-| Cleanup | AES-GCM's key schedule, state and GHASH tables, and ML-KEM and ML-DSA temporary buffers, are zero after every call, and mutation checks show the tests catch each omitted wipe |
+| Cleanup | AES-GCM's key schedule, state and GHASH tables, SHA-3's scratch, the CSPRNG's refill scratch, and ML-KEM and ML-DSA temporary buffers and workspaces are zero after every call that returns or raises, and mutation checks show the tests catch each omitted wipe |
 | Types | [fixtures](../tests/Types) that must pass and must fail |
 | Minified specs | every spec again on the minified source |
 

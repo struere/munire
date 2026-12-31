@@ -224,7 +224,8 @@ to 15 seconds interpreted. One 60 Hz frame is about 16.6 ms.
   [side channels](DESIGN.md#side-channels).
 - **Memory.** Erasure is best effort. Buffers that hold keys or values derived from them
   are overwritten before a function returns, and regression tests check this for AES-GCM's
-  key schedule, state and GHASH tables, and for temporary buffers in ML-KEM and ML-DSA. Luau numbers, strings, registers and memory freed by
+  key schedule, state and GHASH tables, for SHA-3's scratch and the CSPRNG's refill scratch, and for temporary buffers and the
+  reused workspaces in ML-KEM and ML-DSA. Luau numbers, strings, registers and memory freed by
   the garbage collector cannot be erased. Random generators keep their current key and
   unread bytes until they are used or wiped. Overwrite your own key buffers with
   `buffer.fill(key, 0, 0)` when you are done.

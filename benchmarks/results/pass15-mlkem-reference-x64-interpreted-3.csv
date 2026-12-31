@@ -1,0 +1,46 @@
+ML-KEM-512: 16 keys agree in both directions, including implicit rejection
+ML-KEM-768: 16 keys agree in both directions, including implicit rejection
+ML-KEM-1024: 16 keys agree in both directions, including implicit rejection
+set,operation,library,median_us,q1_us,q3_us
+ML-KEM-512,key generation,munire,820.50,814.50,825.20
+ML-KEM-512,key generation,reference,1344.10,1339.20,1353.65
+ML-KEM-512,encapsulation,munire,830.10,823.60,843.25
+ML-KEM-512,encapsulation,reference,1359.60,1347.80,1388.10
+ML-KEM-512,decapsulation,munire,920.80,911.35,929.15
+ML-KEM-512,decapsulation,reference,1714.50,1689.90,1728.25
+ML-KEM-512,exchange,munire,2566.80,2554.25,2615.15
+ML-KEM-512,exchange,reference,4417.70,4382.60,4509.50
+ML-KEM-512,key preparation,munire,494.60,486.45,500.65
+ML-KEM-512,key preparation,reference,909.50,898.75,938.50
+ML-KEM-512,encapsulation with kept key,munire,370.60,366.30,376.60
+ML-KEM-512,encapsulation with kept key,reference,505.50,500.95,521.35
+ML-KEM-512,decapsulation with kept key,munire,977.40,970.65,988.40
+ML-KEM-512,decapsulation with kept key,reference,863.40,855.35,876.30
+ML-KEM-768,key generation,munire,1377.60,1362.00,1394.05
+ML-KEM-768,key generation,reference,2279.90,2239.85,2309.40
+ML-KEM-768,encapsulation,munire,1405.00,1393.50,1437.80
+ML-KEM-768,encapsulation,reference,2357.80,2324.70,2425.20
+ML-KEM-768,decapsulation,munire,1519.20,1510.75,1532.30
+ML-KEM-768,decapsulation,reference,2839.40,2811.70,2884.75
+ML-KEM-768,exchange,munire,4296.60,4254.15,4429.10
+ML-KEM-768,exchange,reference,7479.50,7397.65,7739.80
+ML-KEM-768,key preparation,munire,1031.30,1021.70,1042.45
+ML-KEM-768,key preparation,reference,1890.50,1871.60,1923.70
+ML-KEM-768,encapsulation with kept key,munire,445.40,442.75,457.85
+ML-KEM-768,encapsulation with kept key,reference,549.80,546.95,561.80
+ML-KEM-768,decapsulation with kept key,munire,1566.60,1559.00,1579.85
+ML-KEM-768,decapsulation with kept key,reference,1070.80,1062.90,1081.35
+ML-KEM-1024,key generation,munire,2133.00,2112.80,2155.15
+ML-KEM-1024,key generation,reference,3551.20,3520.00,3637.00
+ML-KEM-1024,encapsulation,munire,2196.10,2179.50,2251.50
+ML-KEM-1024,encapsulation,reference,3686.60,3639.15,3718.35
+ML-KEM-1024,decapsulation,munire,2339.60,2322.35,2368.10
+ML-KEM-1024,decapsulation,reference,4383.90,4329.95,4465.45
+ML-KEM-1024,exchange,munire,6703.90,6655.00,6804.95
+ML-KEM-1024,exchange,reference,11644.10,11496.05,11981.45
+ML-KEM-1024,key preparation,munire,1602.50,1597.10,1625.65
+ML-KEM-1024,key preparation,reference,2965.00,2946.95,3010.85
+ML-KEM-1024,encapsulation with kept key,munire,580.20,576.90,582.05
+ML-KEM-1024,encapsulation with kept key,reference,688.10,684.00,697.75
+ML-KEM-1024,decapsulation with kept key,munire,2344.20,2338.45,2382.20
+ML-KEM-1024,decapsulation with kept key,reference,1351.50,1344.15,1370.60

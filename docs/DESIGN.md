@@ -275,11 +275,18 @@ the seed again. `spongeInto` hashes a range of one buffer into another, which ma
 one, so digests of secrets need no buffer of their own. Every call sets the whole state
 first, so one that a script timeout stopped cannot affect the next.
 
-The 24 rounds alternate between two 200-byte buffers. A five-input XOR computes
-each theta column parity. The two corrections for the last column stay in locals
-and the other eight use scratch. This reduces interpreter work while limiting
-register pressure. Keeping all ten corrections in locals slowed native SHA-3 on
-Windows x64. The earlier all-scratch kernel's spill counts do not describe this one.
+The buffer kernel runs two rounds per loop iteration, from the state into a second
+200-byte buffer and back, so no swap of the two is needed. Nested two-input XORs
+compute each theta column parity; in native code they measured about 12% faster than
+one five-input XOR. The four corrections for the last two columns stay in locals and the
+other six go to scratch rows of RC. Each plane ends with a one-byte store to RC at an
+offset the compiler cannot predict, which makes it forget buffer values it would otherwise
+keep live, and so limits register pressure. Absorbing a full block and extracting the
+output are unrolled for every SHA-3 rate. On a Core i7-12700F a permutation takes about
+0.72 µs natively, against 0.75 µs for the earlier kernel and 0.71 µs for rbx-cryptography's.
+Removing the one-byte stores, unrolling four or six rounds, fusing theta into chi, or
+keeping the parity in locals across a round all measured slower; see
+[Pass 15](../benchmarks/PASS15.md).
 
 **Two kernels.** That buffer kernel suits native code, where a buffer access costs next to
 nothing. The interpreter pays a dispatch and a C call for each one, and the buffer kernel
@@ -563,7 +570,9 @@ can cause.
 cleared before it returns, including those that held only public data, so the rule is easy
 to test. The public functions check every argument's type and length before they copy a
 string, and draw their randomness before copying anything, so an argument error or a random
-source that fails leaves nothing behind either. Its scratch, and the shared scratch of `Sha3`, is zero after every call.
+source that fails leaves nothing behind either. Its scratch, and the shared scratch of `Sha3`, is zero after every call that
+returns or raises. A call that a script timeout stops can leave data there until the next call clears it, as a buffer
+made for that call would have stayed until it was collected.
 G, H and J write their output where it is used, so key material makes no extra copies.
 `tests/Spec/mlkem-cleanup.spec.luau` loads the modules with a recording `buffer` library and
 checks both after every operation, on every parameter set, interleaved, with each Keccak

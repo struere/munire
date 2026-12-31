@@ -210,6 +210,11 @@ inputs, or one call. Nothing here measures Roblox itself.
 | X25519 shared secret | 70.4 µs | 76.8 µs | 1.09× | 1.04× |
 | ML-KEM-768 exchange | 206 µs | 154 µs | 0.75× | 1.03× |
 
+The unreleased [Pass 15](benchmarks/PASS15.md) changes are not in this table yet: they make ML-KEM
+1.34–1.48× and ML-DSA 1.4–2.5× faster in native code, so that native ML-KEM encapsulation and
+decapsulation and ML-DSA verification lead the reference, and they bring interpreted Base64, SHA-3
+and the CSPRNG ahead of it as well.
+
 These rows predate the second Keccak kernel, which leaves native code unchanged but makes
 SHA-3 about 1.5 times as fast interpreted. In the runs reported there, Munire's interpreted
 ML-KEM-768 exchange led the reference by 1.46×, and by 1.60× after the

@@ -1,0 +1,10 @@
+date: 2026-12-31T22:15:21Z to 2026-12-31T22:43:26Z
+cpu: 12th Gen Intel(R) Core(TM) i7-12700F
+windows: Microsoft Windows 11 Home 10.0.26300.0
+commit: 6628d91217203dbfd596286f28564fa088575366 (branch pass-15/luau-max); baseline build/pass15/base = src at 79da959 (v0.3.0)
+luau: 0.751.0 (rokit.toml)
+settings: 3 processes per mode, 15 rounds of at least 100 ms, benchmarks/pinned.ps1 (performance cores); ML-KEM differential 301 rounds native and 31 interpreted, ML-DSA 41 and 15; startup.py with 10 launches
+order: process 1 native then interpreted, then processes 2 and 3 the same way, then startup
+load: processor load before each step between 1% and 11% (build/pass15/qualify.log)
+other work: a review agent ran tests at the same time, pinned to the four efficiency cores (mask 0xf0000) through a copy of pinned.ps1, and the orchestrator ran correctness specs during processes 2 and 3, some of them before it moved them to the efficiency cores. The median spread between the three process medians of a row is 2.6% in each mode (11% at most, BLAKE3 64 KiB for v0.3.0), against about 1.5% in the published v0.3.0 runs. Ratios against v0.3.0 and the reference come from the same processes. Discord, FxSound, iCUE, the HP and NVIDIA overlays and Roblox were closed; Spotify stayed open.
+rejected: none
