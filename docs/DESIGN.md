@@ -458,11 +458,16 @@ implementation.
 
 **Transforms.** `tools/gen_mlkem.py` writes the forward and inverse NTT as two passes of
 16 coefficients held in locals. The first pass of the forward transform covers the four
-layers whose pairs lie 16 apart, with their 15 constants in the code. The second covers the
-three layers inside each run of 16, reading 7 constants per run from a 224-byte table.
-The first layer reduces its products, every pass ends with a reduction, and nothing else
-reduces. The inverse runs the same passes in reverse and folds the final scaling by
-128^-1 into its last layer. The generator follows the largest magnitude of every value
+layers whose pairs lie 16 apart, with their constants in the code. It fuses the last two of
+those layers: expanding their products lets the generator reduce each combined twiddle, a
+product of two zetas, modulo q when it writes the code, so no product in the first two layers
+needs a reduction. The second pass covers the three layers inside each run of 16, reading 7
+constants per run from a 224-byte table. Each pass ends with a reduction, and nothing else
+reduces. The inverse runs the same passes in reverse and folds the final scaling by 128^-1
+into its last layer. There only the butterfly whose inputs come through three consecutive
+products could pass the reduction limit once scaled, so its two inputs, and no others, are
+reduced first. The generator picks that butterfly from its bounds; nothing is decided at run time. The
+generator follows the largest magnitude of every value
 through every step, using the actual constants, and refuses to write the module if one
 could reach 2^53 or a reduction could see 2^50 or more. Transform outputs are reduced, so
 the base-case products, at most 4,095 by 1,664 by 1,664, can be summed over a whole vector
@@ -500,7 +505,7 @@ string, and draw their randomness before copying anything, so an argument error 
 source that fails leaves nothing behind either. Its scratch, and the shared scratch of `Sha3`, is zero after every call.
 `tests/Spec/mlkem-cleanup.spec.luau` loads the modules with a recording `buffer` library and
 checks both after every operation, on every parameter set, interleaved, with each Keccak
-kernel. Its mutation check blanks each of the 38 wipes in turn and requires the check to fail.
+kernel. Its mutation check blanks each of the 44 wipes in turn and requires the check to fail.
 
 **Speed.** Keccak dominates. Interpreted, one permutation takes about 23 µs on a Core
 i7-12700F with the locals kernel. In an ML-KEM-768 exchange, that is 59% of the time,
