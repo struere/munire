@@ -78,6 +78,111 @@ def chi(x, y, name=lambda i: f"b{i}"):
     return f"bxor({name(x)}, {op}({left}, {right}))"
 
 
+def bxor_nested(terms):
+    expr = terms[0]
+    for term in terms[1:]:
+        expr = f"bxor({expr}, {term})"
+    return expr
+
+
+def chi_row(y, rc_expr=None):
+    def parity(column):
+        return sum(index % 5 == column % 5 for index in INVERT) % 2
+
+    def mask(i):
+        u = (i + 3 * y) % 5
+        return (u + 5 * i in INVERT) ^ parity(u - 1) ^ parity(u + 1)
+
+    # Identify the single negated lane in this row (if any) so bnot runs once in-place.
+    info = {}
+    neg_vars = set()
+    for x in range(5):
+        invert = mask(x) ^ (x + 5 * y in INVERT)
+        a, b = (x + 1) % 5, (x + 2) % 5
+        nl = 1 ^ mask(a) ^ invert
+        nr = mask(b) ^ invert
+        if nl and nr:
+            neg = x
+        elif nl:
+            neg = a
+        elif nr:
+            neg = b
+        else:
+            neg = None
+        if neg is not None:
+            neg_vars.add(neg)
+        info[x] = (invert, a, b, nl, nr, neg)
+    assert len(neg_vars) <= 1, (y, neg_vars)
+    nv = next(iter(neg_vars), None)
+
+    first = [x for x in range(5) if not (nv is not None and info[x][5] == nv)]
+    second = [x for x in range(5) if nv is not None and info[x][5] == nv]
+    out = []
+    did_neg = False
+    for x in first + second:
+        if not did_neg and nv is not None and x in second:
+            out.append((-1, f"b{nv} = bnot(b{nv})", None))
+            did_neg = True
+        invert, a, b, nl, nr, _ = info[x]
+        op = ("band" if invert else "bor") if (nl and nr) else ("bor" if invert else "band")
+        if x == y == 0 and rc_expr is not None:
+            expr = f"bxor({op}(b{a}, b{b}), b{x}, {rc_expr})"
+        else:
+            expr = f"bxor({op}(b{a}, b{b}), b{x})"
+        out.append((x, None, expr))
+    return out
+
+
+def emit_buffer_round(src, dst, rc_even, rc_odd):
+    def sread(x, y, p):
+        return f"readu32({src}, {8 * (5 * y + x) + 4 * p})"
+
+    d_locals = {(3, 0), (3, 1), (4, 0), (4, 1)}
+    yield "do"
+    yield "-- Theta column parities and corrections (nested 2-arg bxor keeps x64 inline)."
+    for p in range(2):
+        for x in range(5):
+            terms = [sread(x, y, p) for y in range(5)]
+            yield f"local c{x}{p} = {bxor_nested(terms)}"
+            if p == 1:
+                left, right = (x - 1) % 5, (x + 1) % 5
+                even = f"bxor(c{(x - 2) % 5}0, lrotate(c{x}1, 1))"
+                odd = f"bxor(c{x}1, c{(x + 2) % 5}0)"
+                if (left, 0) in d_locals:
+                    yield f"local d{left}0 = {even}"
+                else:
+                    yield f"writeu32(rc, {8 * left}, {even})"
+                if (right, 1) in d_locals:
+                    yield f"local d{right}1 = {odd}"
+                else:
+                    yield f"writeu32(rc, {8 * right + 4}, {odd})"
+    # A write at a variable offset drops cached buffer loads between planes.
+    # Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0).
+    for y in range(5):
+        for p in range(2):
+            yield "buffer.writeu8(rc, round, 0)"
+            yield "do"
+            if y == 0:
+                rc_off = rc_odd if p else rc_even
+                yield f"local rcv = readu32(rc, {rc_off})"
+                rc_use = "rcv"
+            else:
+                rc_use = None
+            for x in range(5):
+                # Inverse pi maps destination (x, y) to source (x + 3y, x).
+                u, v = (x + 3 * y) % 5, x
+                corrections = [f"d{u}{i}" if (u, i) in d_locals else f"readu32(rc, {8 * u + 4 * i})" for i in range(2)]
+                words = [f"bxor({sread(u, v, i)}, {corrections[i]})" for i in range(2)]
+                yield f"local b{x} = {rotate(words, RHO[v][u], p)}"
+            for x, pre, expr in chi_row(y, rc_expr=rc_use):
+                if pre is not None:
+                    yield pre
+                else:
+                    yield f"writeu32({dst}, {8 * (5 * y + x) + 4 * p}, {expr})"
+            yield "end"
+    yield "end"
+
+
 def generate():
     yield "-- Theta scratch (40 bytes), then 24 constants each preceded by a spare byte."
     yield "local RC = buffer.create(40 + 24 * 9)"
@@ -103,40 +208,10 @@ def generate():
     yield ""
     yield "local function permuteBuffer(state: buffer)"
     yield "local other, rc = OTHER, RC"
-    yield "for round = 40, 247, 9 do"
-    yield "-- Theta column parities and corrections."
-    for p in range(2):
-        for x in range(5):
-            terms = [read(x, y, p) for y in range(5)]
-            yield f"local c{x}{p} = bxor({', '.join(terms)})"
-            if p == 1:
-                # Each odd parity completes two corrections, one in each plane.
-                left, right = (x - 1) % 5, (x + 1) % 5
-                # Keep just the final column in locals to limit register pressure.
-                even = f"bxor(c{(x-2)%5}0, lrotate(c{x}1, 1))"
-                odd = f"bxor(c{x}1, c{(x+2)%5}0)"
-                yield f"local d40 = {even}" if left == 4 else f"writeu32(rc, {8*left}, {even})"
-                yield f"local d41 = {odd}" if right == 4 else f"writeu32(rc, {8*right+4}, {odd})"
-    yield "-- A write at a variable offset drops cached buffer loads between rows."
-    yield "-- Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0)."
-    for y in range(5):
-        yield "buffer.writeu8(rc, round, 0)"
-        for p in range(2):
-            yield "do"
-            for x in range(5):
-                # Inverse pi maps destination (x, y) to source (x + 3y, x).
-                u, v = (x + 3 * y) % 5, x
-                corrections = [f"d4{i}" if u == 4 else f"readu32(rc, {8*u+4*i})" for i in range(2)]
-                words = [f"bxor({read(u, v, i)}, {corrections[i]})" for i in range(2)]
-                yield f"local b{x} = {rotate(words, RHO[v][u], p)}"
-            for x in range(5):
-                expr = chi(x, y)
-                if x == y == 0:
-                    offset = "round + 5" if p else "round + 1"
-                    expr = f"bxor({expr}, readu32(rc, {offset}))"
-                yield f"writeu32(other, {8 * (5 * y + x) + 4 * p}, {expr})"
-            yield "end"
-    yield "state, other = other, state"
+    yield "for round = 40, 238, 18 do"
+    yield from emit_buffer_round("state", "other", "round + 1", "round + 5")
+    yield "buffer.writeu8(rc, round, 0)"
+    yield from emit_buffer_round("other", "state", "round + 10", "round + 14")
     yield "end"
     yield "end"
 

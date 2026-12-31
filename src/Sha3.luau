@@ -125,166 +125,398 @@ end
 
 local function permuteBuffer(state: buffer)
 	local other, rc = OTHER, RC
-	for round = 40, 247, 9 do
-		-- Theta column parities and corrections.
-		local c00 =
-			bxor(readu32(state, 0), readu32(state, 40), readu32(state, 80), readu32(state, 120), readu32(state, 160))
-		local c10 =
-			bxor(readu32(state, 8), readu32(state, 48), readu32(state, 88), readu32(state, 128), readu32(state, 168))
-		local c20 =
-			bxor(readu32(state, 16), readu32(state, 56), readu32(state, 96), readu32(state, 136), readu32(state, 176))
-		local c30 =
-			bxor(readu32(state, 24), readu32(state, 64), readu32(state, 104), readu32(state, 144), readu32(state, 184))
-		local c40 =
-			bxor(readu32(state, 32), readu32(state, 72), readu32(state, 112), readu32(state, 152), readu32(state, 192))
-		local c01 =
-			bxor(readu32(state, 4), readu32(state, 44), readu32(state, 84), readu32(state, 124), readu32(state, 164))
-		local d40 = bxor(c30, lrotate(c01, 1))
-		writeu32(rc, 12, bxor(c01, c20))
-		local c11 =
-			bxor(readu32(state, 12), readu32(state, 52), readu32(state, 92), readu32(state, 132), readu32(state, 172))
-		writeu32(rc, 0, bxor(c40, lrotate(c11, 1)))
-		writeu32(rc, 20, bxor(c11, c30))
-		local c21 =
-			bxor(readu32(state, 20), readu32(state, 60), readu32(state, 100), readu32(state, 140), readu32(state, 180))
-		writeu32(rc, 8, bxor(c00, lrotate(c21, 1)))
-		writeu32(rc, 28, bxor(c21, c40))
-		local c31 =
-			bxor(readu32(state, 28), readu32(state, 68), readu32(state, 108), readu32(state, 148), readu32(state, 188))
-		writeu32(rc, 16, bxor(c10, lrotate(c31, 1)))
-		local d41 = bxor(c31, c00)
-		local c41 =
-			bxor(readu32(state, 36), readu32(state, 76), readu32(state, 116), readu32(state, 156), readu32(state, 196))
-		writeu32(rc, 24, bxor(c20, lrotate(c41, 1)))
-		writeu32(rc, 4, bxor(c41, c10))
-		-- A write at a variable offset drops cached buffer loads between rows.
-		-- Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0).
+	for round = 40, 238, 18 do
+		do
+			-- Theta column parities and corrections (nested 2-arg bxor keeps x64 inline).
+			local c00 = bxor(
+				bxor(bxor(bxor(readu32(state, 0), readu32(state, 40)), readu32(state, 80)), readu32(state, 120)),
+				readu32(state, 160)
+			)
+			local c10 = bxor(
+				bxor(bxor(bxor(readu32(state, 8), readu32(state, 48)), readu32(state, 88)), readu32(state, 128)),
+				readu32(state, 168)
+			)
+			local c20 = bxor(
+				bxor(bxor(bxor(readu32(state, 16), readu32(state, 56)), readu32(state, 96)), readu32(state, 136)),
+				readu32(state, 176)
+			)
+			local c30 = bxor(
+				bxor(bxor(bxor(readu32(state, 24), readu32(state, 64)), readu32(state, 104)), readu32(state, 144)),
+				readu32(state, 184)
+			)
+			local c40 = bxor(
+				bxor(bxor(bxor(readu32(state, 32), readu32(state, 72)), readu32(state, 112)), readu32(state, 152)),
+				readu32(state, 192)
+			)
+			local c01 = bxor(
+				bxor(bxor(bxor(readu32(state, 4), readu32(state, 44)), readu32(state, 84)), readu32(state, 124)),
+				readu32(state, 164)
+			)
+			local d40 = bxor(c30, lrotate(c01, 1))
+			writeu32(rc, 12, bxor(c01, c20))
+			local c11 = bxor(
+				bxor(bxor(bxor(readu32(state, 12), readu32(state, 52)), readu32(state, 92)), readu32(state, 132)),
+				readu32(state, 172)
+			)
+			writeu32(rc, 0, bxor(c40, lrotate(c11, 1)))
+			writeu32(rc, 20, bxor(c11, c30))
+			local c21 = bxor(
+				bxor(bxor(bxor(readu32(state, 20), readu32(state, 60)), readu32(state, 100)), readu32(state, 140)),
+				readu32(state, 180)
+			)
+			writeu32(rc, 8, bxor(c00, lrotate(c21, 1)))
+			local d31 = bxor(c21, c40)
+			local c31 = bxor(
+				bxor(bxor(bxor(readu32(state, 28), readu32(state, 68)), readu32(state, 108)), readu32(state, 148)),
+				readu32(state, 188)
+			)
+			writeu32(rc, 16, bxor(c10, lrotate(c31, 1)))
+			local d41 = bxor(c31, c00)
+			local c41 = bxor(
+				bxor(bxor(bxor(readu32(state, 36), readu32(state, 76)), readu32(state, 116)), readu32(state, 156)),
+				readu32(state, 196)
+			)
+			local d30 = bxor(c20, lrotate(c41, 1))
+			writeu32(rc, 4, bxor(c41, c10))
+			buffer.writeu8(rc, round, 0)
+			do
+				local rcv = readu32(rc, round + 1)
+				local b0 = bxor(readu32(state, 0), readu32(rc, 0))
+				local b1 = lrotate(bxor(readu32(state, 48), readu32(rc, 8)), 22)
+				local b2 = lrotate(bxor(readu32(state, 100), readu32(rc, 20)), 22)
+				local b3 = lrotate(bxor(readu32(state, 148), d31), 11)
+				local b4 = lrotate(bxor(readu32(state, 192), d40), 7)
+				writeu32(other, 0, bxor(bor(b1, b2), b0, rcv))
+				writeu32(other, 16, bxor(band(b3, b4), b2))
+				writeu32(other, 24, bxor(bor(b4, b0), b3))
+				writeu32(other, 32, bxor(band(b0, b1), b4))
+				b2 = bnot(b2)
+				writeu32(other, 8, bxor(bor(b2, b3), b1))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local rcv = readu32(rc, round + 5)
+				local b0 = bxor(readu32(state, 4), readu32(rc, 4))
+				local b1 = lrotate(bxor(readu32(state, 52), readu32(rc, 12)), 22)
+				local b2 = lrotate(bxor(readu32(state, 96), readu32(rc, 16)), 21)
+				local b3 = lrotate(bxor(readu32(state, 144), d30), 10)
+				local b4 = lrotate(bxor(readu32(state, 196), d41), 7)
+				writeu32(other, 4, bxor(bor(b1, b2), b0, rcv))
+				writeu32(other, 20, bxor(band(b3, b4), b2))
+				writeu32(other, 28, bxor(bor(b4, b0), b3))
+				writeu32(other, 36, bxor(band(b0, b1), b4))
+				b2 = bnot(b2)
+				writeu32(other, 12, bxor(bor(b2, b3), b1))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 24), d30), 14)
+				local b1 = lrotate(bxor(readu32(state, 72), d40), 10)
+				local b2 = lrotate(bxor(readu32(state, 84), readu32(rc, 4)), 2)
+				local b3 = lrotate(bxor(readu32(state, 132), readu32(rc, 12)), 23)
+				local b4 = lrotate(bxor(readu32(state, 180), readu32(rc, 20)), 31)
+				writeu32(other, 40, bxor(bor(b1, b2), b0))
+				writeu32(other, 48, bxor(band(b2, b3), b1))
+				writeu32(other, 64, bxor(bor(b4, b0), b3))
+				writeu32(other, 72, bxor(band(b0, b1), b4))
+				b4 = bnot(b4)
+				writeu32(other, 56, bxor(bor(b3, b4), b2))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 28), d31), 14)
+				local b1 = lrotate(bxor(readu32(state, 76), d41), 10)
+				local b2 = lrotate(bxor(readu32(state, 80), readu32(rc, 0)), 1)
+				local b3 = lrotate(bxor(readu32(state, 128), readu32(rc, 8)), 22)
+				local b4 = lrotate(bxor(readu32(state, 176), readu32(rc, 16)), 30)
+				writeu32(other, 44, bxor(bor(b1, b2), b0))
+				writeu32(other, 52, bxor(band(b2, b3), b1))
+				writeu32(other, 68, bxor(bor(b4, b0), b3))
+				writeu32(other, 76, bxor(band(b0, b1), b4))
+				b4 = bnot(b4)
+				writeu32(other, 60, bxor(bor(b3, b4), b2))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 12), readu32(rc, 12)), 1)
+				local b1 = lrotate(bxor(readu32(state, 56), readu32(rc, 16)), 3)
+				local b2 = lrotate(bxor(readu32(state, 108), d31), 13)
+				local b3 = lrotate(bxor(readu32(state, 152), d40), 4)
+				local b4 = lrotate(bxor(readu32(state, 160), readu32(rc, 0)), 9)
+				writeu32(other, 80, bxor(bor(b1, b2), b0))
+				writeu32(other, 88, bxor(band(b2, b3), b1))
+				writeu32(other, 112, bxor(band(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(other, 96, bxor(band(b3, b4), b2))
+				writeu32(other, 104, bxor(bor(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = bxor(readu32(state, 8), readu32(rc, 8))
+				local b1 = lrotate(bxor(readu32(state, 60), readu32(rc, 20)), 3)
+				local b2 = lrotate(bxor(readu32(state, 104), d30), 12)
+				local b3 = lrotate(bxor(readu32(state, 156), d41), 4)
+				local b4 = lrotate(bxor(readu32(state, 164), readu32(rc, 4)), 9)
+				writeu32(other, 84, bxor(bor(b1, b2), b0))
+				writeu32(other, 92, bxor(band(b2, b3), b1))
+				writeu32(other, 116, bxor(band(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(other, 100, bxor(band(b3, b4), b2))
+				writeu32(other, 108, bxor(bor(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 36), d41), 14)
+				local b1 = lrotate(bxor(readu32(state, 40), readu32(rc, 0)), 18)
+				local b2 = lrotate(bxor(readu32(state, 88), readu32(rc, 8)), 5)
+				local b3 = lrotate(bxor(readu32(state, 140), readu32(rc, 20)), 8)
+				local b4 = lrotate(bxor(readu32(state, 184), d30), 28)
+				writeu32(other, 120, bxor(band(b1, b2), b0))
+				writeu32(other, 128, bxor(bor(b2, b3), b1))
+				writeu32(other, 152, bxor(bor(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(other, 136, bxor(bor(b3, b4), b2))
+				writeu32(other, 144, bxor(band(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 32), d40), 13)
+				local b1 = lrotate(bxor(readu32(state, 44), readu32(rc, 4)), 18)
+				local b2 = lrotate(bxor(readu32(state, 92), readu32(rc, 12)), 5)
+				local b3 = lrotate(bxor(readu32(state, 136), readu32(rc, 16)), 7)
+				local b4 = lrotate(bxor(readu32(state, 188), d31), 28)
+				writeu32(other, 124, bxor(band(b1, b2), b0))
+				writeu32(other, 132, bxor(bor(b2, b3), b1))
+				writeu32(other, 156, bxor(bor(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(other, 140, bxor(bor(b3, b4), b2))
+				writeu32(other, 148, bxor(band(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 16), readu32(rc, 16)), 31)
+				local b1 = lrotate(bxor(readu32(state, 68), d31), 28)
+				local b2 = lrotate(bxor(readu32(state, 116), d41), 20)
+				local b3 = lrotate(bxor(readu32(state, 124), readu32(rc, 4)), 21)
+				local b4 = lrotate(bxor(readu32(state, 168), readu32(rc, 8)), 1)
+				writeu32(other, 176, bxor(band(b3, b4), b2))
+				writeu32(other, 184, bxor(bor(b4, b0), b3))
+				writeu32(other, 192, bxor(band(b0, b1), b4))
+				b1 = bnot(b1)
+				writeu32(other, 160, bxor(band(b1, b2), b0))
+				writeu32(other, 168, bxor(bor(b2, b3), b1))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(state, 20), readu32(rc, 20)), 31)
+				local b1 = lrotate(bxor(readu32(state, 64), d30), 27)
+				local b2 = lrotate(bxor(readu32(state, 112), d40), 19)
+				local b3 = lrotate(bxor(readu32(state, 120), readu32(rc, 0)), 20)
+				local b4 = lrotate(bxor(readu32(state, 172), readu32(rc, 12)), 1)
+				writeu32(other, 180, bxor(band(b3, b4), b2))
+				writeu32(other, 188, bxor(bor(b4, b0), b3))
+				writeu32(other, 196, bxor(band(b0, b1), b4))
+				b1 = bnot(b1)
+				writeu32(other, 164, bxor(band(b1, b2), b0))
+				writeu32(other, 172, bxor(bor(b2, b3), b1))
+			end
+		end
 		buffer.writeu8(rc, round, 0)
 		do
-			local b0 = bxor(readu32(state, 0), readu32(rc, 0))
-			local b1 = lrotate(bxor(readu32(state, 48), readu32(rc, 8)), 22)
-			local b2 = lrotate(bxor(readu32(state, 100), readu32(rc, 20)), 22)
-			local b3 = lrotate(bxor(readu32(state, 148), readu32(rc, 28)), 11)
-			local b4 = lrotate(bxor(readu32(state, 192), d40), 7)
-			writeu32(other, 0, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 1)))
-			writeu32(other, 8, bxor(b1, bor(bnot(b2), b3)))
-			writeu32(other, 16, bxor(b2, band(b3, b4)))
-			writeu32(other, 24, bxor(b3, bor(b4, b0)))
-			writeu32(other, 32, bxor(b4, band(b0, b1)))
+			-- Theta column parities and corrections (nested 2-arg bxor keeps x64 inline).
+			local c00 = bxor(
+				bxor(bxor(bxor(readu32(other, 0), readu32(other, 40)), readu32(other, 80)), readu32(other, 120)),
+				readu32(other, 160)
+			)
+			local c10 = bxor(
+				bxor(bxor(bxor(readu32(other, 8), readu32(other, 48)), readu32(other, 88)), readu32(other, 128)),
+				readu32(other, 168)
+			)
+			local c20 = bxor(
+				bxor(bxor(bxor(readu32(other, 16), readu32(other, 56)), readu32(other, 96)), readu32(other, 136)),
+				readu32(other, 176)
+			)
+			local c30 = bxor(
+				bxor(bxor(bxor(readu32(other, 24), readu32(other, 64)), readu32(other, 104)), readu32(other, 144)),
+				readu32(other, 184)
+			)
+			local c40 = bxor(
+				bxor(bxor(bxor(readu32(other, 32), readu32(other, 72)), readu32(other, 112)), readu32(other, 152)),
+				readu32(other, 192)
+			)
+			local c01 = bxor(
+				bxor(bxor(bxor(readu32(other, 4), readu32(other, 44)), readu32(other, 84)), readu32(other, 124)),
+				readu32(other, 164)
+			)
+			local d40 = bxor(c30, lrotate(c01, 1))
+			writeu32(rc, 12, bxor(c01, c20))
+			local c11 = bxor(
+				bxor(bxor(bxor(readu32(other, 12), readu32(other, 52)), readu32(other, 92)), readu32(other, 132)),
+				readu32(other, 172)
+			)
+			writeu32(rc, 0, bxor(c40, lrotate(c11, 1)))
+			writeu32(rc, 20, bxor(c11, c30))
+			local c21 = bxor(
+				bxor(bxor(bxor(readu32(other, 20), readu32(other, 60)), readu32(other, 100)), readu32(other, 140)),
+				readu32(other, 180)
+			)
+			writeu32(rc, 8, bxor(c00, lrotate(c21, 1)))
+			local d31 = bxor(c21, c40)
+			local c31 = bxor(
+				bxor(bxor(bxor(readu32(other, 28), readu32(other, 68)), readu32(other, 108)), readu32(other, 148)),
+				readu32(other, 188)
+			)
+			writeu32(rc, 16, bxor(c10, lrotate(c31, 1)))
+			local d41 = bxor(c31, c00)
+			local c41 = bxor(
+				bxor(bxor(bxor(readu32(other, 36), readu32(other, 76)), readu32(other, 116)), readu32(other, 156)),
+				readu32(other, 196)
+			)
+			local d30 = bxor(c20, lrotate(c41, 1))
+			writeu32(rc, 4, bxor(c41, c10))
+			buffer.writeu8(rc, round, 0)
+			do
+				local rcv = readu32(rc, round + 10)
+				local b0 = bxor(readu32(other, 0), readu32(rc, 0))
+				local b1 = lrotate(bxor(readu32(other, 48), readu32(rc, 8)), 22)
+				local b2 = lrotate(bxor(readu32(other, 100), readu32(rc, 20)), 22)
+				local b3 = lrotate(bxor(readu32(other, 148), d31), 11)
+				local b4 = lrotate(bxor(readu32(other, 192), d40), 7)
+				writeu32(state, 0, bxor(bor(b1, b2), b0, rcv))
+				writeu32(state, 16, bxor(band(b3, b4), b2))
+				writeu32(state, 24, bxor(bor(b4, b0), b3))
+				writeu32(state, 32, bxor(band(b0, b1), b4))
+				b2 = bnot(b2)
+				writeu32(state, 8, bxor(bor(b2, b3), b1))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local rcv = readu32(rc, round + 14)
+				local b0 = bxor(readu32(other, 4), readu32(rc, 4))
+				local b1 = lrotate(bxor(readu32(other, 52), readu32(rc, 12)), 22)
+				local b2 = lrotate(bxor(readu32(other, 96), readu32(rc, 16)), 21)
+				local b3 = lrotate(bxor(readu32(other, 144), d30), 10)
+				local b4 = lrotate(bxor(readu32(other, 196), d41), 7)
+				writeu32(state, 4, bxor(bor(b1, b2), b0, rcv))
+				writeu32(state, 20, bxor(band(b3, b4), b2))
+				writeu32(state, 28, bxor(bor(b4, b0), b3))
+				writeu32(state, 36, bxor(band(b0, b1), b4))
+				b2 = bnot(b2)
+				writeu32(state, 12, bxor(bor(b2, b3), b1))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 24), d30), 14)
+				local b1 = lrotate(bxor(readu32(other, 72), d40), 10)
+				local b2 = lrotate(bxor(readu32(other, 84), readu32(rc, 4)), 2)
+				local b3 = lrotate(bxor(readu32(other, 132), readu32(rc, 12)), 23)
+				local b4 = lrotate(bxor(readu32(other, 180), readu32(rc, 20)), 31)
+				writeu32(state, 40, bxor(bor(b1, b2), b0))
+				writeu32(state, 48, bxor(band(b2, b3), b1))
+				writeu32(state, 64, bxor(bor(b4, b0), b3))
+				writeu32(state, 72, bxor(band(b0, b1), b4))
+				b4 = bnot(b4)
+				writeu32(state, 56, bxor(bor(b3, b4), b2))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 28), d31), 14)
+				local b1 = lrotate(bxor(readu32(other, 76), d41), 10)
+				local b2 = lrotate(bxor(readu32(other, 80), readu32(rc, 0)), 1)
+				local b3 = lrotate(bxor(readu32(other, 128), readu32(rc, 8)), 22)
+				local b4 = lrotate(bxor(readu32(other, 176), readu32(rc, 16)), 30)
+				writeu32(state, 44, bxor(bor(b1, b2), b0))
+				writeu32(state, 52, bxor(band(b2, b3), b1))
+				writeu32(state, 68, bxor(bor(b4, b0), b3))
+				writeu32(state, 76, bxor(band(b0, b1), b4))
+				b4 = bnot(b4)
+				writeu32(state, 60, bxor(bor(b3, b4), b2))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 12), readu32(rc, 12)), 1)
+				local b1 = lrotate(bxor(readu32(other, 56), readu32(rc, 16)), 3)
+				local b2 = lrotate(bxor(readu32(other, 108), d31), 13)
+				local b3 = lrotate(bxor(readu32(other, 152), d40), 4)
+				local b4 = lrotate(bxor(readu32(other, 160), readu32(rc, 0)), 9)
+				writeu32(state, 80, bxor(bor(b1, b2), b0))
+				writeu32(state, 88, bxor(band(b2, b3), b1))
+				writeu32(state, 112, bxor(band(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(state, 96, bxor(band(b3, b4), b2))
+				writeu32(state, 104, bxor(bor(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = bxor(readu32(other, 8), readu32(rc, 8))
+				local b1 = lrotate(bxor(readu32(other, 60), readu32(rc, 20)), 3)
+				local b2 = lrotate(bxor(readu32(other, 104), d30), 12)
+				local b3 = lrotate(bxor(readu32(other, 156), d41), 4)
+				local b4 = lrotate(bxor(readu32(other, 164), readu32(rc, 4)), 9)
+				writeu32(state, 84, bxor(bor(b1, b2), b0))
+				writeu32(state, 92, bxor(band(b2, b3), b1))
+				writeu32(state, 116, bxor(band(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(state, 100, bxor(band(b3, b4), b2))
+				writeu32(state, 108, bxor(bor(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 36), d41), 14)
+				local b1 = lrotate(bxor(readu32(other, 40), readu32(rc, 0)), 18)
+				local b2 = lrotate(bxor(readu32(other, 88), readu32(rc, 8)), 5)
+				local b3 = lrotate(bxor(readu32(other, 140), readu32(rc, 20)), 8)
+				local b4 = lrotate(bxor(readu32(other, 184), d30), 28)
+				writeu32(state, 120, bxor(band(b1, b2), b0))
+				writeu32(state, 128, bxor(bor(b2, b3), b1))
+				writeu32(state, 152, bxor(bor(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(state, 136, bxor(bor(b3, b4), b2))
+				writeu32(state, 144, bxor(band(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 32), d40), 13)
+				local b1 = lrotate(bxor(readu32(other, 44), readu32(rc, 4)), 18)
+				local b2 = lrotate(bxor(readu32(other, 92), readu32(rc, 12)), 5)
+				local b3 = lrotate(bxor(readu32(other, 136), readu32(rc, 16)), 7)
+				local b4 = lrotate(bxor(readu32(other, 188), d31), 28)
+				writeu32(state, 124, bxor(band(b1, b2), b0))
+				writeu32(state, 132, bxor(bor(b2, b3), b1))
+				writeu32(state, 156, bxor(bor(b0, b1), b4))
+				b3 = bnot(b3)
+				writeu32(state, 140, bxor(bor(b3, b4), b2))
+				writeu32(state, 148, bxor(band(b4, b0), b3))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 16), readu32(rc, 16)), 31)
+				local b1 = lrotate(bxor(readu32(other, 68), d31), 28)
+				local b2 = lrotate(bxor(readu32(other, 116), d41), 20)
+				local b3 = lrotate(bxor(readu32(other, 124), readu32(rc, 4)), 21)
+				local b4 = lrotate(bxor(readu32(other, 168), readu32(rc, 8)), 1)
+				writeu32(state, 176, bxor(band(b3, b4), b2))
+				writeu32(state, 184, bxor(bor(b4, b0), b3))
+				writeu32(state, 192, bxor(band(b0, b1), b4))
+				b1 = bnot(b1)
+				writeu32(state, 160, bxor(band(b1, b2), b0))
+				writeu32(state, 168, bxor(bor(b2, b3), b1))
+			end
+			buffer.writeu8(rc, round, 0)
+			do
+				local b0 = lrotate(bxor(readu32(other, 20), readu32(rc, 20)), 31)
+				local b1 = lrotate(bxor(readu32(other, 64), d30), 27)
+				local b2 = lrotate(bxor(readu32(other, 112), d40), 19)
+				local b3 = lrotate(bxor(readu32(other, 120), readu32(rc, 0)), 20)
+				local b4 = lrotate(bxor(readu32(other, 172), readu32(rc, 12)), 1)
+				writeu32(state, 180, bxor(band(b3, b4), b2))
+				writeu32(state, 188, bxor(bor(b4, b0), b3))
+				writeu32(state, 196, bxor(band(b0, b1), b4))
+				b1 = bnot(b1)
+				writeu32(state, 164, bxor(band(b1, b2), b0))
+				writeu32(state, 172, bxor(bor(b2, b3), b1))
+			end
 		end
-		do
-			local b0 = bxor(readu32(state, 4), readu32(rc, 4))
-			local b1 = lrotate(bxor(readu32(state, 52), readu32(rc, 12)), 22)
-			local b2 = lrotate(bxor(readu32(state, 96), readu32(rc, 16)), 21)
-			local b3 = lrotate(bxor(readu32(state, 144), readu32(rc, 24)), 10)
-			local b4 = lrotate(bxor(readu32(state, 196), d41), 7)
-			writeu32(other, 4, bxor(bxor(b0, bor(b1, b2)), readu32(rc, round + 5)))
-			writeu32(other, 12, bxor(b1, bor(bnot(b2), b3)))
-			writeu32(other, 20, bxor(b2, band(b3, b4)))
-			writeu32(other, 28, bxor(b3, bor(b4, b0)))
-			writeu32(other, 36, bxor(b4, band(b0, b1)))
-		end
-		buffer.writeu8(rc, round, 0)
-		do
-			local b0 = lrotate(bxor(readu32(state, 24), readu32(rc, 24)), 14)
-			local b1 = lrotate(bxor(readu32(state, 72), d40), 10)
-			local b2 = lrotate(bxor(readu32(state, 84), readu32(rc, 4)), 2)
-			local b3 = lrotate(bxor(readu32(state, 132), readu32(rc, 12)), 23)
-			local b4 = lrotate(bxor(readu32(state, 180), readu32(rc, 20)), 31)
-			writeu32(other, 40, bxor(b0, bor(b1, b2)))
-			writeu32(other, 48, bxor(b1, band(b2, b3)))
-			writeu32(other, 56, bxor(b2, bor(b3, bnot(b4))))
-			writeu32(other, 64, bxor(b3, bor(b4, b0)))
-			writeu32(other, 72, bxor(b4, band(b0, b1)))
-		end
-		do
-			local b0 = lrotate(bxor(readu32(state, 28), readu32(rc, 28)), 14)
-			local b1 = lrotate(bxor(readu32(state, 76), d41), 10)
-			local b2 = lrotate(bxor(readu32(state, 80), readu32(rc, 0)), 1)
-			local b3 = lrotate(bxor(readu32(state, 128), readu32(rc, 8)), 22)
-			local b4 = lrotate(bxor(readu32(state, 176), readu32(rc, 16)), 30)
-			writeu32(other, 44, bxor(b0, bor(b1, b2)))
-			writeu32(other, 52, bxor(b1, band(b2, b3)))
-			writeu32(other, 60, bxor(b2, bor(b3, bnot(b4))))
-			writeu32(other, 68, bxor(b3, bor(b4, b0)))
-			writeu32(other, 76, bxor(b4, band(b0, b1)))
-		end
-		buffer.writeu8(rc, round, 0)
-		do
-			local b0 = lrotate(bxor(readu32(state, 12), readu32(rc, 12)), 1)
-			local b1 = lrotate(bxor(readu32(state, 56), readu32(rc, 16)), 3)
-			local b2 = lrotate(bxor(readu32(state, 108), readu32(rc, 28)), 13)
-			local b3 = lrotate(bxor(readu32(state, 152), d40), 4)
-			local b4 = lrotate(bxor(readu32(state, 160), readu32(rc, 0)), 9)
-			writeu32(other, 80, bxor(b0, bor(b1, b2)))
-			writeu32(other, 88, bxor(b1, band(b2, b3)))
-			writeu32(other, 96, bxor(b2, band(bnot(b3), b4)))
-			writeu32(other, 104, bxor(bnot(b3), bor(b4, b0)))
-			writeu32(other, 112, bxor(b4, band(b0, b1)))
-		end
-		do
-			local b0 = bxor(readu32(state, 8), readu32(rc, 8))
-			local b1 = lrotate(bxor(readu32(state, 60), readu32(rc, 20)), 3)
-			local b2 = lrotate(bxor(readu32(state, 104), readu32(rc, 24)), 12)
-			local b3 = lrotate(bxor(readu32(state, 156), d41), 4)
-			local b4 = lrotate(bxor(readu32(state, 164), readu32(rc, 4)), 9)
-			writeu32(other, 84, bxor(b0, bor(b1, b2)))
-			writeu32(other, 92, bxor(b1, band(b2, b3)))
-			writeu32(other, 100, bxor(b2, band(bnot(b3), b4)))
-			writeu32(other, 108, bxor(bnot(b3), bor(b4, b0)))
-			writeu32(other, 116, bxor(b4, band(b0, b1)))
-		end
-		buffer.writeu8(rc, round, 0)
-		do
-			local b0 = lrotate(bxor(readu32(state, 36), d41), 14)
-			local b1 = lrotate(bxor(readu32(state, 40), readu32(rc, 0)), 18)
-			local b2 = lrotate(bxor(readu32(state, 88), readu32(rc, 8)), 5)
-			local b3 = lrotate(bxor(readu32(state, 140), readu32(rc, 20)), 8)
-			local b4 = lrotate(bxor(readu32(state, 184), readu32(rc, 24)), 28)
-			writeu32(other, 120, bxor(b0, band(b1, b2)))
-			writeu32(other, 128, bxor(b1, bor(b2, b3)))
-			writeu32(other, 136, bxor(b2, bor(bnot(b3), b4)))
-			writeu32(other, 144, bxor(bnot(b3), band(b4, b0)))
-			writeu32(other, 152, bxor(b4, bor(b0, b1)))
-		end
-		do
-			local b0 = lrotate(bxor(readu32(state, 32), d40), 13)
-			local b1 = lrotate(bxor(readu32(state, 44), readu32(rc, 4)), 18)
-			local b2 = lrotate(bxor(readu32(state, 92), readu32(rc, 12)), 5)
-			local b3 = lrotate(bxor(readu32(state, 136), readu32(rc, 16)), 7)
-			local b4 = lrotate(bxor(readu32(state, 188), readu32(rc, 28)), 28)
-			writeu32(other, 124, bxor(b0, band(b1, b2)))
-			writeu32(other, 132, bxor(b1, bor(b2, b3)))
-			writeu32(other, 140, bxor(b2, bor(bnot(b3), b4)))
-			writeu32(other, 148, bxor(bnot(b3), band(b4, b0)))
-			writeu32(other, 156, bxor(b4, bor(b0, b1)))
-		end
-		buffer.writeu8(rc, round, 0)
-		do
-			local b0 = lrotate(bxor(readu32(state, 16), readu32(rc, 16)), 31)
-			local b1 = lrotate(bxor(readu32(state, 68), readu32(rc, 28)), 28)
-			local b2 = lrotate(bxor(readu32(state, 116), d41), 20)
-			local b3 = lrotate(bxor(readu32(state, 124), readu32(rc, 4)), 21)
-			local b4 = lrotate(bxor(readu32(state, 168), readu32(rc, 8)), 1)
-			writeu32(other, 160, bxor(b0, band(bnot(b1), b2)))
-			writeu32(other, 168, bxor(bnot(b1), bor(b2, b3)))
-			writeu32(other, 176, bxor(b2, band(b3, b4)))
-			writeu32(other, 184, bxor(b3, bor(b4, b0)))
-			writeu32(other, 192, bxor(b4, band(b0, b1)))
-		end
-		do
-			local b0 = lrotate(bxor(readu32(state, 20), readu32(rc, 20)), 31)
-			local b1 = lrotate(bxor(readu32(state, 64), readu32(rc, 24)), 27)
-			local b2 = lrotate(bxor(readu32(state, 112), d40), 19)
-			local b3 = lrotate(bxor(readu32(state, 120), readu32(rc, 0)), 20)
-			local b4 = lrotate(bxor(readu32(state, 172), readu32(rc, 12)), 1)
-			writeu32(other, 164, bxor(b0, band(bnot(b1), b2)))
-			writeu32(other, 172, bxor(bnot(b1), bor(b2, b3)))
-			writeu32(other, 180, bxor(b2, band(b3, b4)))
-			writeu32(other, 188, bxor(b3, bor(b4, b0)))
-			writeu32(other, 196, bxor(b4, band(b0, b1)))
-		end
-		state, other = other, state
 	end
 end
 
