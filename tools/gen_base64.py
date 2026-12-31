@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """Regenerates the unrolled Base64 loops in src/Encoding.luau.
 
-Encode uses the 12-bit pair table: one little-endian u32 load, a byteswap, and two
-u16 stores per 3 input bytes. Decode collects invalid bits before a scalar tail.
+The native encode loop uses the 12-bit pair table: one little-endian u32 load, a
+byteswap, and two u16 stores per 3 input bytes. The native decode loop collects
+invalid bits before a scalar tail.
+
+The interpreter encode loop reads bytes in batches with string.byte, reuses the
+12-bit pair table with arithmetic indexing, and emits four characters per writeu32.
+The interpreter decode loop reads characters in batches with string.byte, sums four
+122-entry array tables with FLAG_INVALID_INTERP in bit 29, and emits writeu32.
 
     python tools/gen_base64.py
     stylua src/Encoding.luau
@@ -15,6 +21,10 @@ BEGIN_ENCODE = "-- BEGIN GENERATED: tools/gen_base64.py encode\n"
 END_ENCODE = "-- END GENERATED encode\n"
 BEGIN_DECODE = "-- BEGIN GENERATED: tools/gen_base64.py decode\n"
 END_DECODE = "-- END GENERATED decode\n"
+BEGIN_ENCODE_INTERP = "-- BEGIN GENERATED: tools/gen_base64.py encodeInterpreted\n"
+END_ENCODE_INTERP = "-- END GENERATED encodeInterpreted\n"
+BEGIN_DECODE_INTERP = "-- BEGIN GENERATED: tools/gen_base64.py decodeInterpreted\n"
+END_DECODE_INTERP = "-- END GENERATED decodeInterpreted\n"
 
 
 def at(base: str, offset: int) -> str:
@@ -84,6 +94,74 @@ def generated_decode() -> str:
     return "\n".join(lines) + "\n"
 
 
+def encode_interp_loop(batch: int) -> list[str]:
+    groups = batch // 3
+    names = ", ".join(f"b{k}" for k in range(batch))
+    lines = [
+        f"\twhile i <= length - {batch} do",
+        f"\t\tlocal {names} = string.byte(str, i + 1, i + {batch})",
+        "\t\tlocal q",
+    ]
+    for g in range(groups):
+        a, b, c = g * 3, g * 3 + 1, g * 3 + 2
+        out_at = at("at", g * 4)
+        lines.append(f"\t\tq = b{b} // 16")
+        lines.append(
+            f"\t\tbuffer.writeu32(out, {out_at}, buffer.readu16(pairs, b{a} * 32 + q * 2)"
+            f" + buffer.readu16(pairs, (b{b} - q * 16) * 512 + b{c} * 2) * 65536)"
+        )
+    lines += [
+        f"\t\ti += {batch}",
+        f"\t\tat += {groups * 4}",
+        "\tend",
+    ]
+    return lines
+
+
+def generated_encode_interp() -> str:
+    lines: list[str] = []
+    for batch in (48, 12):
+        lines += encode_interp_loop(batch)
+    return "\n".join(lines) + "\n"
+
+
+# With FLAG_INVALID_INTERP = 0x20000000, the largest sum of 16 valid quartets is
+# 16 * 0x00ffffff = 0x0ffffff0 < 0x20000000, while any invalid char in 1..122 adds
+# at least 0x20000000. Four invalid chars give 0x80000000 <= 0xffffffff for writeu32,
+# and 16 all-invalid quartets sum to 2^35 << 2^53 (exact in double).
+def decode_interp_loop(batch: int) -> list[str]:
+    groups = batch // 4
+    names = ", ".join(f"c{k}" for k in range(batch))
+    lines = [
+        f"\tfor offset = i, length - {batch + 1}, {batch} do",
+        f"\t\tlocal {names} = string.byte(text, offset + 1, offset + {batch})",
+        "\t\tlocal put = offset * 0.75",
+    ]
+    for g in range(groups):
+        a = g * 4
+        out_at = at("put", g * 3)
+        lines.append(
+            f"\t\tlocal v{g} = t0[c{a}] + t1[c{a + 1}] + t2[c{a + 2}] + t3[c{a + 3}]"
+        )
+        lines.append(f"\t\tbuffer.writeu32(out, {out_at}, v{g})")
+    check = " + ".join(f"v{g}" for g in range(groups))
+    lines += [
+        f"\t\tif {check} >= FLAG_INVALID_INTERP then",
+        "\t\t\treturn offset, FLAG_INVALID_INTERP",
+        "\t\tend",
+        f"\t\ti = offset + {batch}",
+        "\tend",
+    ]
+    return lines
+
+
+def generated_decode_interp() -> str:
+    lines: list[str] = []
+    for batch in (64, 16):
+        lines += decode_interp_loop(batch)
+    return "\n".join(lines) + "\n"
+
+
 def splice(text: str, begin: str, end: str, body: str) -> str:
     if begin not in text or end not in text:
         raise SystemExit(f"Encoding.luau is missing {begin.strip()}")
@@ -96,6 +174,8 @@ def main() -> None:
     text = SOURCE.read_text(encoding="utf-8")
     text = splice(text, BEGIN_ENCODE, END_ENCODE, generated_encode())
     text = splice(text, BEGIN_DECODE, END_DECODE, generated_decode())
+    text = splice(text, BEGIN_ENCODE_INTERP, END_ENCODE_INTERP, generated_encode_interp())
+    text = splice(text, BEGIN_DECODE_INTERP, END_DECODE_INTERP, generated_decode_interp())
     SOURCE.write_text(text, encoding="utf-8", newline="\n")
     print("Generated unrolled Base64 loops in src/Encoding.luau")
 
