@@ -1,22 +1,24 @@
 #!/usr/bin/env python3
-"""Regenerates the unrolled Base64 loops in src/Encoding.luau.
+"""Regenerates the unrolled Base64 loops in src/Encoding.luau and src/EncodingInterpreted.luau.
 
-The native encode loop uses the 12-bit pair table: one little-endian u32 load, a
-byteswap, and two u16 stores per 3 input bytes. The native decode loop collects
+The native encode loop in src/Encoding.luau uses the 12-bit pair table: one little-endian
+u32 load, a byteswap, and two u16 stores per 3 input bytes. The native decode loop collects
 invalid bits before a scalar tail.
 
-The interpreter encode loop reads bytes in batches with string.byte, reuses the
-12-bit pair table with arithmetic indexing, and emits four characters per writeu32.
-The interpreter decode loop reads characters in batches with string.byte, sums four
-122-entry array tables with FLAG_INVALID_INTERP in bit 29, and emits writeu32.
+The interpreter encode loop in src/EncodingInterpreted.luau reads bytes in batches with
+string.byte, reuses the 12-bit pair table with arithmetic indexing, and emits four characters
+per writeu32. The interpreter decode loop reads characters in batches with string.byte, sums
+four 122-entry array tables with FLAG_INVALID_INTERP in bit 29, and emits writeu32.
 
     python tools/gen_base64.py
-    stylua src/Encoding.luau
+    stylua src/Encoding.luau src/EncodingInterpreted.luau
 """
 
 from pathlib import Path
 
-SOURCE = Path(__file__).resolve().parent.parent / "src" / "Encoding.luau"
+SRC_DIR = Path(__file__).resolve().parent.parent / "src"
+SOURCE = SRC_DIR / "Encoding.luau"
+INTERP_SOURCE = SRC_DIR / "EncodingInterpreted.luau"
 BEGIN_ENCODE = "-- BEGIN GENERATED: tools/gen_base64.py encode\n"
 END_ENCODE = "-- END GENERATED encode\n"
 BEGIN_DECODE = "-- BEGIN GENERATED: tools/gen_base64.py decode\n"
@@ -162,9 +164,9 @@ def generated_decode_interp() -> str:
     return "\n".join(lines) + "\n"
 
 
-def splice(text: str, begin: str, end: str, body: str) -> str:
+def splice(text: str, begin: str, end: str, body: str, name: str) -> str:
     if begin not in text or end not in text:
-        raise SystemExit(f"Encoding.luau is missing {begin.strip()}")
+        raise SystemExit(f"{name} is missing {begin.strip()}")
     head, rest = text.split(begin, 1)
     _, tail = rest.split(end, 1)
     return head + begin + body + end + tail
@@ -172,12 +174,27 @@ def splice(text: str, begin: str, end: str, body: str) -> str:
 
 def main() -> None:
     text = SOURCE.read_text(encoding="utf-8")
-    text = splice(text, BEGIN_ENCODE, END_ENCODE, generated_encode())
-    text = splice(text, BEGIN_DECODE, END_DECODE, generated_decode())
-    text = splice(text, BEGIN_ENCODE_INTERP, END_ENCODE_INTERP, generated_encode_interp())
-    text = splice(text, BEGIN_DECODE_INTERP, END_DECODE_INTERP, generated_decode_interp())
+    text = splice(text, BEGIN_ENCODE, END_ENCODE, generated_encode(), SOURCE.name)
+    text = splice(text, BEGIN_DECODE, END_DECODE, generated_decode(), SOURCE.name)
     SOURCE.write_text(text, encoding="utf-8", newline="\n")
-    print("Generated unrolled Base64 loops in src/Encoding.luau")
+
+    interp = INTERP_SOURCE.read_text(encoding="utf-8")
+    interp = splice(
+        interp,
+        BEGIN_ENCODE_INTERP,
+        END_ENCODE_INTERP,
+        generated_encode_interp(),
+        INTERP_SOURCE.name,
+    )
+    interp = splice(
+        interp,
+        BEGIN_DECODE_INTERP,
+        END_DECODE_INTERP,
+        generated_decode_interp(),
+        INTERP_SOURCE.name,
+    )
+    INTERP_SOURCE.write_text(interp, encoding="utf-8", newline="\n")
+    print("Generated unrolled Base64 loops in src/Encoding.luau and src/EncodingInterpreted.luau")
 
 
 if __name__ == "__main__":
