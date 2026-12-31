@@ -1002,14 +1002,22 @@ local function sampleCbd(f: buffer, base: number, seed: buffer, seedAt: number, 
 			writef64(f, j + 56, readf64(f, j + 56) + band(rshift(d, 28), 3) - rshift(d, 30))
 		end
 	else
-		for g = 0, 63 do
-			local t = readu16(noise, g * 3) + lshift(readu8(noise, g * 3 + 2), 16)
-			local d = band(t, 0x249249) + band(rshift(t, 1), 0x249249) + band(rshift(t, 2), 0x249249)
-			local j = base + g * 32
+		-- Two 24-bit groups per six bytes. The mask discards the high byte
+		-- of the first load, and the second starts two bytes into the group.
+		for g = 0, 31 do
+			local pos, j = g * 6, base + g * 64
+			local t = readu32(noise, pos)
+			local u = rshift(readu32(noise, pos + 2), 8)
+			local d = bor(band(t, 0x249249) + band(rshift(t, 1), 0x249249) + band(rshift(t, 2), 0x249249), 0)
+			local e = bor(band(u, 0x249249) + band(rshift(u, 1), 0x249249) + band(rshift(u, 2), 0x249249), 0)
 			writef64(f, j, readf64(f, j) + band(d, 7) - band(rshift(d, 3), 7))
 			writef64(f, j + 8, readf64(f, j + 8) + band(rshift(d, 6), 7) - band(rshift(d, 9), 7))
 			writef64(f, j + 16, readf64(f, j + 16) + band(rshift(d, 12), 7) - band(rshift(d, 15), 7))
 			writef64(f, j + 24, readf64(f, j + 24) + band(rshift(d, 18), 7) - rshift(d, 21))
+			writef64(f, j + 32, readf64(f, j + 32) + band(e, 7) - band(rshift(e, 3), 7))
+			writef64(f, j + 40, readf64(f, j + 40) + band(rshift(e, 6), 7) - band(rshift(e, 9), 7))
+			writef64(f, j + 48, readf64(f, j + 48) + band(rshift(e, 12), 7) - band(rshift(e, 15), 7))
+			writef64(f, j + 56, readf64(f, j + 56) + band(rshift(e, 18), 7) - rshift(e, 21))
 		end
 	end
 	buffer.fill(noise, 0, 0)
