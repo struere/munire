@@ -3095,7 +3095,7 @@ end
 -- with the seed already in PRIVATE_SEEDED.
 local function expandMask(set: Set, y: buffer, yAt: number, kappa: number)
 	for r = 0, set.l - 1 do
-		xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + kappa + r)
+		xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + band(kappa + r, 0xffff))
 		xofInto(XOF_STATE, SAMPLED, 0, 32 * set.zBits, 136)
 		unpack(set.zBits, y, yAt + r * POLY, SAMPLED, 0, set.gamma1, -1)
 	end

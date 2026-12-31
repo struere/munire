@@ -10,6 +10,7 @@ reach 2^53, or if a reduction or compression could see an input outside the rang
 it is proven exact. See the comment above `REDUCE_LIMIT`.
 """
 
+import re
 from pathlib import Path
 
 SOURCE = Path(__file__).resolve().parents[1] / "src/MlKem.luau"
@@ -420,6 +421,9 @@ def message():
 # The words of a squeezed Sha3 state hold a lane's even bits, then its odd bits, with these
 # lanes complemented (INVERT in tools/gen_keccak.py). Bit k of both words is the k-th pair.
 COMPLEMENTED = {1, 2, 8, 12, 17, 20}
+# Must equal INVERT in gen_keccak.py, which decides which lanes Sha3 stores complemented.
+_keccak = (Path(__file__).resolve().parent / "gen_keccak.py").read_text(encoding="utf-8")
+assert re.search(r"^INVERT = \{1, 2, 8, 12, 17, 20\}$", _keccak, re.M), "INVERT changed in gen_keccak.py"
 
 
 def lane_mask(lanes) -> str:

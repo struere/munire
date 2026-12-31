@@ -544,7 +544,7 @@ a prepared key (below).
 This saves 1,522 bytes per workspace compared with a 2,048-byte temporary.
 
 **Workspace.** As in [ML-DSA](#signing-workspace-and-hints), the polynomials of an operation
-share one buffer of 7 to 11 KiB that only a weak table holds between calls. The rules are the
+share one buffer of 6.5 to 10.5 KiB that only a weak table holds between calls. The rules are the
 same: allocate and check first, never rely on zeros, clear it before returning. Reusing it
 made native operations 2.5 to 4% faster than making one for each call.
 
@@ -824,7 +824,8 @@ works. The cleanup spec checks after every call that the buffers of earlier call
 Because the buffer outlives the call, an error part way would leave what it held. So the order
 is fixed: an operation first makes every buffer it needs, reads every argument that could
 raise and hashes what it can, and only then puts a secret in the workspace. Nothing after
-that allocates or can raise. In `sign`, mu and the mask seed come before the secret key is
+that allocates or can raise, except that the first public matrix squeeze in the interpreter
+builds the 512-entry table of [SHA-3](#sha-3) once per process, which holds nothing secret. In `sign`, mu and the mask seed come before the secret key is
 unpacked, and the challenge goes to one buffer made at the start, not one for each attempt. An
 operation also never relies on finding zeros, because a script timeout can stop a call
 anywhere. The cleanup spec calls `sign` with a short `rnd`, makes each allocation of `keyPair`
