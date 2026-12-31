@@ -313,11 +313,12 @@ local function decode(
 	local i = 0
 	local invalid = 0
 
-	if length >= 16 then
+	if length >= 17 then
 		local ok, nextI, bad = pcall(decodeBody, text, out, length, t0, t1, t2, t3)
 		if not ok then
-			local pos = findInvalid(text, 1, length, values)
-			if pos then
+			local nilPos = string.find(text, "[%z\123-\255]")
+			if nilPos and nilPos <= (length - 1) // 16 * 16 then
+				local pos = assert(findInvalid(text, 1, length, values))
 				return nil, `bad character at position {pos}`
 			end
 			error(nextI, 0)
