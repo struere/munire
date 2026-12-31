@@ -237,23 +237,25 @@ def intt():
                 yield f"c{high} = (c{high} - t) * {zeta}"
                 bounds[low] = total
                 bounds[high] = check(total * abs(zeta), EXACT, "intt product")
-                if span == 4:
-                    line, bounds[high] = reduce_line(f"c{high}", bounds[high], "intt layer 6 product")
-                    yield line
     # Length 128, scaled by 128^-1.
     top = scale if scale <= HALF else scale - Q
     bottom = centered(ZETAS[1] * scale)
     for m in range(8):
         low, high = m, m + 8
+        # Only the paths through three consecutive products can exceed the
+        # reduction limit after scaling. Decide once here, never at runtime.
+        if (bounds[low] + bounds[high]) * max(abs(top), abs(bottom)) >= REDUCE_LIMIT:
+            for index in (low, high):
+                line, bounds[index] = reduce_line(f"c{index}", bounds[index], "intt before scaling")
+                yield line
         total = check(bounds[low] + bounds[high], EXACT, "intt sum")
         yield f"t = c{low}"
         yield f"c{low} = (t + c{high}) * {top}"
         yield f"c{high} = (c{high} - t) * {bottom}"
-        for name, factor in ((f"c{low}", top), (f"c{high}", bottom)):
-            line, _ = reduce_line(name, check(total * abs(factor), EXACT, "intt scale"), "intt output")
+        for index, factor in ((low, top), (high, bottom)):
+            line, _ = reduce_line(f"c{index}", check(total * abs(factor), EXACT, "intt scale"), "intt output")
             yield line
-    for m in range(16):
-        yield f"writef64(f, j + {128 * m}, c{m})"
+            yield f"writef64(f, j + {128 * index}, c{index})"
     yield "end"
     yield "end"
 

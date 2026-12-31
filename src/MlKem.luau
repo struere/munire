@@ -555,90 +555,84 @@ local function intt(f: buffer, base: number)
 		t = c0
 		c0 = t + c4
 		c4 = (c4 - t) * -40
-		c4 -= (c4 * QINV + ROUND - ROUND) * Q
 		t = c1
 		c1 = t + c5
 		c5 = (c5 - t) * -40
-		c5 -= (c5 * QINV + ROUND - ROUND) * Q
 		t = c2
 		c2 = t + c6
 		c6 = (c6 - t) * -40
-		c6 -= (c6 * QINV + ROUND - ROUND) * Q
 		t = c3
 		c3 = t + c7
 		c7 = (c7 - t) * -40
-		c7 -= (c7 * QINV + ROUND - ROUND) * Q
 		t = c8
 		c8 = t + c12
 		c12 = (c12 - t) * -749
-		c12 -= (c12 * QINV + ROUND - ROUND) * Q
 		t = c9
 		c9 = t + c13
 		c13 = (c13 - t) * -749
-		c13 -= (c13 * QINV + ROUND - ROUND) * Q
 		t = c10
 		c10 = t + c14
 		c14 = (c14 - t) * -749
-		c14 -= (c14 * QINV + ROUND - ROUND) * Q
 		t = c11
 		c11 = t + c15
 		c15 = (c15 - t) * -749
-		c15 -= (c15 * QINV + ROUND - ROUND) * Q
 		t = c0
 		c0 = (t + c8) * -26
 		c8 = (c8 - t) * 1652
 		c0 -= (c0 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 0, c0)
 		c8 -= (c8 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1024, c8)
 		t = c1
 		c1 = (t + c9) * -26
 		c9 = (c9 - t) * 1652
 		c1 -= (c1 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 128, c1)
 		c9 -= (c9 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1152, c9)
 		t = c2
 		c2 = (t + c10) * -26
 		c10 = (c10 - t) * 1652
 		c2 -= (c2 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 256, c2)
 		c10 -= (c10 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1280, c10)
 		t = c3
 		c3 = (t + c11) * -26
 		c11 = (c11 - t) * 1652
 		c3 -= (c3 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 384, c3)
 		c11 -= (c11 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1408, c11)
 		t = c4
 		c4 = (t + c12) * -26
 		c12 = (c12 - t) * 1652
 		c4 -= (c4 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 512, c4)
 		c12 -= (c12 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1536, c12)
 		t = c5
 		c5 = (t + c13) * -26
 		c13 = (c13 - t) * 1652
 		c5 -= (c5 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 640, c5)
 		c13 -= (c13 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1664, c13)
 		t = c6
 		c6 = (t + c14) * -26
 		c14 = (c14 - t) * 1652
 		c6 -= (c6 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 768, c6)
 		c14 -= (c14 * QINV + ROUND - ROUND) * Q
+		writef64(f, j + 1792, c14)
+		c7 -= (c7 * QINV + ROUND - ROUND) * Q
+		c15 -= (c15 * QINV + ROUND - ROUND) * Q
 		t = c7
 		c7 = (t + c15) * -26
 		c15 = (c15 - t) * 1652
 		c7 -= (c7 * QINV + ROUND - ROUND) * Q
-		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		writef64(f, j + 0, c0)
-		writef64(f, j + 128, c1)
-		writef64(f, j + 256, c2)
-		writef64(f, j + 384, c3)
-		writef64(f, j + 512, c4)
-		writef64(f, j + 640, c5)
-		writef64(f, j + 768, c6)
 		writef64(f, j + 896, c7)
-		writef64(f, j + 1024, c8)
-		writef64(f, j + 1152, c9)
-		writef64(f, j + 1280, c10)
-		writef64(f, j + 1408, c11)
-		writef64(f, j + 1536, c12)
-		writef64(f, j + 1664, c13)
-		writef64(f, j + 1792, c14)
+		c15 -= (c15 * QINV + ROUND - ROUND) * Q
 		writef64(f, j + 1920, c15)
 	end
 end
