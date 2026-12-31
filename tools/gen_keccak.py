@@ -331,9 +331,9 @@ def generate():
     for off in range(0, 24, 8):
         yield f"buffer.writef64(RC, {off}, 0)"
     yield "else"
+    # The locals kernel never touches OTHER or the scratch rows of RC. Only the timing that
+    # chooses a kernel writes them, and it clears them itself.
     yield "buffer.fill(WORK, 0, 0)"
-    yield "buffer.fill(OTHER, 0, 0)"
-    yield "buffer.fill(RC, 0, 0, 40)"
     yield "end"
     yield "end"
 

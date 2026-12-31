@@ -37,6 +37,7 @@ local POLY = 2048
 local SAMPLE_BYTES = (256 + 7) * 2
 
 local spongeInto, xofSeed, xofFork = Sha3.spongeInto, Sha3.xofSeed, Sha3.xofFork
+local sha3Ready = Sha3.ready
 local xofSqueezePublic, permute, xofWipe = Sha3.xofSqueezePublic, Sha3.permute, Sha3.xofWipe
 
 -- Scratch for sampling and the fixed-size hash inputs. No operation yields, and each is
@@ -1407,6 +1408,7 @@ end
 
 -- Algorithm 16 with d = seed[0..32] and z = seed[32..64].
 local function keyPair(set: Set, seed: buffer): (buffer, buffer)
+	sha3Ready() -- Pick the Keccak kernel before any secret is staged.
 	local k = set.k
 	local ek, dk = buffer.create(set.publicKeySize), buffer.create(set.secretKeySize)
 	local work = workspace(k)
@@ -1464,6 +1466,7 @@ end
 
 -- Algorithm 17 with a checked key and the message m. Returns the ciphertext and secret.
 local function encapsulate(set: Set, ek: buffer, m: buffer): (buffer, buffer)
+	sha3Ready() -- Pick the Keccak kernel before any secret is staged.
 	local c, secret = buffer.create(set.ciphertextSize), buffer.create(32)
 	local work = workspace(set.k)
 	-- (K, r) = G(m || H(ek)).
@@ -1500,6 +1503,7 @@ end
 
 -- Algorithm 17 with a key from `prepare` and the message m. The same results as `encapsulate`.
 local function encapsulatePrepared(set: Set, prepared: buffer, m: buffer): (buffer, buffer)
+	sha3Ready() -- Pick the Keccak kernel before any secret is staged.
 	local k = set.k
 	local c, secret = buffer.create(set.ciphertextSize), buffer.create(32)
 	local work = workspace(k)
@@ -1516,6 +1520,7 @@ end
 -- Algorithm 18 with a checked key and a ciphertext of the right length. A ciphertext that
 -- does not re-encrypt to itself yields J(z || c), selected without a branch.
 local function decapsulate(set: Set, dk: buffer, c: buffer): buffer
+	sha3Ready() -- Pick the Keccak kernel before any secret is staged.
 	local k = set.k
 	local size = buffer.len(c)
 	local again, secret = buffer.create(size), buffer.create(32)

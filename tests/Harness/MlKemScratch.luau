@@ -281,6 +281,18 @@ function MlKemScratch.run(instrumented: Instrumented, reference: any, stopEarly:
 		end
 	end
 	local module, kems = instrumented.module, instrumented.kems
+	-- Cold start first. Until SHA-3 picks its kernel, the pick's allocation is the first of an
+	-- operation, and failing it, or any allocation after it, must leave nothing behind.
+	if instrumented.sha3.kernel() == nil then
+		local seed = pattern(64, 41)
+		for _, problem in
+			instrumented.starved("cold ML-KEM-512 keyPair", function()
+				return module.keyPair(module.ML_KEM_512, seed)
+			end)
+		do
+			table.insert(problems, problem)
+		end
+	end
 	-- The incremental XOF on its own, since inside ML-KEM a later hash also clears the scratch.
 	run("SHAKE128 incremental", function()
 		local sha3 = instrumented.sha3

@@ -279,6 +279,18 @@ function MlDsaScratch.run(instrumented: Instrumented, reference: any, stopEarly:
 		end
 	end
 	local module, dsas = instrumented.module, instrumented.dsas
+	-- Cold start first. Until SHA-3 picks its kernel, the pick's allocation is the first of an
+	-- operation, and failing it, or any allocation after it, must leave nothing behind.
+	if instrumented.sha3.kernel() == nil then
+		local seed = pattern(32, 41)
+		for _, problem in
+			instrumented.starved("cold ML-DSA-44 keyPair", function()
+				return module.keyPair(module.ML_DSA_44, seed)
+			end)
+		do
+			table.insert(problems, problem)
+		end
+	end
 
 	run("SHAKE128 incremental", function()
 		local sha3 = instrumented.sha3

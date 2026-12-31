@@ -49,7 +49,7 @@ for index, line in sources.Sha3 do
 end
 local picking = false
 for index, line in sources.Sha3 do
-	if string.match(line, "^local function pick%(") then
+	if string.match(line, "^local function choose%(") then
 		picking = true
 	elseif picking and line == "end" then
 		picking = false

@@ -32,6 +32,7 @@ local INV32 = (1 - 2 ^ -30) / 523776
 local POLY = 2048
 
 local spongeInto, xofSeed, xofFork, xofInto = Sha3.spongeInto, Sha3.xofSeed, Sha3.xofFork, Sha3.xofInto
+local sha3Ready = Sha3.ready
 local xofStart, xofSqueezePublic, xofWipe = Sha3.xofStart, Sha3.xofSqueezePublic, Sha3.xofWipe
 
 -- Scratch for sampling and hashing. No operation yields, and each is cleared before the call
@@ -3232,6 +3233,7 @@ local EMPTY = buffer.create(0)
 -- Key generation (Algorithm 6) ----------------------------------------------------------------
 
 local function keyPair(set: Set, seed: buffer): (buffer, buffer)
+	sha3Ready() -- Pick the Keccak kernel before any secret is staged.
 	local k, l, eta = set.k, set.l, set.eta
 	-- s1 (l), NTT(s1) (l), s2 (k), the accumulator and one matrix entry.
 	local s1, s1Hat, s2 = 0, l * POLY, 2 * l * POLY
@@ -3322,6 +3324,7 @@ end
 -- Signs M' (pure M' built from `message` and `context`, or `message` itself when `context`
 -- is nil) with the 32 bytes of `rnd`.
 local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd: buffer): buffer
+	sha3Ready() -- Pick the Keccak kernel before any secret is staged.
 	local k, l, eta = set.k, set.l, set.eta
 	local gamma1, gamma2, beta = set.gamma1, set.gamma2, set.beta
 	local etaBits = set.etaBits

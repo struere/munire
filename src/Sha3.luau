@@ -1494,8 +1494,6 @@ local function wipeAll()
 		buffer.writef64(RC, 16, 0)
 	else
 		buffer.fill(WORK, 0, 0)
-		buffer.fill(OTHER, 0, 0)
-		buffer.fill(RC, 0, 0, 40)
 	end
 end
 -- END GENERATED
@@ -1515,29 +1513,45 @@ local function elapsed(run: (buffer) -> (), probe: buffer): number
 	return os.clock() - start
 end
 
--- Times both kernels on a scratch state, keeps the faster, and then permutes `state`. Roblox
--- compiles only servers' and some clients' code natively, and code over its native memory
--- limit runs interpreted, so the choice is measured rather than assumed. A tie keeps the
--- buffer kernel.
-local function pick(state: buffer)
+-- Times both kernels on a scratch state and keeps the faster. Roblox compiles only servers'
+-- and some clients' code natively, and code over its native memory limit runs interpreted, so
+-- the choice is measured rather than assumed. A tie keeps the buffer kernel.
+local function choose()
 	local probe = buffer.create(STATE_SIZE)
 	local bufferTime, localsTime = math.huge, math.huge
 	for _ = 1, 3 do
 		bufferTime = math.min(bufferTime, elapsed(permuteBuffer, probe))
 		localsTime = math.min(localsTime, elapsed(permuteLocals, probe))
 	end
-	-- The probe never held a secret, but is cleared like any other. Every caller clears OTHER
-	-- and the scratch in RC after permuting.
+	-- The probe never held a secret, but is cleared like any other, and so are OTHER and the
+	-- scratch rows of RC, which timing used. The constants from RC[40] on stay. Both kernels
+	-- write those rows before reading them, so this is safe between two permutations too.
 	buffer.fill(probe, 0, 0)
+	buffer.fill(OTHER, 0, 0)
+	buffer.fill(RC, 0, 0, 40)
 	if localsTime < bufferTime then
 		kernel, permute = "locals", permuteLocals
 	else
 		kernel, permute = "buffer", permuteBuffer
 	end
+end
+
+local function pick(state: buffer)
+	choose()
 	permute(state)
 end
 
 permute = pick
+
+-- Makes the choice now if it is still open. The probe allocates and reads the clock, either of
+-- which could raise, so every entry point that puts data in shared scratch calls this first,
+-- and ML-KEM and ML-DSA call it before they stage a secret. Afterwards nothing can fail part
+-- way through a hash except an interruption.
+local function ready()
+	if kernel == nil then
+		choose()
+	end
+end
 
 local function absorbBlocks(state: buffer, data: buffer, offset: number, length: number, rate: number)
 	for pos = offset, offset + length - 1, rate do
@@ -1569,6 +1583,7 @@ local function spongeInto(
 	rate: number,
 	suffix: number
 )
+	ready()
 	initialize(WORK)
 	if size >= rate then
 		local full = size - size % rate
@@ -1684,6 +1699,7 @@ local KMAC_NAME = buffer.fromstring("KMAC")
 -- KMAC128 (rate 168) or KMAC256 (rate 136) of `data` under `key` with customization `custom`,
 -- for `length` output bytes. A different length gives an unrelated tag, not a truncation.
 local function kmac(rate: number, key: buffer, data: buffer, length: number, custom: buffer): buffer
+	ready()
 	local size = buffer.len(data)
 	local prefix = encodedLength(rate)
 	local header = math.ceil((prefix + stringLength(KMAC_NAME) + stringLength(custom)) / rate) * rate
@@ -1740,6 +1756,7 @@ end
 -- Pad and squeeze a copy so the caller can continue absorbing.
 function Hasher.digest(self: Hasher): buffer
 	Input.method(self, Hasher, "Hasher:digest")
+	ready()
 	local out, rate = buffer.create(self._digestSize), buffer.len(self._pending)
 	buffer.copy(WORK, 0, self._state)
 	pad(WORK, self._pending, 0, self._pendingLength, rate, 0x06)
@@ -1787,6 +1804,7 @@ return table.freeze({
 	xofSqueeze = xofSqueeze,
 	xofSqueezePublic = xofSqueezePublic,
 	xofWipe = xofWipe,
+	ready = ready,
 	kmac = kmac,
 	new256 = new256,
 	new512 = new512,

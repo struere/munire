@@ -5,7 +5,8 @@
 -- every wipe in src/Sha3.luau is blanked in turn in a copy held in memory: the lines of
 -- the wipe functions, the calls to them, and the fills that
 -- clear a message or probe. Each must be noticed. With the locals kernel, only the timing that
--- picks it writes to OTHER and the scratch in RC, so those are tried with the pick as well.
+-- picks it writes to OTHER and the scratch in RC, so those are tried with the pick as well, and
+-- with `ready`, which picks before anything else runs.
 
 local fs = require("@lune/fs")
 local luau = require("@lune/luau")
@@ -30,7 +31,8 @@ local function pattern(length: number, start: number): buffer
 end
 
 -- How the kernel is chosen: forced, or by the first permutation, in a hash or in a stream.
-local MODES = { "buffer", "locals", "pick", "stream" }
+-- "ready" makes the choice through `ready`, alone, as ML-KEM and ML-DSA do before a secret.
+local MODES = { "buffer", "locals", "pick", "stream", "ready" }
 
 -- Runs every entry point with Sha3's lines `lines`. Returns what was left behind.
 local function problems(lines: { string }, mode: string): { string }
@@ -78,6 +80,11 @@ local function problems(lines: { string }, mode: string): { string }
 		end
 	end
 	local hasher = sha3.new256()
+	if mode == "ready" then
+		check("ready", function()
+			sha3.ready()
+		end)
+	end
 	if mode == "stream" then
 		check("first update", function()
 			hasher:update(pattern(200, 1))
