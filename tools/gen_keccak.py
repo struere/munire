@@ -311,7 +311,8 @@ def generate():
     yield "local function wipeOtherAndRc()"
     for off in range(0, 200, 8):
         yield f"buffer.writef64(OTHER, {off}, 0)"
-    for off in range(0, 40, 8):
+    # Theta's corrections for columns 3 and 4 stay in locals, so only three reach the scratch.
+    for off in range(0, 24, 8):
         yield f"buffer.writef64(RC, {off}, 0)"
     yield "end"
     yield ""

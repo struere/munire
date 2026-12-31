@@ -1538,8 +1538,6 @@ local function wipeOtherAndRc()
 	buffer.writef64(RC, 0, 0)
 	buffer.writef64(RC, 8, 0)
 	buffer.writef64(RC, 16, 0)
-	buffer.writef64(RC, 24, 0)
-	buffer.writef64(RC, 32, 0)
 end
 
 local function wipeWork()
@@ -1612,17 +1610,24 @@ end
 
 permute = pick
 
--- Clears every lane of the shared state and what a permutation leaves behind. Each buffer call
--- costs the interpreter as much as a fill, and native code far less.
-local function wipeAll()
+-- Clears what a permutation leaves behind. Each store costs the interpreter as much as a whole
+-- fill, and native code far less than one.
+local function wipeShared()
 	if kernel == "buffer" then
-		wipeWork()
 		wipeOtherAndRc()
 	else
-		buffer.fill(WORK, 0, 0)
 		buffer.fill(OTHER, 0, 0)
 		buffer.fill(RC, 0, 0, 40)
 	end
+end
+
+local function wipeAll()
+	if kernel == "buffer" then
+		wipeWork()
+	else
+		buffer.fill(WORK, 0, 0)
+	end
+	wipeShared()
 end
 
 local function absorbBlocks(state: buffer, data: buffer, offset: number, length: number, rate: number)
@@ -1821,12 +1826,7 @@ function Hasher.update(self: Hasher, message: Input.Bytes)
 		offset += full
 	end
 	if offset > 0 then
-		if kernel == "buffer" then
-			wipeOtherAndRc()
-		else
-			buffer.fill(OTHER, 0, 0)
-			buffer.fill(RC, 0, 0, 40)
-		end
+		wipeShared()
 	end
 	self._pendingLength = size - offset
 	buffer.copy(pending, 0, data, offset, size - offset)
