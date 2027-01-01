@@ -32,12 +32,12 @@ local COMPRESS5 = 32 / Q
 local COMPRESS10 = 1024 / Q
 local COMPRESS11 = 2048 / Q
 local POLY = 2048
--- A row of matrix entries sits last; each sampled entry may spill 14 bytes into the next,
--- and the last entry spills into the trailing 14 bytes, wiped with the workspace.
-local SAMPLE_SPILL = 14
+-- The matrix polynomial is always last. Its final group can store up to
+-- seven extra coefficients. They are ignored and wiped with the workspace.
+local SAMPLE_BYTES = (256 + 7) * 2
 
 local spongeInto, xofSeed, xofFork = Sha3.spongeInto, Sha3.xofSeed, Sha3.xofFork
-local sha3Ready, sha3Kernel = Sha3.ready, Sha3.kernel
+local sha3Ready = Sha3.ready
 local xofSqueezePublic, permute, xofWipe = Sha3.xofSqueezePublic, Sha3.permute, Sha3.xofWipe
 
 -- Scratch for sampling and the fixed-size hash inputs. No operation yields, and each is
@@ -58,7 +58,7 @@ local MESSAGE = buffer.create(32)
 -- before it returns, and never relies on finding zeros, since a script timeout can stop it.
 local HELD: { buffer } = setmetatable({}, { __mode = "v" }) :: any
 local function workspace(k: number): buffer
-	local size = (k + 1) * POLY + k * 512 + SAMPLE_SPILL
+	local size = (k + 1) * POLY + SAMPLE_BYTES
 	local held = HELD[1]
 	if held and buffer.len(held) >= size then
 		return held
@@ -778,624 +778,6 @@ local function multiplyAdd(acc: buffer, accAt: number, a: buffer, aAt: number, b
 	end
 end
 
--- Fused row product for k = 2: acc = sum_j a[j] * b[j] with 16-bit a entries 512 bytes apart.
-local function multiplyRow2(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
-	local gammas = GAMMAS
-	for i = 0, 31 do
-		local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)
-		local x, y, h = aAt + i * 16, bAt + i * 64, accAt + i * 64
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 0), readu16(a, x + 2)
-			local b0, b1 = readf64(b, y + 0), readf64(b, y + 8)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 512), readu16(a, x + 514)
-			local b0, b1 = readf64(b, y + 2048), readf64(b, y + 2056)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 0, s0 + p0 * g0)
-			writef64(acc, h + 8, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 4), readu16(a, x + 6)
-			local b0, b1 = readf64(b, y + 16), readf64(b, y + 24)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 516), readu16(a, x + 518)
-			local b0, b1 = readf64(b, y + 2064), readf64(b, y + 2072)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 16, s0 - p0 * g0)
-			writef64(acc, h + 24, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 8), readu16(a, x + 10)
-			local b0, b1 = readf64(b, y + 32), readf64(b, y + 40)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 520), readu16(a, x + 522)
-			local b0, b1 = readf64(b, y + 2080), readf64(b, y + 2088)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 32, s0 + p0 * g1)
-			writef64(acc, h + 40, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 12), readu16(a, x + 14)
-			local b0, b1 = readf64(b, y + 48), readf64(b, y + 56)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 524), readu16(a, x + 526)
-			local b0, b1 = readf64(b, y + 2096), readf64(b, y + 2104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 48, s0 - p0 * g1)
-			writef64(acc, h + 56, s1)
-		end
-	end
-end
-
--- Fused row product, add e, reduce and ByteEncode_12 for k = 2 (peak 22513721984).
-local function multiplyEncodeRow2(out: buffer, at: number, f: buffer, eAt: number, aBase: number)
-	local gammas = GAMMAS
-	for i = 0, 31 do
-		local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)
-		local y, x, o = i * 64, aBase + i * 16, at + i * 12
-		local e = eAt + y
-		local s0, s1, p0 = readf64(f, e + 0), readf64(f, e + 8), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 0), readu16(f, x + 2)
-			b0, b1 = readf64(f, y + 0), readf64(f, y + 8)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 512), readu16(f, x + 514)
-			b0, b1 = readf64(f, y + 2048), readf64(f, y + 2056)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-		end
-		s0 += p0 * g0
-		s0 -= (s0 * QINV + ROUND - ROUND) * Q
-		local n0 = bor(s0, 0)
-		local c0 = bor(n0 + band(arshift(n0, 31), Q), 0)
-		s1 -= (s1 * QINV + ROUND - ROUND) * Q
-		local n1 = bor(s1, 0)
-		local c1 = bor(n1 + band(arshift(n1, 31), Q), 0)
-		local s2, s3, p1 = readf64(f, e + 16), readf64(f, e + 24), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 4), readu16(f, x + 6)
-			b0, b1 = readf64(f, y + 16), readf64(f, y + 24)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 516), readu16(f, x + 518)
-			b0, b1 = readf64(f, y + 2064), readf64(f, y + 2072)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-		end
-		s2 -= p1 * g0
-		s2 -= (s2 * QINV + ROUND - ROUND) * Q
-		local n2 = bor(s2, 0)
-		local c2 = bor(n2 + band(arshift(n2, 31), Q), 0)
-		s3 -= (s3 * QINV + ROUND - ROUND) * Q
-		local n3 = bor(s3, 0)
-		local c3 = bor(n3 + band(arshift(n3, 31), Q), 0)
-		local s4, s5, p2 = readf64(f, e + 32), readf64(f, e + 40), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 8), readu16(f, x + 10)
-			b0, b1 = readf64(f, y + 32), readf64(f, y + 40)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 520), readu16(f, x + 522)
-			b0, b1 = readf64(f, y + 2080), readf64(f, y + 2088)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-		end
-		s4 += p2 * g1
-		s4 -= (s4 * QINV + ROUND - ROUND) * Q
-		local n4 = bor(s4, 0)
-		local c4 = bor(n4 + band(arshift(n4, 31), Q), 0)
-		s5 -= (s5 * QINV + ROUND - ROUND) * Q
-		local n5 = bor(s5, 0)
-		local c5 = bor(n5 + band(arshift(n5, 31), Q), 0)
-		local s6, s7, p3 = readf64(f, e + 48), readf64(f, e + 56), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 12), readu16(f, x + 14)
-			b0, b1 = readf64(f, y + 48), readf64(f, y + 56)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 524), readu16(f, x + 526)
-			b0, b1 = readf64(f, y + 2096), readf64(f, y + 2104)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-		end
-		s6 -= p3 * g1
-		s6 -= (s6 * QINV + ROUND - ROUND) * Q
-		local n6 = bor(s6, 0)
-		local c6 = bor(n6 + band(arshift(n6, 31), Q), 0)
-		s7 -= (s7 * QINV + ROUND - ROUND) * Q
-		local n7 = bor(s7, 0)
-		local c7 = bor(n7 + band(arshift(n7, 31), Q), 0)
-		writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))
-		writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))
-		writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))
-	end
-end
-
--- Fused row product for k = 3: acc = sum_j a[j] * b[j] with 16-bit a entries 512 bytes apart.
-local function multiplyRow3(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
-	local gammas = GAMMAS
-	for i = 0, 31 do
-		local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)
-		local x, y, h = aAt + i * 16, bAt + i * 64, accAt + i * 64
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 0), readu16(a, x + 2)
-			local b0, b1 = readf64(b, y + 0), readf64(b, y + 8)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 512), readu16(a, x + 514)
-			local b0, b1 = readf64(b, y + 2048), readf64(b, y + 2056)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1024), readu16(a, x + 1026)
-			local b0, b1 = readf64(b, y + 4096), readf64(b, y + 4104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 0, s0 + p0 * g0)
-			writef64(acc, h + 8, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 4), readu16(a, x + 6)
-			local b0, b1 = readf64(b, y + 16), readf64(b, y + 24)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 516), readu16(a, x + 518)
-			local b0, b1 = readf64(b, y + 2064), readf64(b, y + 2072)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1028), readu16(a, x + 1030)
-			local b0, b1 = readf64(b, y + 4112), readf64(b, y + 4120)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 16, s0 - p0 * g0)
-			writef64(acc, h + 24, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 8), readu16(a, x + 10)
-			local b0, b1 = readf64(b, y + 32), readf64(b, y + 40)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 520), readu16(a, x + 522)
-			local b0, b1 = readf64(b, y + 2080), readf64(b, y + 2088)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1032), readu16(a, x + 1034)
-			local b0, b1 = readf64(b, y + 4128), readf64(b, y + 4136)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 32, s0 + p0 * g1)
-			writef64(acc, h + 40, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 12), readu16(a, x + 14)
-			local b0, b1 = readf64(b, y + 48), readf64(b, y + 56)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 524), readu16(a, x + 526)
-			local b0, b1 = readf64(b, y + 2096), readf64(b, y + 2104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1036), readu16(a, x + 1038)
-			local b0, b1 = readf64(b, y + 4144), readf64(b, y + 4152)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 48, s0 - p0 * g1)
-			writef64(acc, h + 56, s1)
-		end
-	end
-end
-
--- Fused row product, add e, reduce and ByteEncode_12 for k = 3 (peak 33770582144).
-local function multiplyEncodeRow3(out: buffer, at: number, f: buffer, eAt: number, aBase: number)
-	local gammas = GAMMAS
-	for i = 0, 31 do
-		local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)
-		local y, x, o = i * 64, aBase + i * 16, at + i * 12
-		local e = eAt + y
-		local s0, s1, p0 = readf64(f, e + 0), readf64(f, e + 8), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 0), readu16(f, x + 2)
-			b0, b1 = readf64(f, y + 0), readf64(f, y + 8)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 512), readu16(f, x + 514)
-			b0, b1 = readf64(f, y + 2048), readf64(f, y + 2056)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1024), readu16(f, x + 1026)
-			b0, b1 = readf64(f, y + 4096), readf64(f, y + 4104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-		end
-		s0 += p0 * g0
-		s0 -= (s0 * QINV + ROUND - ROUND) * Q
-		local n0 = bor(s0, 0)
-		local c0 = bor(n0 + band(arshift(n0, 31), Q), 0)
-		s1 -= (s1 * QINV + ROUND - ROUND) * Q
-		local n1 = bor(s1, 0)
-		local c1 = bor(n1 + band(arshift(n1, 31), Q), 0)
-		local s2, s3, p1 = readf64(f, e + 16), readf64(f, e + 24), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 4), readu16(f, x + 6)
-			b0, b1 = readf64(f, y + 16), readf64(f, y + 24)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 516), readu16(f, x + 518)
-			b0, b1 = readf64(f, y + 2064), readf64(f, y + 2072)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1028), readu16(f, x + 1030)
-			b0, b1 = readf64(f, y + 4112), readf64(f, y + 4120)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-		end
-		s2 -= p1 * g0
-		s2 -= (s2 * QINV + ROUND - ROUND) * Q
-		local n2 = bor(s2, 0)
-		local c2 = bor(n2 + band(arshift(n2, 31), Q), 0)
-		s3 -= (s3 * QINV + ROUND - ROUND) * Q
-		local n3 = bor(s3, 0)
-		local c3 = bor(n3 + band(arshift(n3, 31), Q), 0)
-		local s4, s5, p2 = readf64(f, e + 32), readf64(f, e + 40), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 8), readu16(f, x + 10)
-			b0, b1 = readf64(f, y + 32), readf64(f, y + 40)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 520), readu16(f, x + 522)
-			b0, b1 = readf64(f, y + 2080), readf64(f, y + 2088)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1032), readu16(f, x + 1034)
-			b0, b1 = readf64(f, y + 4128), readf64(f, y + 4136)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-		end
-		s4 += p2 * g1
-		s4 -= (s4 * QINV + ROUND - ROUND) * Q
-		local n4 = bor(s4, 0)
-		local c4 = bor(n4 + band(arshift(n4, 31), Q), 0)
-		s5 -= (s5 * QINV + ROUND - ROUND) * Q
-		local n5 = bor(s5, 0)
-		local c5 = bor(n5 + band(arshift(n5, 31), Q), 0)
-		local s6, s7, p3 = readf64(f, e + 48), readf64(f, e + 56), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 12), readu16(f, x + 14)
-			b0, b1 = readf64(f, y + 48), readf64(f, y + 56)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 524), readu16(f, x + 526)
-			b0, b1 = readf64(f, y + 2096), readf64(f, y + 2104)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1036), readu16(f, x + 1038)
-			b0, b1 = readf64(f, y + 4144), readf64(f, y + 4152)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-		end
-		s6 -= p3 * g1
-		s6 -= (s6 * QINV + ROUND - ROUND) * Q
-		local n6 = bor(s6, 0)
-		local c6 = bor(n6 + band(arshift(n6, 31), Q), 0)
-		s7 -= (s7 * QINV + ROUND - ROUND) * Q
-		local n7 = bor(s7, 0)
-		local c7 = bor(n7 + band(arshift(n7, 31), Q), 0)
-		writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))
-		writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))
-		writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))
-	end
-end
-
--- Fused row product for k = 4: acc = sum_j a[j] * b[j] with 16-bit a entries 512 bytes apart.
-local function multiplyRow4(acc: buffer, accAt: number, a: buffer, aAt: number, b: buffer, bAt: number)
-	local gammas = GAMMAS
-	for i = 0, 31 do
-		local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)
-		local x, y, h = aAt + i * 16, bAt + i * 64, accAt + i * 64
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 0), readu16(a, x + 2)
-			local b0, b1 = readf64(b, y + 0), readf64(b, y + 8)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 512), readu16(a, x + 514)
-			local b0, b1 = readf64(b, y + 2048), readf64(b, y + 2056)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1024), readu16(a, x + 1026)
-			local b0, b1 = readf64(b, y + 4096), readf64(b, y + 4104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1536), readu16(a, x + 1538)
-			local b0, b1 = readf64(b, y + 6144), readf64(b, y + 6152)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 0, s0 + p0 * g0)
-			writef64(acc, h + 8, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 4), readu16(a, x + 6)
-			local b0, b1 = readf64(b, y + 16), readf64(b, y + 24)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 516), readu16(a, x + 518)
-			local b0, b1 = readf64(b, y + 2064), readf64(b, y + 2072)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1028), readu16(a, x + 1030)
-			local b0, b1 = readf64(b, y + 4112), readf64(b, y + 4120)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1540), readu16(a, x + 1542)
-			local b0, b1 = readf64(b, y + 6160), readf64(b, y + 6168)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 16, s0 - p0 * g0)
-			writef64(acc, h + 24, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 8), readu16(a, x + 10)
-			local b0, b1 = readf64(b, y + 32), readf64(b, y + 40)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 520), readu16(a, x + 522)
-			local b0, b1 = readf64(b, y + 2080), readf64(b, y + 2088)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1032), readu16(a, x + 1034)
-			local b0, b1 = readf64(b, y + 4128), readf64(b, y + 4136)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1544), readu16(a, x + 1546)
-			local b0, b1 = readf64(b, y + 6176), readf64(b, y + 6184)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 32, s0 + p0 * g1)
-			writef64(acc, h + 40, s1)
-		end
-		do
-			local s0, s1, p0 = 0, 0, 0
-			local a0, a1 = readu16(a, x + 12), readu16(a, x + 14)
-			local b0, b1 = readf64(b, y + 48), readf64(b, y + 56)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 524), readu16(a, x + 526)
-			local b0, b1 = readf64(b, y + 2096), readf64(b, y + 2104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1036), readu16(a, x + 1038)
-			local b0, b1 = readf64(b, y + 4144), readf64(b, y + 4152)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			local a0, a1 = readu16(a, x + 1548), readu16(a, x + 1550)
-			local b0, b1 = readf64(b, y + 6192), readf64(b, y + 6200)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			writef64(acc, h + 48, s0 - p0 * g1)
-			writef64(acc, h + 56, s1)
-		end
-	end
-end
-
--- Fused row product, add e, reduce and ByteEncode_12 for k = 4 (peak 45027442304).
-local function multiplyEncodeRow4(out: buffer, at: number, f: buffer, eAt: number, aBase: number)
-	local gammas = GAMMAS
-	for i = 0, 31 do
-		local g0, g1 = readf64(gammas, i * 16), readf64(gammas, i * 16 + 8)
-		local y, x, o = i * 64, aBase + i * 16, at + i * 12
-		local e = eAt + y
-		local s0, s1, p0 = readf64(f, e + 0), readf64(f, e + 8), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 0), readu16(f, x + 2)
-			b0, b1 = readf64(f, y + 0), readf64(f, y + 8)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 512), readu16(f, x + 514)
-			b0, b1 = readf64(f, y + 2048), readf64(f, y + 2056)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1024), readu16(f, x + 1026)
-			b0, b1 = readf64(f, y + 4096), readf64(f, y + 4104)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1536), readu16(f, x + 1538)
-			b0, b1 = readf64(f, y + 6144), readf64(f, y + 6152)
-			s0 += a0 * b0
-			p0 += a1 * b1
-			s1 += a0 * b1 + a1 * b0
-		end
-		s0 += p0 * g0
-		s0 -= (s0 * QINV + ROUND - ROUND) * Q
-		local n0 = bor(s0, 0)
-		local c0 = bor(n0 + band(arshift(n0, 31), Q), 0)
-		s1 -= (s1 * QINV + ROUND - ROUND) * Q
-		local n1 = bor(s1, 0)
-		local c1 = bor(n1 + band(arshift(n1, 31), Q), 0)
-		local s2, s3, p1 = readf64(f, e + 16), readf64(f, e + 24), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 4), readu16(f, x + 6)
-			b0, b1 = readf64(f, y + 16), readf64(f, y + 24)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 516), readu16(f, x + 518)
-			b0, b1 = readf64(f, y + 2064), readf64(f, y + 2072)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1028), readu16(f, x + 1030)
-			b0, b1 = readf64(f, y + 4112), readf64(f, y + 4120)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1540), readu16(f, x + 1542)
-			b0, b1 = readf64(f, y + 6160), readf64(f, y + 6168)
-			s2 += a0 * b0
-			p1 += a1 * b1
-			s3 += a0 * b1 + a1 * b0
-		end
-		s2 -= p1 * g0
-		s2 -= (s2 * QINV + ROUND - ROUND) * Q
-		local n2 = bor(s2, 0)
-		local c2 = bor(n2 + band(arshift(n2, 31), Q), 0)
-		s3 -= (s3 * QINV + ROUND - ROUND) * Q
-		local n3 = bor(s3, 0)
-		local c3 = bor(n3 + band(arshift(n3, 31), Q), 0)
-		local s4, s5, p2 = readf64(f, e + 32), readf64(f, e + 40), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 8), readu16(f, x + 10)
-			b0, b1 = readf64(f, y + 32), readf64(f, y + 40)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 520), readu16(f, x + 522)
-			b0, b1 = readf64(f, y + 2080), readf64(f, y + 2088)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1032), readu16(f, x + 1034)
-			b0, b1 = readf64(f, y + 4128), readf64(f, y + 4136)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1544), readu16(f, x + 1546)
-			b0, b1 = readf64(f, y + 6176), readf64(f, y + 6184)
-			s4 += a0 * b0
-			p2 += a1 * b1
-			s5 += a0 * b1 + a1 * b0
-		end
-		s4 += p2 * g1
-		s4 -= (s4 * QINV + ROUND - ROUND) * Q
-		local n4 = bor(s4, 0)
-		local c4 = bor(n4 + band(arshift(n4, 31), Q), 0)
-		s5 -= (s5 * QINV + ROUND - ROUND) * Q
-		local n5 = bor(s5, 0)
-		local c5 = bor(n5 + band(arshift(n5, 31), Q), 0)
-		local s6, s7, p3 = readf64(f, e + 48), readf64(f, e + 56), 0
-		do
-			local a0, a1, b0, b1
-			a0, a1 = readu16(f, x + 12), readu16(f, x + 14)
-			b0, b1 = readf64(f, y + 48), readf64(f, y + 56)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 524), readu16(f, x + 526)
-			b0, b1 = readf64(f, y + 2096), readf64(f, y + 2104)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1036), readu16(f, x + 1038)
-			b0, b1 = readf64(f, y + 4144), readf64(f, y + 4152)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-			a0, a1 = readu16(f, x + 1548), readu16(f, x + 1550)
-			b0, b1 = readf64(f, y + 6192), readf64(f, y + 6200)
-			s6 += a0 * b0
-			p3 += a1 * b1
-			s7 += a0 * b1 + a1 * b0
-		end
-		s6 -= p3 * g1
-		s6 -= (s6 * QINV + ROUND - ROUND) * Q
-		local n6 = bor(s6, 0)
-		local c6 = bor(n6 + band(arshift(n6, 31), Q), 0)
-		s7 -= (s7 * QINV + ROUND - ROUND) * Q
-		local n7 = bor(s7, 0)
-		local c7 = bor(n7 + band(arshift(n7, 31), Q), 0)
-		writeu32(out, o, bor(c0, lshift(c1, 12), lshift(c2, 24)))
-		writeu32(out, o + 4, bor(rshift(c2, 8), lshift(c3, 4), lshift(c4, 16), lshift(c5, 28)))
-		writeu32(out, o + 8, bor(rshift(c5, 4), lshift(c6, 8), lshift(c7, 20)))
-	end
-end
-
 -- ByteEncode_12 of a centered transform output.
 local function encodeSecret12(out: buffer, at: number, f: buffer, base: number)
 	for i = 0, 31 do
@@ -1831,92 +1213,38 @@ local function sampleNtt(f: buffer, base: number, i: number, j: number)
 	xofFork(state, MATRIX_SEEDED, 32, 0x1f0000 + i * 256 + j)
 	local at, last = base, base + 255 * 2
 	local first = true
-	if sha3Kernel and sha3Kernel() == "locals" then
-		while at <= last do
-			xofSqueezePublic(state, block, first)
-			first = false
-			for o = 0, 156, 12 do
-				local w = readu32(block, o)
-				local d0, d1 = band(w, 4095), band(rshift(w, 12), 4095)
-				if d0 < Q then
-					writeu16(f, at, d0)
-					at += 2
-				end
-				if d1 < Q then
-					writeu16(f, at, d1)
-					at += 2
-				end
-				w = readu32(block, o + 3)
-				d0, d1 = band(w, 4095), band(rshift(w, 12), 4095)
-				if d0 < Q then
-					writeu16(f, at, d0)
-					at += 2
-				end
-				if d1 < Q then
-					writeu16(f, at, d1)
-					at += 2
-				end
-				w = readu32(block, o + 6)
-				d0, d1 = band(w, 4095), band(rshift(w, 12), 4095)
-				if d0 < Q then
-					writeu16(f, at, d0)
-					at += 2
-				end
-				if d1 < Q then
-					writeu16(f, at, d1)
-					at += 2
-				end
-				d0 = band(readu16(block, o + 9), 4095)
-				d1 = rshift(readu16(block, o + 10), 4)
-				if d0 < Q then
-					writeu16(f, at, d0)
-					at += 2
-				end
-				if d1 < Q then
-					writeu16(f, at, d1)
-					at += 2
-				end
-				if at > last then
-					break
-				end
-			end
-		end
-	else
-		local p = bor(at, 0)
-		while p <= last do
-			xofSqueezePublic(state, block, first)
-			first = false
-			-- Eight 12-bit candidates from three aligned words. A rejected candidate is
-			-- overwritten at the same offset. Test the count once per group.
-			for o = 0, 156, 12 do
-				local w0, w1, w2 = readu32(block, o), readu32(block, o + 4), readu32(block, o + 8)
-				local d0 = band(w0, 4095)
-				writeu16(f, p, d0)
-				p = bor(p + band(arshift(d0 - Q, 31), 2), 0)
-				local d1 = band(rshift(w0, 12), 4095)
-				writeu16(f, p, d1)
-				p = bor(p + band(arshift(d1 - Q, 31), 2), 0)
-				local d2 = band(bor(rshift(w0, 24), lshift(w1, 8)), 4095)
-				writeu16(f, p, d2)
-				p = bor(p + band(arshift(d2 - Q, 31), 2), 0)
-				local d3 = band(rshift(w1, 4), 4095)
-				writeu16(f, p, d3)
-				p = bor(p + band(arshift(d3 - Q, 31), 2), 0)
-				local d4 = band(rshift(w1, 16), 4095)
-				writeu16(f, p, d4)
-				p = bor(p + band(arshift(d4 - Q, 31), 2), 0)
-				local d5 = band(bor(rshift(w1, 28), lshift(w2, 4)), 4095)
-				writeu16(f, p, d5)
-				p = bor(p + band(arshift(d5 - Q, 31), 2), 0)
-				local d6 = band(rshift(w2, 8), 4095)
-				writeu16(f, p, d6)
-				p = bor(p + band(arshift(d6 - Q, 31), 2), 0)
-				local d7 = rshift(w2, 20)
-				writeu16(f, p, d7)
-				p = bor(p + band(arshift(d7 - Q, 31), 2), 0)
-				if p > last then
-					break
-				end
+	while at <= last do
+		xofSqueezePublic(state, block, first)
+		first = false
+		-- Eight 12-bit candidates from overlapping halfwords. A rejected candidate is
+		-- overwritten at the same offset. Test the count once per group.
+		for o = 0, 156, 12 do
+			local d0 = band(readu16(block, o), 4095)
+			writeu16(f, at, d0)
+			at += band(arshift(d0 - Q, 31), 2)
+			local d1 = rshift(readu16(block, o + 1), 4)
+			writeu16(f, at, d1)
+			at += band(arshift(d1 - Q, 31), 2)
+			local d2 = band(readu16(block, o + 3), 4095)
+			writeu16(f, at, d2)
+			at += band(arshift(d2 - Q, 31), 2)
+			local d3 = rshift(readu16(block, o + 4), 4)
+			writeu16(f, at, d3)
+			at += band(arshift(d3 - Q, 31), 2)
+			local d4 = band(readu16(block, o + 6), 4095)
+			writeu16(f, at, d4)
+			at += band(arshift(d4 - Q, 31), 2)
+			local d5 = rshift(readu16(block, o + 7), 4)
+			writeu16(f, at, d5)
+			at += band(arshift(d5 - Q, 31), 2)
+			local d6 = band(readu16(block, o + 9), 4095)
+			writeu16(f, at, d6)
+			at += band(arshift(d6 - Q, 31), 2)
+			local d7 = rshift(readu16(block, o + 10), 4)
+			writeu16(f, at, d7)
+			at += band(arshift(d7 - Q, 31), 2)
+			if at > last then
+				break
 			end
 		end
 	end
@@ -2031,49 +1359,31 @@ local function encrypt(set: Set, ek: buffer, ekAt: number, m: buffer, out: buffe
 		ntt(work, i * POLY)
 	end
 	for i = 0, k - 1 do
+		buffer.fill(work, acc, 0, POLY)
 		-- Row i of the transpose: entry (j, i), sampled from rho || i || j.
 		if prepared then
-			if k == 2 then
-				multiplyRow2(work, acc, prepared, i * 1024, work, 0)
-			elseif k == 3 then
-				multiplyRow3(work, acc, prepared, i * 1536, work, 0)
-			else
-				multiplyRow4(work, acc, prepared, i * 2048, work, 0)
+			for j = 0, k - 1 do
+				multiplyAdd(work, acc, prepared, (i * k + j) * 512, work, j * POLY)
 			end
 		else
 			for j = 0, k - 1 do
-				sampleNtt(work, tmp + j * 512, j, i)
-			end
-			if k == 2 then
-				multiplyRow2(work, acc, work, tmp, work, 0)
-			elseif k == 3 then
-				multiplyRow3(work, acc, work, tmp, work, 0)
-			else
-				multiplyRow4(work, acc, work, tmp, work, 0)
+				sampleNtt(work, tmp, j, i)
+				multiplyAdd(work, acc, work, tmp, work, j * POLY)
 			end
 		end
 		intt(work, acc)
 		sampleError(work, acc, k + i)
 		compress(du, out, i * 32 * du, work, acc)
 	end
+	buffer.fill(work, acc, 0, POLY)
 	if prepared then
-		if k == 2 then
-			multiplyRow2(work, acc, prepared, 2048, work, 0)
-		elseif k == 3 then
-			multiplyRow3(work, acc, prepared, 4608, work, 0)
-		else
-			multiplyRow4(work, acc, prepared, 8192, work, 0)
+		for i = 0, k - 1 do
+			multiplyAdd(work, acc, prepared, (k * k + i) * 512, work, i * POLY)
 		end
 	else
 		for i = 0, k - 1 do
-			decode12(work, tmp + i * 512, ek, ekAt + 384 * i)
-		end
-		if k == 2 then
-			multiplyRow2(work, acc, work, tmp, work, 0)
-		elseif k == 3 then
-			multiplyRow3(work, acc, work, tmp, work, 0)
-		else
-			multiplyRow4(work, acc, work, tmp, work, 0)
+			decode12(work, tmp, ek, ekAt + 384 * i)
+			multiplyAdd(work, acc, work, tmp, work, i * POLY)
 		end
 	end
 	intt(work, acc)
@@ -2137,15 +1447,10 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 		sampleNoise(work, acc, k + i, set.eta1)
 		ntt(work, acc)
 		for j = 0, k - 1 do
-			sampleNtt(work, tmp + j * 512, i, j)
+			sampleNtt(work, tmp, i, j)
+			multiplyAdd(work, acc, work, tmp, work, j * POLY)
 		end
-		if k == 2 then
-			multiplyEncodeRow2(ek, 384 * i, work, acc, tmp)
-		elseif k == 3 then
-			multiplyEncodeRow3(ek, 384 * i, work, acc, tmp)
-		else
-			multiplyEncodeRow4(ek, 384 * i, work, acc, tmp)
-		end
+		encode12(ek, 384 * i, work, acc)
 	end
 	wipeSampling()
 	buffer.fill(work, 0, 0)
