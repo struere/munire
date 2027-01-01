@@ -295,9 +295,14 @@ if Munire.ed25519.prepare then
 	assert(verify(data, signature))
 	local verified = os.clock()
 	local afterVerify = gcinfo()
+	-- Munire builds the verifier's table on the call after the first valid signature.
+	assert(verify(data, signature))
+	local second = os.clock()
+	local afterSecond = gcinfo()
 	print(string.format("%s,first prepare us,%.1f", library, (prepared - startPrepare) * 1e6))
 	print(string.format("%s,first prepared verify us,%.1f", library, (verified - prepared) * 1e6))
-	print(`{library},sampled heap growth KiB during setup,{math.max(afterPrepare, afterVerify) - heap}`)
+	print(string.format("%s,second prepared verify us,%.1f", library, (second - verified) * 1e6))
+	print(`{library},sampled heap growth KiB during setup,{math.max(afterPrepare, afterVerify, afterSecond) - heap}`)
 	collectgarbage("collect")
 	print(`{library},retained KiB with verifier and base table,{gcinfo() - heap}`)
 	table.insert(

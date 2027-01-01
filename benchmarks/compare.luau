@@ -603,6 +603,7 @@ if GROUP == "prepared" then
 	local pk, sig = Munire.ed25519.publicKey(key), Munire.ed25519.sign(key, message)
 	local setup: Runs = {}
 	local first: Runs = {}
+	local twice: Runs = {}
 	local warmed: Runs = {}
 	local function include(name: string, ed: typeof(Munire.ed25519))
 		local verify = assert(ed.prepare(pk))
@@ -611,6 +612,10 @@ if GROUP == "prepared" then
 		end
 		first[name] = function()
 			return assert(ed.prepare(pk))(message, sig)
+		end
+		twice[name] = function()
+			local fresh = assert(ed.prepare(pk))
+			return fresh(message, sig) and fresh(message, sig)
 		end
 		warmed[name] = function()
 			return verify(message, sig)
@@ -628,6 +633,10 @@ if GROUP == "prepared" then
 	first["rbx-cryptography"] = function()
 		return Ed25519.NewVerifier(pk).Verify(message, sig)
 	end
+	twice["rbx-cryptography"] = function()
+		local fresh = Ed25519.NewVerifier(pk)
+		return fresh.Verify(message, sig) and fresh.Verify(message, sig)
+	end
 	warmed["rbx-cryptography"] = function()
 		return ref.Verify(message, sig)
 	end
@@ -638,6 +647,7 @@ if GROUP == "prepared" then
 	end
 	compare("Prepare", nil, setup)
 	compare("Prepare and verify once", 64, first)
+	compare("Prepare and verify twice", 64, twice)
 	compare("Warmed verify", 64, warmed)
 end
 
