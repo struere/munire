@@ -600,8 +600,10 @@ local function encodeWithInverse(point: Projective, inverse: buffer, coordinate:
 	return bytes
 end
 
+-- encode, encodeBasePair and toMontgomery hold private values in buffers of their own, so an
+-- allocation that fails partway leaves nothing in the module's reused scratch.
 local function encode(point: Projective): buffer
-	local inverse, coordinate = A, B
+	local inverse, coordinate = element(), element()
 	Field.invert(inverse, point.z)
 	local bytes = encodeWithInverse(point, inverse, coordinate)
 	-- The projective scale is private even when the encoding is public.
@@ -615,9 +617,9 @@ end
 -- Invert Z_A Z_R once and recover each reciprocal with one multiplication.
 local function encodeBasePair(secret: buffer, nonce: buffer): (buffer, buffer)
 	local w, bits = buffer.create(FENCE + 1), buffer.create(32)
+	local product, inverse, coordinate = element(), element(), element()
 	local a = multiplyIn(w, bits, secret)
 	local r = multiplyIn(w, bits, nonce)
-	local product, inverse, coordinate = A, B, C
 	mul(product, a.z, r.z)
 	Field.invert(product, product)
 	mul(inverse, product, r.z)
@@ -989,7 +991,7 @@ end
 
 -- The u-coordinate of the matching point on curve25519, (1 + y) / (1 - y).
 local function toMontgomery(point: Projective): buffer
-	local numerator, denominator = A, B
+	local numerator, denominator = element(), element()
 	add(numerator, point.z, point.y)
 	sub(denominator, point.z, point.y)
 	Field.invert(denominator, denominator)
