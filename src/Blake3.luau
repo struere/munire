@@ -678,7 +678,8 @@ local function extend(cv: buffer, block: buffer, blockLength: number, flags: num
 	buffer.fill(v, 0, 0)
 end
 
--- Close the tree, keeping the final node uncompressed until the output step.
+-- Close the tree, keeping the final node uncompressed until the output step. `parent` is the
+-- caller's 64 bytes for parent nodes, which this clears if it uses them, and may be `block`.
 local function root(
 	stack: buffer,
 	depth: number,
@@ -689,10 +690,10 @@ local function root(
 	flags: number,
 	out: buffer,
 	key: buffer,
-	mode: number
+	mode: number,
+	parent: buffer
 )
 	if depth > 0 then
-		local parent = buffer.create(BLOCK_SIZE)
 		compress(cv, block, 0, 1, counter, blockLength, flags, 0, parent, DIGEST_SIZE)
 		for level = depth - 1, 1, -1 do
 			buffer.copy(parent, 0, stack, level * DIGEST_SIZE, DIGEST_SIZE)
@@ -807,7 +808,8 @@ function Hasher.digest(self: Hasher): buffer
 		flags,
 		out,
 		if self._mode == 0 then IV_BUFFER else self._key :: buffer,
-		self._mode
+		self._mode,
+		buffer.create(BLOCK_SIZE)
 	)
 	return out
 end
@@ -838,8 +840,11 @@ local function hashBytes(data: buffer, key: buffer, mode: number, size: number):
 	-- Every chunk but the last is whole. A message of one chunk needs no stack.
 	local stack, depth, chunk = out, 0, 0
 	if length > CHUNK_SIZE then
-		stack = buffer.create(MAX_DEPTH * DIGEST_SIZE)
-		for index = 0, (length - 1) // CHUNK_SIZE - 1 do
+		-- The most values that ever wait is one for each bit of the chunk count. Making room for
+		-- the longest message instead took over a quarter of the time at 1,025 bytes.
+		local whole = (length - 1) // CHUNK_SIZE
+		stack = buffer.create((32 - bit32.countlz(whole)) * DIGEST_SIZE)
+		for index = 0, whole - 1 do
 			depth = pushChunk(stack, depth, data, index * CHUNK_SIZE, index, key, mode)
 			chunk = index + 1
 			depth = merge(stack, depth, chunk, key, mode)
@@ -863,7 +868,7 @@ local function hashBytes(data: buffer, key: buffer, mode: number, size: number):
 	end
 	local block = buffer.create(BLOCK_SIZE)
 	buffer.copy(block, 0, data, offset, remaining)
-	root(stack, depth, cv, block, chunk, remaining, bor(flags, CHUNK_END), out, key, mode)
+	root(stack, depth, cv, block, chunk, remaining, bor(flags, CHUNK_END), out, key, mode, block)
 	buffer.fill(block, 0, 0)
 	if mode ~= 0 then
 		-- Chaining values depend on the key or the key material.
