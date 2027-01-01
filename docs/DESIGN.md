@@ -51,6 +51,13 @@ Lengths are 64-bit little-endian. The first line of keys is HKDF-Expand with SHA
 - **The version byte** selects the format. Another version would use another label, so the
   two could never share keys.
 
+ChaCha-Poly1305 opens clear the shared Poly1305 work buffer after checking the tag,
+before allocating any plaintext. A partial last block is copied again for decryption.
+XChaCha20-Poly1305 and `decrypt` keep the 32-byte subkey in a private buffer during
+that allocation and wipe it on return. A failed allocation can leave private buffers
+for garbage collection, but no key in the shared cipher scratch. Invalid tags require
+no plaintext buffer.
+
 ## Random numbers
 
 `csprng` is a deterministic random bit generator with fast key erasure. The 32-byte key

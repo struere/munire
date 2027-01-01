@@ -2036,11 +2036,11 @@ end
 local function poly1305(key: buffer, message: buffer): buffer
 	local size = buffer.len(message)
 	local batched = size >= BATCH_THRESHOLD
+	local tag = buffer.create(TAG_SIZE)
 	buffer.copy(WORK, 0, key, 0, KEY_SIZE)
 	buffer.fill(WORK, 144, 0, 48)
 	loadMultiplier(WORK, batched)
 	absorb(WORK, message, 0, size // 16, batched)
-	local tag = buffer.create(TAG_SIZE)
 	local t0, t1, t2, t3 = finish(WORK)
 	writeu32(tag, 0, t0)
 	writeu32(tag, 4, t1)
@@ -2169,19 +2169,23 @@ local function openFromWith(
 		bxor(t3, readu32(sealed, tag + 12))
 	)
 
-	local plaintext = nil
-	if difference == 0 then
-		plaintext = buffer.create(length)
-		local blocks = whole // BLOCK_SIZE
-		if blocks > 0 then
-			mix(key, nonce, 1, sealed, start, plaintext, 0, blocks)
-		end
-		if rest > 0 then
-			mix(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
-			buffer.copy(plaintext, whole, WORK, TAIL, rest)
-		end
-	end
+	-- Retire the one-time key and accumulator before allocating. A rejected
+	-- message still needs no plaintext buffer.
 	buffer.fill(WORK, 0, 0)
+	if difference ~= 0 then
+		return nil
+	end
+	local plaintext = buffer.create(length)
+	local blocks = whole // BLOCK_SIZE
+	if blocks > 0 then
+		mix(key, nonce, 1, sealed, start, plaintext, 0, blocks)
+	end
+	if rest > 0 then
+		buffer.copy(WORK, TAIL, sealed, start + whole, rest)
+		mix(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
+		buffer.copy(plaintext, whole, WORK, TAIL, rest)
+		buffer.fill(WORK, TAIL, 0, BLOCK_SIZE)
+	end
 	return plaintext
 end
 
@@ -2264,13 +2268,14 @@ local function workIsZero(): boolean
 	return true
 end
 
--- The key and nonce that stand in for a 24-byte nonce. Used only within the functions below,
--- which never yield and leave the key zero. `extend` sets both in full.
+-- Sealing already owns its output, so it can reuse a subkey buffer. Opening
+-- keeps its subkey private across the allocation after tag verification.
+-- Both use the same public nonce scratch. `extend` sets both outputs in full.
 local SUBKEY = buffer.create(KEY_SIZE)
 local SUBNONCE = buffer.create(12)
 
 -- Derives them from `key` and the 24 bytes of `nonce` at `at`.
-local function extend(key: buffer, nonce: buffer, at: number)
+local function extend(key: buffer, nonce: buffer, at: number, subkey: buffer)
 	-- HChaCha20 is the ChaCha20 block with nonce bytes 0 to 15 as its counter and nonce,
 	-- without the final addition. Undo that for the eight output words, whose addends are
 	-- the public constants and nonce.
@@ -2281,14 +2286,14 @@ local function extend(key: buffer, nonce: buffer, at: number)
 	writeu32(SUBNONCE, 8, n3)
 	xorBlocks(key, SUBNONCE, n0, ZERO_BLOCK, 0, WORK, 0, 1)
 
-	writeu32(SUBKEY, 0, bor(readu32(WORK, 0) - C0, 0))
-	writeu32(SUBKEY, 4, bor(readu32(WORK, 4) - C1, 0))
-	writeu32(SUBKEY, 8, bor(readu32(WORK, 8) - C2, 0))
-	writeu32(SUBKEY, 12, bor(readu32(WORK, 12) - C3, 0))
-	writeu32(SUBKEY, 16, bor(readu32(WORK, 48) - n0, 0))
-	writeu32(SUBKEY, 20, bor(readu32(WORK, 52) - n1, 0))
-	writeu32(SUBKEY, 24, bor(readu32(WORK, 56) - n2, 0))
-	writeu32(SUBKEY, 28, bor(readu32(WORK, 60) - n3, 0))
+	writeu32(subkey, 0, bor(readu32(WORK, 0) - C0, 0))
+	writeu32(subkey, 4, bor(readu32(WORK, 4) - C1, 0))
+	writeu32(subkey, 8, bor(readu32(WORK, 8) - C2, 0))
+	writeu32(subkey, 12, bor(readu32(WORK, 12) - C3, 0))
+	writeu32(subkey, 16, bor(readu32(WORK, 48) - n0, 0))
+	writeu32(subkey, 20, bor(readu32(WORK, 52) - n1, 0))
+	writeu32(subkey, 24, bor(readu32(WORK, 56) - n2, 0))
+	writeu32(subkey, 28, bor(readu32(WORK, 60) - n3, 0))
 	buffer.fill(WORK, 0, 0, BLOCK_SIZE)
 
 	writeu32(SUBNONCE, 0, 0)
@@ -2298,16 +2303,20 @@ end
 
 -- `sealTo` with a 24-byte nonce, which is long enough to choose at random.
 local function xsealTo(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer, out: buffer, start: number)
-	extend(key, nonce, 0)
+	extend(key, nonce, 0, SUBKEY)
 	sealTo(SUBKEY, SUBNONCE, plaintext, aad, out, start)
 	buffer.fill(SUBKEY, 0, 0)
 end
 
 -- `openFrom` with the 24-byte nonce in `nonce` at `at`.
 local function xopenFrom(key: buffer, nonce: buffer, at: number, sealed: buffer, start: number, aad: buffer): buffer?
-	extend(key, nonce, at)
-	local plaintext = openFrom(SUBKEY, SUBNONCE, sealed, start, aad)
-	buffer.fill(SUBKEY, 0, 0)
+	if buffer.len(sealed) - start < TAG_SIZE then
+		return nil
+	end
+	local subkey = buffer.create(KEY_SIZE)
+	extend(key, nonce, at, subkey)
+	local plaintext = openFrom(subkey, SUBNONCE, sealed, start, aad)
+	buffer.fill(subkey, 0, 0)
 	return plaintext
 end
 
