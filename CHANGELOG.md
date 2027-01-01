@@ -6,8 +6,10 @@ All notable changes to Munire are documented here.
 
 Every output is unchanged, as are the public API, wire formats and seeded random stream.
 Speeds are on Windows x64 with Luau 0.751.0, against 0.4.0 or, for BLAKE3 and prepared
-ML-KEM and ML-DSA keys, against the code just before that change; see the
-[benchmark method](benchmarks/README.md#reproduce).
+ML-KEM and ML-DSA keys, against the code just before that change; see
+[Pass 16](benchmarks/PASS16.md). Interpreted, Munire now leads rbx-cryptography 6.1.0 in
+56 of the 57 shared rows and ties the last (1.42 times on geometric mean); in native code it
+leads 30, ties 10 and loses 17 (0.99 times).
 
 - Robustness: a call that a script timeout stops no longer corrupts later ones. In 0.4.0, a
   stopped SHA-2 call could make every later SHA-224, SHA-256, SHA-384, SHA-512 and Ed25519

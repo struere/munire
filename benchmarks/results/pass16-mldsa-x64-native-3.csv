@@ -1,0 +1,22 @@
+ML-DSA-44: 8 keys agree, signatures match and verify both ways, damage rejected by both
+ML-DSA-65: 8 keys agree, signatures match and verify both ways, damage rejected by both
+ML-DSA-87: 8 keys agree, signatures match and verify both ways, damage rejected by both
+set,operation,library,median_us,q1_us,q3_us
+ML-DSA-44,key generation,munire,98.50,97.20,99.50
+ML-DSA-44,key generation,previous,120.70,119.90,122.00
+ML-DSA-44,signing,munire,217.90,216.40,218.80
+ML-DSA-44,signing,previous,228.70,227.40,231.00
+ML-DSA-44,verification,munire,94.20,93.50,95.20
+ML-DSA-44,verification,previous,100.40,99.90,101.10
+ML-DSA-65,key generation,munire,170.60,169.50,173.70
+ML-DSA-65,key generation,previous,190.90,190.10,194.50
+ML-DSA-65,signing,munire,504.40,501.00,514.30
+ML-DSA-65,signing,previous,538.20,532.70,545.30
+ML-DSA-65,verification,munire,150.10,148.90,151.30
+ML-DSA-65,verification,previous,159.90,158.80,161.60
+ML-DSA-87,key generation,munire,271.80,270.50,276.80
+ML-DSA-87,key generation,previous,319.60,318.00,322.10
+ML-DSA-87,signing,munire,470.50,468.10,474.80
+ML-DSA-87,signing,previous,503.70,500.90,508.30
+ML-DSA-87,verification,munire,255.60,253.40,256.80
+ML-DSA-87,verification,previous,271.30,270.40,273.00

@@ -1,0 +1,11 @@
+date: 2027-01-01T16:13:48Z to 2027-01-01T16:42:14Z
+cpu: 12th Gen Intel(R) Core(TM) i7-12700F
+windows: Microsoft Windows 11 Home 10.0.26300.0
+commit: d1efffd0dbf7ac3ef03c30c7f490355aea925549 (branch pass-16/beat-reference); baseline build/pass16/base = src at d5a0aac (v0.4.0)
+luau: 0.751.0 (rokit.toml)
+settings: 3 processes per mode, 15 rounds of at least 100 ms, benchmarks/pinned.ps1 (performance cores); ML-KEM differential 301 rounds native and 31 interpreted, ML-DSA 41 and 15; startup.py with 10 launches
+order: process 1 native then interpreted, then processes 2 and 3 the same way, then startup
+load: processor load before each step between 0% and 11% (build/pass16/qualify.log)
+other work: a review agent ran correctness tests at the same time, pinned to the four efficiency cores (mask 0xf0000). All apps except T3 Code were closed; PowerToys, Cloudflare WARP and the fan and Omen services stayed running.
+later: commits after d1efffd change keyed BLAKE3 and KMAC allocation order, tests and documentation; the hash and MAC groups were re-timed at the final commit against d1efffd (results/pass16-final-*.csv): every row within 1.5% in both modes; the release gate passed at the final commit.
+rejected: none
