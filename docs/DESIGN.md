@@ -178,9 +178,9 @@ Other results worth keeping:
   tail; the native kernel tail-duplicates the final round per key size so every round-key
   offset remains constant. GHASH stores its 8 KiB 32-group nibble table (`128..4,095 B`) and
   its 32 KiB 8-group Half-Shoup byte table (`>= 4,096 B`) in wire byte order (interleaved LE
-  `u32` entries), reading bytes straight from a 16-byte `GHASH_ST` scratch without per-block
-  byteswaps. Half-Shoup cuts native GHASH table loads from 96 to 64 per block using a
-  zero-table `x^64` reduction in `GF(2^128)` between the two 8-byte halves, with the native
+  `u32` entries). Both kernels read the input directly into a 16-byte `GHASH_ST` scratch.
+  Half-Shoup cuts native GHASH table loads from 96 to 64 per block. Its `x^64` reduction
+  in `GF(2^128)` between the two 8-byte halves uses shifts, XORs and byte swaps, with the native
   Half-Shoup loop peeled once to fold the next block's XOR into the last store. On load,
   `AesGcm` times both Half-Shoup kernels on the all-zero `BYTE_SCRATCH` buffer (zero
   allocations, no secrets) and keeps the faster. `tests/Spec/aesgcm-kernels.spec.luau` checks
@@ -502,10 +502,11 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
   slower. Use ChaCha20-Poly1305 instead. GHASH reads an 8 KiB interleaved nibble table
   derived from the hash key (`128..4,095` bytes). Inputs under 128 bytes instead use four
-  128-byte Shoup product planes indexed by nibbles. From 4 KiB of input, GHASH builds a
-  32 KiB 8-group Half-Shoup byte table (with a zero-table `x^64` reduction between the two
-  8-byte halves). Each GHASH table is built per call and wiped before return; the working-set
-  and index widths match v0.4.0, so the cache-timing surface is unchanged. The AES rounds
+  128-byte Shoup product planes and a fixed 64-byte reduction table, all indexed by
+  nibbles. From 4 KiB of combined AAD and payload, GHASH builds only a 32 KiB, eight-group
+  Half-Shoup byte table. It reads both halves through that table. The key-derived tables
+  are built per call and wiped before return. Table sizes and maximum index widths stay
+  within v0.4.0's bounds. The lookup pattern changes, so this gives no timing guarantee. The AES rounds
   index four 1 KiB tables and a 256-byte S-box with 8-bit values, as before. Both `seal` and
   `open` allocate their output buffer before staging any key material, so an out-of-memory
   error leaves all scratch untouched; on tag rejection `open` drops its unwritten all-zero
@@ -515,8 +516,8 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
   `tests/Spec/aesgcm-cleanup.spec.luau` checks AES-GCM's 16 module buffers after every seal
   and open under both kernels, verifies resilience to junk left in scratch after an
   interrupted call, and fails each allocation of `seal` and `open` in turn to confirm OOM
-  cleanup; `tools/tests/aesgcm-cleanup.spec.luau` shows that it catches each of the 24
-  omitted wipes.
+  cleanup. `tools/tests/aesgcm-cleanup.spec.luau` checks all 24 per-call wipes and both
+  clears of the probe inputs on a test reset.
 
 ## ML-KEM
 

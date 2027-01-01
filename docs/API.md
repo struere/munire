@@ -377,6 +377,7 @@ cipher.open(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
 
 - `seal` returns ciphertext followed by the tag, 16 bytes longer than the plaintext. The nonce is **not** included.
 - `open` checks the tag before decrypting. It returns the plaintext, or `nil` if the key, nonce, data or `aad` does not match, or if `sealed` is shorter than 16 bytes.
+- For AES-GCM, `open` reserves the plaintext buffer before expanding the key. On tag rejection it discards that buffer without writing to it. Inputs shorter than a tag require no output buffer.
 - Both raise an error for a wrong key or nonce size.
 - Leaving out `aad` is the same as passing an empty one.
 
@@ -773,7 +774,7 @@ This is the check CI runs. It writes both models to `build/` only when everythin
 | Source specs | published vectors, malformed input, tampering, streaming and argument checks in Lune and in standalone Luau, interpreted and as native code |
 | Other implementations | the same inputs through Python's standard library and Node's OpenSSL |
 | Native code | the hot functions really compile, which fails silently when one grows too large |
-| Cleanup | AES-GCM's key schedule, state and GHASH tables, SHA-3's scratch, the CSPRNG's refill scratch, and ML-KEM and ML-DSA temporary buffers and workspaces are zero after every call that returns or raises, and mutation checks show the tests catch each omitted wipe |
+| Cleanup | Tests check the AES-GCM key schedule, state and key-derived GHASH tables, SHA-3 scratch, CSPRNG refill scratch, and ML-KEM and ML-DSA temporary buffers and workspaces after calls and injected allocation failures. Mutation checks detect omitted wipes. A forced script interruption can leave scratch uncleared. |
 | Types | [fixtures](../tests/Types) that must pass and must fail |
 | Minified specs | every spec again on the minified source |
 
