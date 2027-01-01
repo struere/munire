@@ -4,6 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
+Nothing yet.
+
+## 0.5.0 - 1 January 2027
+
 Every output is unchanged, as are the public API, wire formats and seeded random stream.
 Speeds are on Windows x64 with Luau 0.751.0, against 0.4.0 or, for BLAKE3 and prepared
 ML-KEM and ML-DSA keys, against the code just before that change; see
@@ -52,6 +56,9 @@ leads 30, ties 10 and loses 17 (0.99 times).
   writes the padding in full.
 - The full import now has 35 modules, keeps about 170 KiB (7%) more heap and loads 14% more
   slowly in native code and 11% interpreted. Lite still loads 12.
+- The documentation site's benchmark explorer charts the lead over the reference for every row
+  that the filters select, on a log scale, and can sort rows by lead. Its table no longer loses
+  its styles after a filter change.
 
 ## 0.4.0 - 31 December 2026
 

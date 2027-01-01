@@ -1,5 +1,5 @@
 name = "struere/munire"
-version = "0.4.0"
+version = "0.5.0"
 description = "Hashing, authenticated encryption, signatures and key agreement for Roblox and Luau."
 license = "MIT"
 authors = ["Struere"]

@@ -151,6 +151,22 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 				</select>
 			</div>
 
+			<div class="cx-control" data-js-only hidden>
+				<span class="cx-control-label" id="bx-view-label">View</span>
+				<div class="cx-seg" role="group" aria-labelledby="bx-view-label">
+					<button type="button" data-view="chart" aria-pressed="true">Chart</button>
+					<button type="button" data-view="table" aria-pressed="false">Table</button>
+				</div>
+			</div>
+
+			<div class="cx-control" data-js-only data-sort-wrap hidden>
+				<span class="cx-control-label" id="bx-sort-label">Chart order</span>
+				<div class="cx-seg" role="group" aria-labelledby="bx-sort-label">
+					<button type="button" data-sort="table" aria-pressed="true">As listed</button>
+					<button type="button" data-sort="lead" aria-pressed="false">By lead</button>
+				</div>
+			</div>
+
 			<div class="cx-control bx-search-wrap">
 				<label class="cx-control-label" for="bx-op">Filter operation</label>
 				<input
@@ -181,7 +197,31 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 			</div>
 		</div>
 
-		<div class="cx-scroll">
+		<figure class="bc" data-chart hidden>
+			<figcaption class="bc-head">
+				<span class="bc-title">
+					Lead over {refInfo.name} {refInfo.version}, log scale. Bars right of 1× are rows where
+					Munire is faster.
+				</span>
+				<span class="bc-legend" aria-hidden="true">
+					<span class="bc-key"><span class="bc-swatch s-win"></span>Munire faster (win)</span>
+					<span class="bc-key"><span class="bc-swatch s-tie"></span>Within noise (tie)</span>
+					<span class="bc-key"><span class="bc-swatch s-loss"></span>Reference faster (loss)</span>
+				</span>
+			</figcaption>
+			<div class="bc-body" data-chart-body>
+				<div class="bc-axis" data-axis="top" aria-hidden="true"></div>
+				<div class="bc-plot">
+					<div class="bc-grid" data-grid aria-hidden="true"></div>
+					<ul class="bc-rows" data-chart-rows aria-label="Lead per row"></ul>
+				</div>
+				<div class="bc-axis" data-axis="bottom" aria-hidden="true"></div>
+				<div class="bc-tip" data-tip role="tooltip" hidden></div>
+			</div>
+			<p class="bc-foot" data-chart-foot hidden></p>
+		</figure>
+
+		<div class="cx-scroll" data-table-wrap>
 			<table class="bx-table">
 				<caption>
 					Reference: <a href={refInfo.url}>{refInfo.name} {refInfo.version}</a>. Lead = <code>reference_ns / munire_ns</code> (above 1.00× favours Munire). Verdicts are taken verbatim from <code>published.csv</code> (noise rule in <code>benchmarks/report.py</code>).
@@ -345,7 +385,7 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 	}
 	interface Payload {
 		rows: Row[];
-		meta: { platforms: Record<string, PlatMeta> };
+		meta: { platforms: Record<string, PlatMeta>; reference: { name: string } };
 		groupLabels: Record<string, string>;
 		defaultPlatform: string;
 		defaultMode: string;
@@ -370,17 +410,45 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 		return spread === null ? '' : `±${(spread * 100).toFixed(1)}%`;
 	}
 
+	// Astro scopes this component's styles with a data-astro-cid-* attribute, which elements made
+	// here must carry too, or the rows drawn after a filter change lose their styles.
+	let scopeAttr: string | undefined;
+
 	function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, text?: string): HTMLElementTagNameMap[K] {
 		const node = document.createElement(tag);
+		if (scopeAttr) node.setAttribute(scopeAttr, '');
 		if (cls) node.className = cls;
 		if (text !== undefined) node.textContent = text;
 		return node;
 	}
 
+	// Log-scale position of a lead in percent of the track, 1× in the middle.
+	function leadExtent(rows: Row[]): number {
+		let max = 0;
+		for (const r of rows) if (r.lead !== null && r.lead > 0) max = Math.max(max, Math.abs(Math.log2(r.lead)));
+		for (const e of [1, Math.log2(3), 2, 3]) if (max * 1.04 <= e) return e;
+		return Math.ceil(max * 1.04);
+	}
+
+	function fmtLead(lead: number): string {
+		return `${lead.toFixed(2)}×`;
+	}
+
+	function fmtTick(v: number): string {
+		return `${v}×`;
+	}
+
+	const VERDICT_WORDS: Record<string, string> = {
+		win: 'Munire faster (win)',
+		tie: 'within noise (tie)',
+		loss: 'reference faster (loss)',
+	};
+
 	for (const root of document.querySelectorAll<HTMLElement>('[data-bench-explorer]')) {
 		const raw = root.querySelector<HTMLScriptElement>('script[data-bx-payload]')?.textContent;
 		if (!raw) continue;
 		const payload = JSON.parse(raw) as Payload;
+		scopeAttr = [...root.attributes].find((a) => a.name.startsWith('data-astro-cid-'))?.name;
 
 		let platform = payload.defaultPlatform;
 		let mode = payload.defaultMode;
@@ -402,6 +470,126 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 		const cTie = root.querySelector<HTMLElement>('[data-c-tie]')!;
 		const cLoss = root.querySelector<HTMLElement>('[data-c-loss]')!;
 		const cSolo = root.querySelector<HTMLElement>('[data-c-solo]')!;
+
+		let view: 'chart' | 'table' = 'chart';
+		let sort: 'table' | 'lead' = 'table';
+		const viewBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-view]')];
+		const sortBtns = [...root.querySelectorAll<HTMLButtonElement>('[data-sort]')];
+		const sortWrap = root.querySelector<HTMLElement>('[data-sort-wrap]')!;
+		const chart = root.querySelector<HTMLElement>('[data-chart]')!;
+		const chartBody = root.querySelector<HTMLElement>('[data-chart-body]')!;
+		const chartRows = root.querySelector<HTMLUListElement>('[data-chart-rows]')!;
+		const chartFoot = root.querySelector<HTMLElement>('[data-chart-foot]')!;
+		const grid = root.querySelector<HTMLElement>('[data-grid]')!;
+		const axes = [...root.querySelectorAll<HTMLElement>('[data-axis]')];
+		const tip = root.querySelector<HTMLElement>('[data-tip]')!;
+		const tableWrap = root.querySelector<HTMLElement>('[data-table-wrap]')!;
+		const refName = payload.meta.reference.name;
+		for (const node of root.querySelectorAll<HTMLElement>('[data-js-only]')) node.hidden = false;
+
+		const showTip = (row: HTMLElement, r: Row, clientX: number | null) => {
+			tip.replaceChildren();
+			tip.appendChild(el('strong', undefined, r.bytes === null ? r.operation : `${r.operation} · ${fmtBytes(r.bytes)}`));
+			const dl = el('dl');
+			const pairs: [string, string][] = [
+				['Munire', fmtMetric(r.munire_ns, r.bytes, r.metric)],
+				[refName, r.reference_ns === null ? '—' : fmtMetric(r.reference_ns, r.bytes, r.metric)],
+				['Lead', r.lead === null ? '—' : `${fmtLead(r.lead)}, ${VERDICT_WORDS[r.verdict] ?? 'no verdict'}`],
+				['Runs', String(r.runs)],
+			];
+			for (const [k, v] of pairs) {
+				const wrap = el('div');
+				wrap.appendChild(el('dt', undefined, k));
+				wrap.appendChild(el('dd', undefined, v));
+				dl.appendChild(wrap);
+			}
+			tip.appendChild(dl);
+			tip.hidden = false;
+			const body = chartBody.getBoundingClientRect();
+			const box = row.getBoundingClientRect();
+			const tipW = tip.offsetWidth;
+			const anchorX = clientX ?? box.left + box.width / 2;
+			const left = Math.min(Math.max(anchorX - body.left - tipW / 2, 0), Math.max(body.width - tipW, 0));
+			tip.style.left = `${left}px`;
+			tip.style.top = `${box.bottom - body.top + 6}px`;
+		};
+		const hideTip = () => {
+			tip.hidden = true;
+		};
+
+		const renderAxis = (extent: number) => {
+			const pos = (v: number) => ((Math.log2(v) / extent + 1) / 2) * 100;
+			const ticks = [0.125, 0.25, 0.5, 1, 2, 4, 8].filter((v) => Math.abs(Math.log2(v)) <= extent + 1e-9);
+			const lines = document.createDocumentFragment();
+			for (const v of ticks) {
+				const line = el('span', v === 1 ? 'bc-gridline bc-baseline' : 'bc-gridline');
+				line.style.left = `${pos(v)}%`;
+				lines.appendChild(line);
+			}
+			grid.replaceChildren(lines);
+			for (const axis of axes) {
+				const inner = el('span', 'bc-axis-inner');
+				for (const v of ticks) {
+					const t = el('span', 'bc-tick', fmtTick(v));
+					t.style.left = `${pos(v)}%`;
+					inner.appendChild(t);
+				}
+				axis.replaceChildren(inner);
+			}
+			return pos;
+		};
+
+		const renderChart = (filtered: Row[]) => {
+			const platformRows = payload.rows.filter((r) => r.platform === platform);
+			const pos = renderAxis(leadExtent(platformRows));
+			const compared = filtered.filter((r) => r.lead !== null && r.lead > 0);
+			if (sort === 'lead') compared.sort((a, b) => b.lead! - a.lead!);
+			const frag = document.createDocumentFragment();
+			for (const r of compared) {
+				const lead = r.lead!;
+				const x = pos(lead);
+				const mid = pos(1);
+				const li = el('li', 'bc-row');
+				li.tabIndex = 0;
+				const sizeText = r.bytes === null ? '' : fmtBytes(r.bytes);
+				li.setAttribute(
+					'aria-label',
+					`${r.operation}${sizeText ? `, ${sizeText}` : ''}: lead ${fmtLead(lead)}, ${VERDICT_WORDS[r.verdict] ?? 'no verdict'}`
+				);
+				const label = el('span', 'bc-label');
+				label.appendChild(el('span', 'bc-op', r.operation));
+				if (sizeText) label.appendChild(el('span', 'bc-size', sizeText));
+				label.title = sizeText ? `${r.operation} · ${sizeText}` : r.operation;
+				li.appendChild(label);
+
+				const track = el('span', 'bc-track');
+				const bar = el('span', `bc-bar s-${r.verdict || 'none'} ${lead >= 1 ? 'is-right' : 'is-left'}`);
+				bar.style.left = `${Math.min(x, mid)}%`;
+				bar.style.width = `${Math.abs(x - mid)}%`;
+				track.appendChild(bar);
+				const value = el('span', `bc-value ${lead >= 1 ? 'is-right' : 'is-left'}`, fmtLead(lead));
+				if (lead >= 1) value.style.left = `${x}%`;
+				else value.style.right = `${100 - x}%`;
+				track.appendChild(value);
+				li.appendChild(track);
+
+				li.addEventListener('pointerenter', (e) => showTip(li, r, e.clientX));
+				li.addEventListener('pointermove', (e) => showTip(li, r, e.clientX));
+				li.addEventListener('pointerleave', hideTip);
+				li.addEventListener('focus', () => showTip(li, r, null));
+				li.addEventListener('blur', hideTip);
+				frag.appendChild(li);
+			}
+			chartRows.replaceChildren(frag);
+			hideTip();
+			const soloCount = filtered.length - compared.length;
+			chartFoot.hidden = soloCount === 0;
+			chartFoot.textContent =
+				soloCount === 1
+					? `1 row has no ${refName} counterpart; it is in the table.`
+					: `${soloCount} rows have no ${refName} counterpart; they are in the table.`;
+			chartBody.hidden = compared.length === 0;
+		};
 
 		const render = () => {
 			for (const b of platBtns) b.setAttribute('aria-pressed', String(b.dataset.platform === platform));
@@ -482,6 +670,12 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 
 			tbody.replaceChildren(frag);
 			emptyEl.hidden = filtered.length > 0;
+			for (const b of viewBtns) b.setAttribute('aria-pressed', String(b.dataset.view === view));
+			for (const b of sortBtns) b.setAttribute('aria-pressed', String(b.dataset.sort === sort));
+			chart.hidden = view !== 'chart' || filtered.length === 0;
+			sortWrap.hidden = view !== 'chart';
+			tableWrap.hidden = view !== 'table' && filtered.length > 0;
+			if (view === 'chart') renderChart(filtered);
 			cWin.textContent = String(win);
 			cTie.textContent = String(tie);
 			cLoss.textContent = String(loss);
@@ -536,6 +730,19 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 			query = opInput.value;
 			render();
 		});
+		for (const b of viewBtns) {
+			b.addEventListener('click', () => {
+				view = b.dataset.view === 'table' ? 'table' : 'chart';
+				render();
+			});
+		}
+		for (const b of sortBtns) {
+			b.addEventListener('click', () => {
+				sort = b.dataset.sort === 'lead' ? 'lead' : 'table';
+				render();
+			});
+		}
+		render();
 	}
 </script>
 
@@ -758,6 +965,261 @@ const payloadJson = JSON.stringify(payload).replace(/</g, '\\u003c');
 		display: grid;
 		gap: 0.25rem;
 		color: var(--st-body);
+	}
+
+	.bx [hidden] {
+		display: none !important;
+	}
+
+	/* Lead chart: one diverging bar per row on a log scale, 1× in the middle. */
+	.bc {
+		--bc-label: 13.5rem;
+		--bc-pad: 3.25rem;
+		margin: 0;
+		padding: 0.875rem 1.25rem 1rem;
+		border-bottom: 1px solid var(--st-border);
+	}
+
+	.bc-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.5rem 1.25rem;
+		margin-bottom: 0.75rem;
+		font-size: var(--sl-text-xs);
+		color: var(--st-body);
+	}
+
+	.bc-legend {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.375rem 0.875rem;
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+	}
+
+	.bc-key {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.375rem;
+	}
+
+	.bc-swatch {
+		display: inline-block;
+		width: 0.625rem;
+		height: 0.625rem;
+		border-radius: 2px;
+	}
+
+	.s-win { background: var(--st-ok); }
+	.s-tie { background: var(--st-warn); }
+	.s-loss { background: var(--st-bad); }
+	.s-none { background: var(--st-bar-compare); }
+
+	.bc-body {
+		position: relative;
+	}
+
+	.bc-axis {
+		position: relative;
+		height: 1.25rem;
+		margin-inline-start: calc(var(--bc-label) + var(--bc-pad));
+		margin-inline-end: var(--bc-pad);
+	}
+
+	.bc-axis-inner {
+		position: absolute;
+		inset: 0;
+	}
+
+	.bc-tick {
+		position: absolute;
+		top: 0.125rem;
+		transform: translateX(-50%);
+		color: var(--st-muted);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.bc-plot {
+		position: relative;
+	}
+
+	.bc-grid {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		left: calc(var(--bc-label) + var(--bc-pad));
+		right: var(--bc-pad);
+		pointer-events: none;
+	}
+
+	.bc-gridline {
+		position: absolute;
+		top: 0;
+		bottom: 0;
+		width: 1px;
+		background: var(--st-border);
+	}
+
+	.bc-baseline {
+		background: var(--st-border-strong);
+	}
+
+	.bc-rows {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+
+	.bc-rows > li + li {
+		margin-top: 0;
+	}
+
+	.bc-row {
+		display: grid;
+		grid-template-columns: var(--bc-label) minmax(0, 1fr);
+		align-items: center;
+		height: 1.5rem;
+		border-radius: var(--st-radius-sm);
+		outline: none;
+	}
+
+	.bc-row:hover,
+	.bc-row:focus-visible {
+		background: var(--st-surface-hover);
+	}
+
+	.bc-row:focus-visible {
+		box-shadow: 0 0 0 2px var(--st-accent);
+	}
+
+	.bc-label {
+		display: flex;
+		align-items: baseline;
+		gap: 0.375rem;
+		min-width: 0;
+		padding-inline-end: 0.75rem;
+		font-size: var(--sl-text-xs);
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.bc-op {
+		color: var(--st-ink);
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.bc-size {
+		flex: none;
+		color: var(--st-muted);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+	}
+
+	.bc-track {
+		position: relative;
+		height: 100%;
+		margin-inline: var(--bc-pad);
+	}
+
+	.bc-bar {
+		position: absolute;
+		top: 50%;
+		height: 0.75rem;
+		min-width: 2px;
+		transform: translateY(-50%);
+		forced-color-adjust: none;
+	}
+
+	.bc-bar.is-right {
+		border-radius: 0 4px 4px 0;
+	}
+
+	.bc-bar.is-left {
+		border-radius: 4px 0 0 4px;
+	}
+
+	.bc-value {
+		position: absolute;
+		top: 50%;
+		transform: translateY(-50%);
+		color: var(--st-body);
+		font-family: var(--sl-font-mono);
+		font-size: var(--sl-text-2xs);
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+
+	.bc-value.is-right {
+		padding-inline-start: 0.375rem;
+	}
+
+	.bc-value.is-left {
+		padding-inline-end: 0.375rem;
+	}
+
+	.bc-tip {
+		position: absolute;
+		z-index: 5;
+		min-width: 14rem;
+		max-width: 20rem;
+		padding: 0.625rem 0.75rem;
+		border: 1px solid var(--st-border-strong);
+		border-radius: var(--st-radius);
+		background: var(--st-surface);
+		box-shadow: 0 8px 24px rgb(0 0 0 / 0.18);
+		font-size: var(--sl-text-2xs);
+		pointer-events: none;
+	}
+
+	.bc-tip strong {
+		display: block;
+		margin-bottom: 0.375rem;
+		color: var(--st-ink);
+		font-size: var(--sl-text-xs);
+	}
+
+	.bc-tip dl {
+		display: grid;
+		gap: 0.1875rem;
+		margin: 0;
+	}
+
+	.bc-tip dl > div {
+		display: grid;
+		grid-template-columns: 7.5rem minmax(0, 1fr);
+		gap: 0.5rem;
+	}
+
+	.bc-tip dt {
+		color: var(--st-muted);
+	}
+
+	.bc-tip dd {
+		margin: 0;
+		color: var(--st-body);
+		font-family: var(--sl-font-mono);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.bc-foot {
+		margin: 0.625rem 0 0;
+		color: var(--st-muted);
+		font-size: var(--sl-text-2xs);
+	}
+
+	@media (max-width: 40rem) {
+		.bc {
+			--bc-label: 8.5rem;
+			--bc-pad: 2.75rem;
+			padding-inline: 0.75rem;
+		}
 	}
 
 	@media (max-width: 48rem) {

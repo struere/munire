@@ -20,17 +20,17 @@ Part of [Struere](https://github.com/struere).
 [Documentation](https://struere.github.io/munire/) · [API guide](docs/API.md) ·
 [Safe usage](docs/SAFE_USAGE.md) · [Design](docs/DESIGN.md) · [Benchmarks](benchmarks/README.md) ·
 [Changelog](CHANGELOG.md) ·
-[Release v0.4.0](https://github.com/struere/munire/releases/tag/v0.4.0)
+[Release v0.5.0](https://github.com/struere/munire/releases/tag/v0.5.0)
 
 ## Install
 
-The latest release is [v0.4.0](https://github.com/struere/munire/releases/tag/v0.4.0). Munire is not
+The latest release is [v0.5.0](https://github.com/struere/munire/releases/tag/v0.5.0). Munire is not
 in a package registry yet.
 
 ### Roblox Studio
 
 Download one of the two models attached to the
-[release](https://github.com/struere/munire/releases/tag/v0.4.0). They hold the same code:
+[release](https://github.com/struere/munire/releases/tag/v0.5.0). They hold the same code:
 
 - `Munire.rbxm`: minified, with `--!native` hints and types kept.
 - `Munire-source.rbxm`: readable source.
@@ -190,42 +190,44 @@ PBKDF2.
 
 ## Performance
 
-These are the [Pass 15](benchmarks/PASS15.md) results for v0.4.0. Medians in standalone
+These are the [Pass 16](benchmarks/PASS16.md) results for v0.5.0. Medians in standalone
 Luau 0.751.0 at `-O2` on Windows x64 (Core i7-12700F, pinned to its
 performance cores), against [rbx-cryptography](https://github.com/daily3014/rbx-cryptography)
 6.1.0. *Lead* is the reference's time over Munire's, so above 1 favours Munire. 64 KiB
-inputs, or one call. Nothing here measures Roblox itself.
+inputs, or one call. Nothing here measures Roblox itself. The
+[benchmarks page](https://struere.github.io/munire/benchmarks/) charts every row.
 
 | Operation | Munire, native | Reference, native | Lead, native | Lead, interpreted |
 | --- | ---: | ---: | ---: | ---: |
-| SHA-256 | 440 MiB/s | 370 MiB/s | 1.19× | 1.41× |
-| SHA-512 | 161 MiB/s | 146 MiB/s | 1.11× | 1.47× |
-| SHA3-256 | 216 MiB/s | 224 MiB/s | 0.96× | 1.72× |
-| BLAKE3 | 927 MiB/s | 974 MiB/s | 0.95× | 1.39× |
-| HMAC-SHA256 | 451 MiB/s | 380 MiB/s | 1.19× | 1.41× |
-| ChaCha20-Poly1305 | 481 MiB/s | 458 MiB/s | 1.05× | 1.22× |
-| AES-256-GCM | 141 MiB/s | 180 MiB/s | 0.78× | 1.38× |
-| Base64 decoding | 1,162 MiB/s | 2,179 MiB/s | 0.53× | 2.29× |
-| Ed25519 sign | 45.3 µs | 29.3 µs | 0.65× | 0.76× |
-| Ed25519 verify | 95.2 µs | 81.2 µs | 0.85× | 1.05× |
-| X25519 shared secret | 69.4 µs | 75.8 µs | 1.09× | 1.03× |
-| ML-KEM-768 exchange | 135 µs | 146 µs | 1.08× | 1.71× |
-| ML-DSA-65 verification | 157 µs | 169 µs | 1.08× | 1.74× |
+| SHA-256 | 454 MiB/s | 381 MiB/s | 1.19× | 1.40× |
+| SHA-512 | 164 MiB/s | 146 MiB/s | 1.12× | 1.47× |
+| SHA3-256 | 237 MiB/s | 228 MiB/s | 1.04× | 1.72× |
+| BLAKE3 | 930 MiB/s | 978 MiB/s | 0.95× | 1.41× |
+| HMAC-SHA256 | 451 MiB/s | 380 MiB/s | 1.19× | 1.40× |
+| ChaCha20-Poly1305 | 490 MiB/s | 465 MiB/s | 1.05× | 1.20× |
+| AES-256-GCM | 154 MiB/s | 179 MiB/s | 0.87× | 1.64× |
+| Base64 decoding | 1,115 MiB/s | 2,140 MiB/s | 0.52× | 2.26× |
+| Ed25519 sign | 42.4 µs | 28.7 µs | 0.68× | 1.23× |
+| Ed25519 verify | 90.9 µs | 78.5 µs | 0.86× | 1.04× |
+| X25519 shared secret | 68.0 µs | 74.3 µs | 1.09× | 1.06× |
+| ML-KEM-768 exchange | 130 µs | 143 µs | 1.11× | 1.74× |
+| ML-DSA-65 verification | 146 µs | 164 µs | 1.13× | 1.76× |
 
-Across the 57 rows both libraries have, Munire wins 26, ties 6 and loses 25 in native code,
-and wins 54, ties 0 and loses 3 interpreted. The reference is faster natively on most curve
-operations, AES-GCM from 1 KiB, Base64, its CSPRNG, and ML-DSA key generation and signing.
-Part of the curve gap is that Munire never looks up a table by a secret value and checks that
-public keys have prime order; see [side channels](docs/DESIGN.md#side-channels). Munire's
-ML-DSA key generation uses fixed scans with a [rare retry](docs/DESIGN.md#sampling-and-cleanup).
-Apple Silicon, measured on Luau 0.748.0 before the latest changes, gives different results.
-The Pass 15 report also compares every row against v0.3.0.
+Across the 57 rows both libraries have, Munire wins 30, ties 10 and loses 17 in native code,
+and wins 56, ties 1 and loses none interpreted. The reference is faster natively on most curve
+operations, Base64, its CSPRNG from 64 bytes, AES-GCM and BLAKE3 at 64 KiB, and ML-DSA key
+generation and signing. Part of the curve gap is that Munire never looks up a table by a secret
+value and checks that public keys have prime order; see
+[side channels](docs/DESIGN.md#side-channels). Munire's ML-DSA key generation uses fixed scans
+with a [rare retry](docs/DESIGN.md#sampling-and-cleanup). Apple Silicon, measured on Luau 0.748.0
+before the latest changes, gives different results. The Pass 16 report also compares every row
+against v0.4.0.
 
 An ML-KEM exchange is key generation, encapsulation and decapsulation, timed against the
 reference rebuilding its key objects each time.
 
-The [smaller import](#smaller-import) loads in 80 ms against 382 ms for the full
-native import and retains 598 KiB against 2,406 KiB. See [combined import cost](benchmarks/README.md#combined-import-cost)
+The [smaller import](#smaller-import) loads in 80 ms against 436 ms for the full
+native import and retains 599 KiB against 2,573 KiB. See [combined import cost](benchmarks/README.md#combined-import-cost)
 and [ML-DSA and additional hashes](benchmarks/README.md#ml-dsa-and-additional-hashes)
 for pinned standalone Luau measurements, including where the reference is faster.
 
