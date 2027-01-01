@@ -690,13 +690,14 @@ Munire expands the matrix in every operation unless the caller prepares the publ
 
 **Prepared public keys.** Expanding the matrix is about half of an encapsulation. `prepare`
 checks the key and does that work once, into one buffer of (k² + k) · 512 + 32 bytes. It holds
-the k² matrix entries in the order encryption reads them, the k decoded coefficient vectors
-of t, all as the 16-bit values `multiplyAdd` takes, and then H(ek). Each sampled entry may
-write 14 bytes past its slot, into the next one, which is written after it. The last entry's
-spill lands in the first slot of t, decoded after it. Encryption takes the buffer in place of
-the key, and gives the same results byte for byte. Everything in the buffer is computed from
-the public key alone, so keeping it keeps no secret, and it is never wiped. Encapsulation
-still draws m, derives K and r, and clears its scratch as before. The cleanup harness accepts
+the transpose of A by coefficient, then the k decoded polynomials of t, all in 16-bit slots,
+then H(ek). Up to seven extra coefficient planes from the sampler fit in the region where
+t is written afterwards. Prepared encapsulation loads each pair of transformed r coefficients
+once and uses it across every matrix row and in the dot product with t. It sums the two
+even terms separately so that the root multiplies the second sum once per pair. Each product
+is written in full before its inverse transform. The packing kernels add the CBD noise and,
+for v, the message bit as they compress. The buffer of (2k + 1) double polynomials and its
+sampling scratch are cleared before return. The cleanup harness accepts
 exactly one kept buffer of that size from `prepare`, and the vector specs run every
 deterministic encapsulation through a prepared key as well. Decapsulation has no prepared
 form: its matrix comes from the public key inside the secret key, and a prepared object would
@@ -919,15 +920,14 @@ value as one, 1,024 bytes a polynomial, (k · l + k) · 1,024 + 64 bytes in all:
 same double that was stored. The ML-DSA spec reads every stored value back and checks that it
 is an integer in its range.
 
-`preparedRow` computes a whole row of A · NTT(z) − NTT(c) · NTT(t1 · 2^d) in one pass. It
-uses the same terms as the unprepared path, which adds the products one at a time and then
-subtracts. Each matrix product is below 2^23 · 2^22 = 2^45, so seven of them and the
-challenge term stay below 2^48. Every partial sum is an exact integer below 2^53, so the
-order of the additions cannot change the result. The row then goes to `intt` unchanged.
-Verification with a prepared key still samples the challenge, but skips matrix sampling,
-t1 transforms and the public key hash. On an Apple M1 that made ML-DSA-65 verification about six times as fast interpreted and
-four times native, and on the i7-12700F 6.5 and 4.2 times. Signing has no prepared form, since its object would hold the secret key.
-Every value in the buffer comes from the public key, so it is kept, not wiped.
+The sampler writes the matrix straight into the prepared buffer, in coefficient order.
+Up to seven extra coefficient planes fit in the region overwritten by t1. Each
+`preparedMatrix` step loads one coefficient of the transformed challenge and of each z
+polynomial, then computes that coefficient of A · NTT(z) − NTT(c) · NTT(t1 · 2^d) in every
+row. Each matrix product is below 2^23 · 2^22 = 2^45, so seven of them and the challenge term
+stay below 2^48. All sums are exact. The rows go to `intt` before verification packs the
+high parts. It computes the sign of the low part only for the coefficients named by the
+signature's validated hints. The prepared buffer holds only data from the public key.
 
 ### Signing workspace and hints
 
