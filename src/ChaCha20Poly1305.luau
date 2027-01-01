@@ -1456,13 +1456,16 @@ local function xorBlocks12(
 end
 
 -- Working space of the functions below, which never yield. It holds keys and message parts, so
--- the public functions leave it zero. They count on finding it so.
+-- the public functions leave it zero. None counts on finding it so, since a script timeout can
+-- stop a call anywhere: each writes what it reads.
 --   0    keystream block 0, whose first half is the one-time key of Poly1305
 --   64   the end of the message if it is not a whole block, zero padded, then both lengths
 --   144  the Poly1305 accumulator
 --   192  powers of the Poly1305 multiplier
 local WORK = buffer.create(144 + 48 + 4 * 88)
 local TAIL = 64
+-- Always zero. Its XOR with the keystream is the keystream.
+local ZERO_BLOCK = buffer.create(BLOCK_SIZE)
 
 -- Poly1305 works modulo p = 2^130 - 5. A number is six doubles whose sum is its value. The
 -- limb with index i is an integer multiple of 2^w, for w = 0, 22, 44, 65, 87 and 109, and
@@ -2034,6 +2037,7 @@ local function poly1305(key: buffer, message: buffer): buffer
 	local size = buffer.len(message)
 	local batched = size >= BATCH_THRESHOLD
 	buffer.copy(WORK, 0, key, 0, KEY_SIZE)
+	buffer.fill(WORK, 144, 0, 48)
 	loadMultiplier(WORK, batched)
 	absorb(WORK, message, 0, size // 16, batched)
 	local tag = buffer.create(TAG_SIZE)
@@ -2047,7 +2051,8 @@ local function poly1305(key: buffer, message: buffer): buffer
 end
 
 -- Computes the tag over `aad` and the `length` bytes of ciphertext in `data` from `offset`.
--- The last `rest` of them, which do not fill a cipher block, must be in the working space too.
+-- The last `rest` of them, which do not fill a cipher block, must be in the working space too,
+-- where anything may follow them.
 local function authenticate(
 	mix: XorBlocks,
 	key: buffer,
@@ -2062,8 +2067,15 @@ local function authenticate(
 	local aadLength = buffer.len(aad)
 	local batched = aadLength + length >= BATCH_THRESHOLD
 	-- The one-time Poly1305 key is the start of keystream block 0.
-	mix(key, nonce, 0, work, 0, work, 0, 1)
+	mix(key, nonce, 0, ZERO_BLOCK, 0, work, 0, 1)
 	loadMultiplier(work, batched)
+	-- The accumulator starts at zero.
+	writef64(work, 144, 0)
+	writef64(work, 152, 0)
+	writef64(work, 160, 0)
+	writef64(work, 168, 0)
+	writef64(work, 176, 0)
+	writef64(work, 184, 0)
 
 	if aadLength > 0 then
 		local partial = aadLength % 16
@@ -2078,10 +2090,17 @@ local function authenticate(
 	end
 	absorb(work, data, offset, (length - rest) // 16, batched)
 
-	-- Buffers are far smaller than 2^32 bytes, so the high length words stay zero.
+	-- Pad the ciphertext, then append both lengths. Buffers are far smaller than 2^32 bytes, so
+	-- the high length words are zero.
 	local blocks = (rest + 15) // 16
-	writeu32(work, TAIL + blocks * 16, aadLength)
-	writeu32(work, TAIL + blocks * 16 + 8, length)
+	local lengths = TAIL + blocks * 16
+	if rest % 16 > 0 then
+		buffer.fill(work, TAIL + rest, 0, lengths - TAIL - rest)
+	end
+	writeu32(work, lengths, aadLength)
+	writeu32(work, lengths + 4, 0)
+	writeu32(work, lengths + 8, length)
+	writeu32(work, lengths + 12, 0)
 	absorbBlocks(work, work, TAIL, blocks + 1)
 	return finish(work)
 end
@@ -2109,8 +2128,6 @@ local function sealToWith(
 		buffer.copy(WORK, TAIL, plaintext, whole, rest)
 		mix(key, nonce, 1 + blocks, WORK, TAIL, WORK, TAIL, 1)
 		buffer.copy(out, start + whole, WORK, TAIL, rest)
-		-- Leave padding rather than unused keystream after the ciphertext.
-		buffer.fill(WORK, TAIL + rest, 0, BLOCK_SIZE - rest)
 	end
 
 	local t0, t1, t2, t3 = authenticate(mix, key, nonce, aad, out, start, length, rest)
@@ -2248,7 +2265,7 @@ local function workIsZero(): boolean
 end
 
 -- The key and nonce that stand in for a 24-byte nonce. Used only within the functions below,
--- which never yield and leave the key zero.
+-- which never yield and leave the key zero. `extend` sets both in full.
 local SUBKEY = buffer.create(KEY_SIZE)
 local SUBNONCE = buffer.create(12)
 
@@ -2262,7 +2279,7 @@ local function extend(key: buffer, nonce: buffer, at: number)
 	writeu32(SUBNONCE, 0, n1)
 	writeu32(SUBNONCE, 4, n2)
 	writeu32(SUBNONCE, 8, n3)
-	xorBlocks(key, SUBNONCE, n0, WORK, 0, WORK, 0, 1)
+	xorBlocks(key, SUBNONCE, n0, ZERO_BLOCK, 0, WORK, 0, 1)
 
 	writeu32(SUBKEY, 0, bor(readu32(WORK, 0) - C0, 0))
 	writeu32(SUBKEY, 4, bor(readu32(WORK, 4) - C1, 0))
