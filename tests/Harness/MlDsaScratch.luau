@@ -35,7 +35,7 @@ MlDsaScratch.LAYOUT = {
 	{ "SAMPLED", 640 },
 	{ "SEEDS", 128 },
 	{ "FORWARD_ZETAS", 5504 },
-	{ "INVERSE_ZETAS", 1920 },
+	{ "INVERSE_ZETAS", 3200 },
 	{ "EMPTY", 0 },
 }
 

@@ -33,6 +33,7 @@ def centered(value: int) -> int:
 # FIPS 204, section 7.5 and Appendix B: zeta = 1753 is a primitive 512th root of unity.
 ZETAS = [centered(pow(1753, bitrev8(i), Q)) for i in range(256)]
 INV256 = pow(256, -1, Q)  # 8,347,681
+INV2 = pow(2, -1, Q)
 assert pow(1753, 256, Q) == Q - 1 and INV256 == 8347681
 
 peak = 0
@@ -211,25 +212,137 @@ def ntt():
 
 
 def inverse_table() -> list[int]:
-    # Algorithm 42 counts m down from 256 and uses -zetas[m].
+    # Algorithm 42 counts m down from 256 and uses -zetas[m]. Each block of the first pass pairs
+    # layers (1, 2) in four groups of four, then layers (4, 8) once, storing (z0, z1, z2, z0*z2, z1*z2).
     values = []
     for b in range(16):
-        values += [-ZETAS[255 - 8 * b - v] for v in range(8)]
-        values += [-ZETAS[127 - 4 * b - u] for u in range(4)]
-        values += [-ZETAS[63 - 2 * b], -ZETAS[62 - 2 * b]]
-        values.append(-ZETAS[31 - b])
+        for g in range(4):
+            z0 = -ZETAS[255 - 8 * b - 2 * g]
+            z1 = -ZETAS[255 - 8 * b - 2 * g - 1]
+            z2 = -ZETAS[127 - 4 * b - g]
+            values += [z0, z1, z2, centered(z0 * z2), centered(z1 * z2)]
+        y0 = -ZETAS[63 - 2 * b]
+        y1 = -ZETAS[62 - 2 * b]
+        y2 = -ZETAS[31 - b]
+        values += [y0, y1, y2, centered(y0 * y2), centered(y1 * y2)]
     return values
+
+
+def second_pass_constants():
+    """Constants for the radix-4 second inverse pass: four inner (1, 2) groups and the outer (4, 8) pair."""
+    groups = []
+    for g in range(4):
+        z0 = -ZETAS[15 - 2 * g]
+        z1 = -ZETAS[14 - 2 * g]
+        z2 = -ZETAS[7 - g]
+        groups.append((z0, z1, z2, centered(z0 * z2), centered(z1 * z2)))
+    z0, z1, z2 = -ZETAS[3], -ZETAS[2], -ZETAS[1]
+    assert (z0 * z2) % Q == z1 % Q and (z1 * z2) % Q == (-z0) % Q
+    a, b = centered(z0 * INV256), centered(z1 * INV256)
+    return groups, (centered((a + b) * INV2), centered((a - b) * INV2), centered(INV256), centered(z2 * INV256))
 
 
 # Callers pass sums of products. The first pass reduces as it loads.
 INTT_INPUT = 2**49
 
 
+def emit_intt_second(mode: str, max_in: int):
+    """Emit the radix-4 second inverse pass, optionally fused with splitRow, subtractRow, or hintRow."""
+    groups, (iz_sum, iz_diff, top, bot) = second_pass_constants()
+    if mode == "plain":
+        yield "local function inttSecond(f: buffer, base: number)"
+    elif mode == "split":
+        yield "-- Fuses `inttSecond` with `splitRow` for v = c * (s1 + 1024 s2) at f[base]: z = y + c * s1 at f[z],"
+        yield "-- and f[w] minus 4 c * s2, without writing or re-reading `product`. Returns a negative 32-bit flag"
+        yield "-- when any |z| > zTop or |w| > wTop."
+        yield "local function inttSecondSplit(f: buffer, base: number, y: number, z: number, w: number, zTop: number, wTop: number): number"
+        yield "local flag = 0"
+    elif mode == "subtract":
+        yield "-- Fuses `inttSecond` with `subtractRow` for a row without s1 (v = c * s2 at f[base])."
+        yield "local function inttSecondSubtract(f: buffer, base: number, w: number, wTop: number): number"
+        yield "local flag = 0"
+    else:
+        yield "-- Fuses `inttSecond` with `hintRow` (MakeHint) for v = c * t0 at f[base] and the values left at f[w]."
+        yield "-- Writes a bit a coefficient to f[at], 32 bytes. Returns a negative 32-bit flag when any |c t0| >= gamma2."
+        yield "local function inttSecondHint(f: buffer, base: number, w: number, at: number, gamma2: number): number"
+        yield "local flag, htop, hlimit = 0, gamma2 - 1, 4 * gamma2"
+        yield "local h0, h1, h2, h3, h4, h5, h6, h7 = 0, 0, 0, 0, 0, 0, 0, 0"
+    yield "for pos = 0, 15 do"
+    yield "local j = pos * 8"
+    yield "local p = base + j"
+    for m in range(16):
+        yield f"local a{m} = readf64(f, p + {128 * m})"
+    cb = [0] * 16
+    for g in range(4):
+        i = 4 * g
+        z0, z1, z2, z0z2, z1z2 = groups[g]
+        yield f"local s{g}0, d{g}0, s{g}1, d{g}1 = a{i} + a{i + 1}, a{i} - a{i + 1}, a{i + 2} + a{i + 3}, a{i + 2} - a{i + 3}"
+        yield f"local c{i} = s{g}0 + s{g}1"
+        cb[i] = check(4 * max_in, EXACT, "inttSecond c0")
+        yield f"local c{i + 1} = d{g}0 * {z0} + d{g}1 * {z1}"
+        line, cb[i + 1] = reduce_line(f"c{i + 1}", check(2 * max_in * (abs(z0) + abs(z1)), EXACT, "inttSecond c1"), "inttSecond c1")
+        yield line
+        yield f"local c{i + 2} = (s{g}0 - s{g}1) * {z2}"
+        line, cb[i + 2] = reduce_line(f"c{i + 2}", check(4 * max_in * abs(z2), EXACT, "inttSecond c2"), "inttSecond c2")
+        yield line
+        yield f"local c{i + 3} = d{g}0 * {z0z2} - d{g}1 * {z1z2}"
+        line, cb[i + 3] = reduce_line(f"c{i + 3}", check(2 * max_in * (abs(z0z2) + abs(z1z2)), EXACT, "inttSecond c3"), "inttSecond c3")
+        yield line
+    for g in range(4):
+        # Only group 0 combines the four unreduced c_{4*k} entries; groups 1..3 combine reduced HALF entries.
+        # In the worst case pos = 0, c0 <= 64 * HALF and c4, c8, c12 <= HALF.
+        sb = check((cb[0] + 3 * HALF) if g == 0 else (4 * HALF), EXACT, "inttSecond outer sum")
+        yield "do"
+        yield f"local s0, d0, s1, d1 = c{g} + c{g + 4}, c{g} - c{g + 4}, c{g + 8} + c{g + 12}, c{g + 8} - c{g + 12}"
+        yield f"local k1, k2 = (d0 + d1) * {iz_sum}, (d0 - d1) * {iz_diff}"
+        yield f"local o0 = (s0 + s1) * {top}"
+        line, _ = reduce_line("o0", check(sb * abs(top), EXACT, "inttSecond o0"), "inttSecond o0")
+        yield line
+        yield "local o1 = k1 + k2"
+        line, _ = reduce_line("o1", check(sb * (abs(iz_sum) + abs(iz_diff)), EXACT, "inttSecond o1"), "inttSecond o1")
+        yield line
+        yield f"local o2 = (s0 - s1) * {bot}"
+        line, _ = reduce_line("o2", check(sb * abs(bot), EXACT, "inttSecond o2"), "inttSecond o2")
+        yield line
+        yield "local o3 = k1 - k2"
+        line, _ = reduce_line("o3", check(sb * (abs(iz_sum) + abs(iz_diff)), EXACT, "inttSecond o3"), "inttSecond o3")
+        yield line
+        for idx, var in ((g, "o0"), (g + 4, "o1"), (g + 8, "o2"), (g + 12, "o3")):
+            off = 128 * idx
+            if mode == "plain":
+                yield f"writef64(f, p + {off}, {var})"
+            elif mode == "split":
+                yield f"local h{idx} = {var} * 0.00390625 + ROUND4 - ROUND4"
+                yield f"local f{idx} = readf64(f, y + j + {off}) + ({var} - h{idx} * 256)"
+                yield f"local r{idx} = readf64(f, w + j + {off}) - h{idx}"
+                yield f"writef64(f, z + j + {off}, f{idx})"
+                yield f"writef64(f, w + j + {off}, r{idx})"
+                yield f"flag = bor(flag, zTop - f{idx}, zTop + f{idx}, wTop - r{idx}, wTop + r{idx})"
+            elif mode == "subtract":
+                yield f"local r{idx} = readf64(f, w + j + {off}) - 4 * {var}"
+                yield f"writef64(f, w + j + {off}, r{idx})"
+                yield f"flag = bor(flag, wTop - r{idx}, wTop + r{idx})"
+            else:
+                word = idx // 2
+                shift = "pos" if idx % 2 == 0 else "pos + 16"
+                yield f"h{word} = bor(h{word}, lshift(rshift(hlimit - math.abs(readf64(f, w + j + {off}) + 4 * {var}), 31), {shift}))"
+                yield f"flag = bor(flag, htop - math.abs({var}))"
+        yield "end"
+    yield "end"
+    if mode == "hint":
+        for m in range(8):
+            yield f"writeu32(f, at + {4 * m}, h{m})"
+    if mode != "plain":
+        yield "return flag"
+    yield "end"
+
+
 def intt():
     scale = INV256
-    yield "-- Algorithm 42 in the same two passes, in reverse, with the final multiplication by"
-    yield f"-- 256^-1 = {scale} folded into the last layer. Every product is reduced. `inttFirstProduct`"
-    yield "-- loads the coefficient-wise product of two reduced polynomials in place of its input."
+    yield "-- Algorithm 42 in two passes of radix-4 Gentleman-Sande butterflies (pairs of layers),"
+    yield f"-- with the final multiplication by 256^-1 = {scale} folded into the last pair. Every group"
+    yield "-- of four reduces three outputs instead of four, leaving only position 0 up to 16 * HALF;"
+    yield "-- `inttSecond` needs no input reductions. `inttFirstProduct` loads a * b in place of its input."
     for fused in (False, True):
         if fused:
             yield "local function inttFirstProduct(f: buffer, base: number, aAt: number, bAt: number)"
@@ -238,80 +351,61 @@ def intt():
         yield "local zetas = INVERSE_ZETAS"
         yield "for at = 0, 15 do"
         yield "local j = base + at * 128"
-        yield "local z = at * 120"
+        yield "local z = at * 200"
         if fused:
             yield "local ja, jb = aAt + at * 128, bAt + at * 128"
         bounds = [check(HALF * HALF, INTT_INPUT, "intt product input") if fused else INTT_INPUT] * 16
         for m in range(16):
             if fused:
-                yield f"local c{m} = readf64(f, ja + {8 * m}) * readf64(f, jb + {8 * m})"
+                yield f"local a{m} = readf64(f, ja + {8 * m}) * readf64(f, jb + {8 * m})"
             else:
-                yield f"local c{m} = readf64(f, j + {8 * m})"
-            line, bounds[m] = reduce_line(f"c{m}", bounds[m], "intt input")
+                yield f"local a{m} = readf64(f, j + {8 * m})"
+            line, bounds[m] = reduce_line(f"a{m}", bounds[m], "intt input")
             yield line
-        yield "local t, zeta"
-        slot = 0
-        for span in (1, 2, 4, 8):
-            for start in range(0, 16, 2 * span):
-                yield f"zeta = readf64(zetas, z + {8 * slot})"
-                slot += 1
-                for m in range(start, start + span):
-                    low, high = m, m + span
-                    total = check(bounds[low] + bounds[high], EXACT, "intt sum")
-                    yield f"t = c{low}"
-                    yield f"c{low} = t + c{high}"
-                    yield f"c{high} = (t - c{high}) * zeta"
-                    line, bounds[high] = reduce_line(f"c{high}", total * HALF, "intt product")
-                    yield line
-                    bounds[low] = total
-        for m in range(16):
-            yield f"writef64(f, j + {8 * m}, c{m})"
+        cb = [0] * 16
+        for g in range(4):
+            i = 4 * g
+            o = 40 * g
+            yield f"local s{g}0, d{g}0, s{g}1, d{g}1 = a{i} + a{i + 1}, a{i} - a{i + 1}, a{i + 2} + a{i + 3}, a{i + 2} - a{i + 3}"
+            yield f"local z{g}0, z{g}1, z{g}2, z{g}3, z{g}4 = readf64(zetas, z + {o}), readf64(zetas, z + {o + 8}), readf64(zetas, z + {o + 16}), readf64(zetas, z + {o + 24}), readf64(zetas, z + {o + 32})"
+            yield f"local c{i} = s{g}0 + s{g}1"
+            cb[i] = check(4 * HALF, EXACT, "inttFirst c0")
+            yield f"local c{i + 1} = d{g}0 * z{g}0 + d{g}1 * z{g}1"
+            line, cb[i + 1] = reduce_line(f"c{i + 1}", check(4 * HALF * HALF, EXACT, "inttFirst c1"), "inttFirst c1")
+            yield line
+            yield f"local c{i + 2} = (s{g}0 - s{g}1) * z{g}2"
+            line, cb[i + 2] = reduce_line(f"c{i + 2}", check(4 * HALF * HALF, EXACT, "inttFirst c2"), "inttFirst c2")
+            yield line
+            yield f"local c{i + 3} = d{g}0 * z{g}3 - d{g}1 * z{g}4"
+            line, cb[i + 3] = reduce_line(f"c{i + 3}", check(4 * HALF * HALF, EXACT, "inttFirst c3"), "inttFirst c3")
+            yield line
+        yield "local y0, y1, y2, y3, y4 = readf64(zetas, z + 160), readf64(zetas, z + 168), readf64(zetas, z + 176), readf64(zetas, z + 184), readf64(zetas, z + 192)"
+        stored = [0] * 16
+        for g in range(4):
+            sb = check(cb[g] + cb[g + 4] + cb[g + 8] + cb[g + 12], EXACT, "inttFirst outer sum")
+            yield "do"
+            yield f"local s0, d0, s1, d1 = c{g} + c{g + 4}, c{g} - c{g + 4}, c{g + 8} + c{g + 12}, c{g + 8} - c{g + 12}"
+            yield f"writef64(f, j + {8 * g}, s0 + s1)"
+            stored[g] = sb
+            yield "local r1 = d0 * y0 + d1 * y1"
+            line, stored[g + 4] = reduce_line("r1", check(sb * HALF, EXACT, "inttFirst r1"), "inttFirst r1")
+            yield line
+            yield f"writef64(f, j + {8 * (g + 4)}, r1)"
+            yield "local r2 = (s0 - s1) * y2"
+            line, stored[g + 8] = reduce_line("r2", check(sb * HALF, EXACT, "inttFirst r2"), "inttFirst r2")
+            yield line
+            yield f"writef64(f, j + {8 * (g + 8)}, r2)"
+            yield "local r3 = d0 * y3 - d1 * y4"
+            line, stored[g + 12] = reduce_line("r3", check(sb * HALF, EXACT, "inttFirst r3"), "inttFirst r3")
+            yield line
+            yield f"writef64(f, j + {8 * (g + 12)}, r3)"
+            yield "end"
         yield "end"
         yield "end"
-        stored = bounds[:]
-    # Position p of every run of 16 leaves the first pass with magnitude at most stored[p], and
-    # the second pass reads position p of each run together. Positions 4 to 15 are small enough
-    # to skip the reduction on load; the bounds below are checked without it.
-    yield "local function inttSecond(f: buffer, base: number)"
-    for first, last, reduce in ((0, 3, True), (4, 15, False)):
-        bounds = [max(stored[first : last + 1])] * 16
-        yield f"for j = base + {8 * first}, base + {8 * last}, 8 do"
-        for m in range(16):
-            yield f"local c{m} = readf64(f, j + {128 * m})"
-            if reduce:
-                line, bounds[m] = reduce_line(f"c{m}", bounds[m], "intt second pass input")
-                yield line
-        yield "local t"
-        zeta_index = 15
-        for span in (1, 2, 4):
-            for start in range(0, 16, 2 * span):
-                zeta = -ZETAS[zeta_index]
-                zeta_index -= 1
-                for m in range(start, start + span):
-                    low, high = m, m + span
-                    total = check(bounds[low] + bounds[high], EXACT, "intt sum")
-                    yield f"t = c{low}"
-                    yield f"c{low} = t + c{high}"
-                    yield f"c{high} = (t - c{high}) * {zeta}"
-                    line, bounds[high] = reduce_line(f"c{high}", total * abs(zeta), "intt product")
-                    yield line
-                    bounds[low] = total
-        # Length 128 with zeta[1], then the scaling by 256^-1 folded in.
-        top = centered(scale)
-        bottom = centered(-ZETAS[1] * scale)
-        for m in range(8):
-            low, high = m, m + 8
-            total = check(bounds[low] + bounds[high], EXACT, "intt sum")
-            yield f"t = c{low}"
-            yield f"c{low} = (t + c{high}) * {top}"
-            yield f"c{high} = (t - c{high}) * {bottom}"
-            for name, factor in ((f"c{low}", top), (f"c{high}", bottom)):
-                line, _ = reduce_line(name, check(total * abs(factor), EXACT, "intt scale"), "intt output")
-                yield line
-        for m in range(16):
-            yield f"writef64(f, j + {128 * m}, c{m})"
-        yield "end"
-    yield "end"
+    max_in = max(stored)
+    for mode in ("plain", "split", "subtract", "hint"):
+        yield ""
+        yield from emit_intt_second(mode, max_in)
     yield ""
     yield f"-- Inputs below 2^49 in magnitude, outputs reduced to [-{HALF}, {HALF}]."
     yield "local function intt(f: buffer, base: number)"
@@ -471,6 +565,29 @@ def products():
     yield "matrixRow7(f, row, a, vec)"
     yield "end"
     yield "end"
+    for k, l in ((4, 4), (6, 5), (8, 7)):
+        yield ""
+        yield f"-- All {k} rows of A * vec in the NTT domain, with A laid out as [coeff][i][j] (stride {k * l * 8}),"
+        yield f"-- so vec[0..{l - 1}] is loaded once per coefficient. Same 2^49 bound as multiplyAdd."
+        yield f"local function matrixTransposed{k}x{l}(f: buffer, out: number, a: number, vec: number)"
+        yield "for o = 0, 2040, 8 do"
+        yield f"local ap = a + o * {k * l}"
+        yield "local " + ", ".join(f"b{j}" for j in range(l)) + " = " + ", ".join(f"readf64(f, vec + {2048 * j} + o)" for j in range(l))
+        for i in range(k):
+            terms = " + ".join(f"readf64(f, ap + {8 * (i * l + j)}) * b{j}" for j in range(l))
+            yield f"writef64(f, out + {2048 * i} + o, {terms})"
+        yield "end"
+        yield "end"
+    yield ""
+    yield "local function matrixTransposed(f: buffer, out: number, a: number, vec: number, l: number)"
+    yield "if l == 4 then"
+    yield "matrixTransposed4x4(f, out, a, vec)"
+    yield "elseif l == 5 then"
+    yield "matrixTransposed6x5(f, out, a, vec)"
+    yield "else"
+    yield "matrixTransposed8x7(f, out, a, vec)"
+    yield "end"
+    yield "end"
     for l in (4, 5, 7):
         yield ""
         yield f"-- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, for l = {l}. Its entries are"
@@ -567,61 +684,10 @@ assert all(b * (1 + SECRET_SCALE) <= HALF and 2 * b < SECRET_SCALE for b in BETA
 
 
 def signing_rows():
-    yield "-- With v = c * (s1 + 1024 s2) at f[product]: z = y + c * s1 at f[z], and the low parts at f[w],"
-    yield "-- as `decompose` left them, minus 4 c * s2. Both products have magnitude at most beta, below"
-    yield "-- 512, so rounding v / 256 to a multiple of 4 gives 4 c * s2 exactly. Returns a flag that is"
-    yield "-- negative as a 32-bit integer when a |z| is above zTop or a result at f[w] above wTop."
-    yield "local function splitRow(f: buffer, product: number, y: number, z: number, w: number, zTop: number, wTop: number): number"
-    yield "local flag = 0"
-    yield from eight()
-    yield "local a, b, d, e = product + o, y + o, z + o, w + o"
-    for i in range(0, 64, 8):
-        yield "do"
-        yield f"local v = readf64(f, a + {i})"
-        yield "local high = v * 0.00390625 + ROUND4 - ROUND4"
-        yield f"local first = readf64(f, b + {i}) + (v - high * 256)"
-        yield f"local second = readf64(f, e + {i}) - high"
-        yield f"writef64(f, d + {i}, first)"
-        yield f"writef64(f, e + {i}, second)"
-        yield "flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))"
-        yield "end"
-    yield "end"
-    yield "return flag"
-    yield "end"
+    # Kept empty: splitRow, subtractRow, and hintRow are fused into inttSecondSplit,
+    # inttSecondSubtract, and inttSecondHint.
+    return
     yield ""
-    yield "-- The same for a row that has no s1, so v = c * s2."
-    yield "local function subtractRow(f: buffer, product: number, w: number, wTop: number): number"
-    yield "local flag = 0"
-    yield from eight()
-    yield "local a, e = product + o, w + o"
-    for i in range(0, 64, 8):
-        yield "do"
-        yield f"local second = readf64(f, e + {i}) - 4 * readf64(f, a + {i})"
-        yield f"writef64(f, e + {i}, second)"
-        yield "flag = bor(flag, wTop - math.abs(second))"
-        yield "end"
-    yield "end"
-    yield "return flag"
-    yield "end"
-    yield ""
-    yield "-- MakeHint for one row, from c * t0 at f[product] and the values `splitRow` left at f[w]. For an"
-    yield "-- accepted attempt those are 4 r0 - (r1 ~= 0) with r0 = LowBits(w - c s2) and r1 its high part."
-    yield "-- Adding c t0 changes the high part exactly when the sum leaves (-gamma2, gamma2], or, for high"
-    yield "-- part 0, [-gamma2, gamma2]: when |4 (r0 + c t0) - (r1 ~= 0)| is above 4 gamma2. Writes a bit a"
-    yield "-- coefficient to f[at], 32 bytes. Returns a flag that is negative as a 32-bit integer when a"
-    yield "-- |c t0| is gamma2 or more."
-    yield "local function hintRow(f: buffer, product: number, w: number, at: number, gamma2: number): number"
-    yield "local flag, top, limit = 0, gamma2 - 1, 4 * gamma2"
-    yield "for g = 0, 31 do"
-    yield "local a, e = product + g * 64, w + g * 64"
-    for i in range(8):
-        yield f"local t{i} = readf64(f, a + {8 * i})"
-        yield f"local h{i} = rshift(limit - math.abs(readf64(f, e + {8 * i}) + 4 * t{i}), 31)"
-    yield "flag = bor(flag, " + ", ".join(f"top - math.abs(t{i})" for i in range(8)) + ")"
-    yield "writeu8(f, at + g, bor(h0, " + ", ".join(f"lshift(h{i}, {i})" for i in range(1, 8)) + "))"
-    yield "end"
-    yield "return flag"
-    yield "end"
 
 
 # Private sampling ---------------------------------------------------------------------------
@@ -740,38 +806,37 @@ def place():
     yield "-- The swaps of Algorithm 29 for the positions at f[positions], a byte each, into the polynomial at"
     yield "-- f[base], which they may overlap. 256 coefficients of 0, 1 and -1 are held as a bit that says a"
     yield "-- coefficient is set, in n0 to n7, and one that says it is negative, in s0 to s7. Step i moves c_j"
-    yield "-- to c_i and puts the new sign at c_j. Every step reads and writes all 16 words, with a mask that"
-    yield "-- is empty in all but the pair holding c_j. c_i is still zero then, so what c_j held is just"
-    yield "-- added to it, and nothing is when i = j. Its word follows from i, which is the loop counter:"
-    yield "-- the seventh or eighth, as i is at least 196."
+    yield "-- to c_i and puts the new sign at c_j. Split into three ranges (0..tau-33, tau-32..31, 32..tau-1)"
+    yield "-- so neither the sign-word switch nor the destination word (n6 vs n7) branches inside the loops."
     yield "local function place(f: buffer, base: number, positions: number, tau: number, low: number, high: number)"
     for name in "ns":
         yield "local " + ", ".join(f"{name}{q}" for q in planes) + " = 0, 0, 0, 0, 0, 0, 0, 0"
+    def body(dest: int):
+        yield "local negative = arshift(lshift(signs, 31), 31)"
+        yield "signs = rshift(signs, 1)"
+        yield "local j = readu8(f, positions + step)"
+        yield "local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))"
+        yield "local m, held, minus = 0, 0, 0"
+        for q in planes:
+            yield f"m = band(arshift(lshift(sel, {31 - q}), 31), spot)"
+            yield f"held = bor(held, band(n{q}, m))"
+            yield f"minus = bor(minus, band(s{q}, m))"
+            yield f"n{q} = bor(n{q}, m)"
+            yield f"s{q} = bxor(s{q}, band(bxor(s{q}, negative), m))"
+        yield "local slot = band(256 - tau + step, 31)"
+        yield "held = lshift(rshift(held, band(j, 31)), slot)"
+        yield "minus = lshift(rshift(minus, band(j, 31)), slot)"
+        yield f"n{dest}, s{dest} = bor(n{dest}, held), bor(s{dest}, minus)"
     yield "local signs = low"
-    yield "for step = 0, tau - 1 do"
-    yield "if step == 32 then"
+    yield "for step = 0, tau - 33 do"
+    yield from body(6)
+    yield "end"
+    yield "for step = tau - 32, 31 do"
+    yield from body(7)
+    yield "end"
     yield "signs = high"
-    yield "end"
-    yield "local negative = arshift(lshift(signs, 31), 31)"
-    yield "signs = rshift(signs, 1)"
-    yield "local j = readu8(f, positions + step)"
-    yield "local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))"
-    yield "local m, held, minus = 0, 0, 0"
-    for q in planes:
-        yield f"m = band(arshift(lshift(sel, {31 - q}), 31), spot)"
-        yield f"held = bor(held, band(n{q}, m))"
-        yield f"minus = bor(minus, band(s{q}, m))"
-        yield f"n{q} = bor(n{q}, m)"
-        yield f"s{q} = bxor(s{q}, band(bxor(s{q}, negative), m))"
-    yield "local i = 256 - tau + step"
-    yield "local slot = band(i, 31)"
-    yield "held = lshift(rshift(held, band(j, 31)), slot)"
-    yield "minus = lshift(rshift(minus, band(j, 31)), slot)"
-    yield "if i < 224 then"
-    yield "n6, s6 = bor(n6, held), bor(s6, minus)"
-    yield "else"
-    yield "n7, s7 = bor(n7, held), bor(s7, minus)"
-    yield "end"
+    yield "for step = 32, tau - 1 do"
+    yield from body(7)
     yield "end"
     for q in planes:
         yield f"writeu32(f, base + {8 * q}, n{q})"
@@ -792,76 +857,174 @@ SETTLE_UNROLL = 8
 
 def settle():
     words = range(4)
-    yield "-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64"
-    yield "-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are"
-    yield "-- complete, so each stage skips the words that can no longer reach them. Returns the first 32"
-    yield "-- flags of the result: bit i tells whether more than i words were flagged."
-    yield "local function settle(f: buffer, base: number, count: number, needed: number): number"
-    yield "local flagsAt = base + 4 * count"
+    def parity_stage(n: int, step: int, prefix: str):
+        for i in range(n):
+            yield f"p{i} = bxor(k{i}, lshift(k{i}, 1))"
+            for distance in (2, 4, 8, 16):
+                yield f"p{i} = bxor(p{i}, lshift(p{i}, {distance}))"
+            if i:
+                yield f"p{i} = bxor(p{i}, arshift(p{i - 1}, 31))"
+        for i in range(n):
+            yield f"v{i} = band(p{i}, m{i})"
+        if step < 32:
+            back = 32 - step
+            names = [f"{prefix}_{i}" for i in range(n)]
+            rhs = [f"bor(rshift(v{i}, {step}), lshift(v{i + 1}, {back}))" if i + 1 < n else f"rshift(v{i}, {step})" for i in range(n)]
+            yield "local " + ", ".join(names) + " = " + ", ".join(rhs)
+            for i in range(n):
+                yield f"m{i} = bor(bxor(m{i}, v{i}), {prefix}_{i})"
+        elif step == 32:
+            if n == 4:
+                yield f"local {prefix}_0, {prefix}_2 = v1, v3"
+                yield "m0, m1, m2, m3 = bor(bxor(m0, v0), v1), bor(bxor(m1, v1), v2), bor(bxor(m2, v2), v3), bxor(m3, v3)"
+            else:
+                yield f"local {prefix}_0 = v1"
+                yield "m0, m1 = bor(bxor(m0, v0), v1), bxor(m1, v1)"
+        else:
+            yield f"local {prefix}_0 = v2"
+            yield "m0 = bor(bxor(m0, v0), v2)"
+        if step < (64 if n == 4 else 32):
+            for i in range(n):
+                yield f"k{i} = band(k{i}, bnot(p{i}))"
+
+    yield "-- Moves the first 32 flagged words among the 128 at f[base] to the front, in order."
+    yield "-- Fuses stages 1, 2 and 4 in one backward pass over 8-word chunks with 7 carry words,"
+    yield "-- runs stages 8 and 16 inline, and fuses stages 32 and 64 into one 32-word pass."
+    yield "-- Returns the first 32 flags of the result."
+    yield "local function settle128(f: buffer, base: number): number"
+    yield "local flagsAt = base + 512"
     for i in words:
         yield f"local m{i} = readu32(f, flagsAt + {4 * i})"
-    yield "-- Bit i of k: whether flag i - 1 is clear."
     yield "local k0 = lshift(bnot(m0), 1)"
     for i in words[1:]:
         yield f"local k{i} = bor(lshift(bnot(m{i}), 1), rshift(bnot(m{i - 1}), 31))"
-    yield "local step = 1"
-    yield "while step < count do"
-    yield "-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i."
-    for i in words:
-        yield f"local p{i} = bxor(k{i}, lshift(k{i}, 1))"
-        for distance in (2, 4, 8, 16):
-            yield f"p{i} = bxor(p{i}, lshift(p{i}, {distance}))"
-        if i:
-            yield f"p{i} = bxor(p{i}, arshift(p{i - 1}, 31))"
-    for i in words:
-        yield f"local v{i} = band(p{i}, m{i})"
-    yield "-- Bit i of d: whether word i takes word i + step."
-    yield "local d0, d1, d2, d3"
-    yield "if step < 32 then"
-    yield "local back = 32 - step"
-    for i in words[:3]:
-        yield f"d{i} = bor(rshift(v{i}, step), lshift(v{i + 1}, back))"
-    yield "d3 = rshift(v3, step)"
-    yield "elseif step == 32 then"
-    yield "d0, d1, d2, d3 = v1, v2, v3, 0"
-    yield "else"
-    yield "d0, d1, d2, d3 = v2, v3, 0, 0"
+    yield "local p0, p1, p2, p3, v0, v1, v2, v3 = 0, 0, 0, 0, 0, 0, 0, 0"
+    for step in (1, 2, 4, 8, 16, 32, 64):
+        yield from parity_stage(4, step, f"d{step}")
+    yield "local c1_0, c2_0, c2_1, c4_0, c4_1, c4_2, c4_3 = 0, 0, 0, 0, 0, 0, 0"
+    yield "for chunk = 3, 0, -1 do"
+    yield "local m1w = if chunk == 3 then d1_3 elseif chunk == 2 then d1_2 elseif chunk == 1 then d1_1 else d1_0"
+    yield "local m2w = if chunk == 3 then d2_3 elseif chunk == 2 then d2_2 elseif chunk == 1 then d2_1 else d2_0"
+    yield "local m4w = if chunk == 3 then d4_3 elseif chunk == 2 then d4_2 elseif chunk == 1 then d4_1 else d4_0"
+    yield "for sub = 3, 0, -1 do"
+    yield "local s = sub * 8"
+    yield "local b1, b2, b4 = rshift(m1w, s), rshift(m2w, s), rshift(m4w, s)"
+    yield "local at = base + (chunk * 32 + s) * 4"
+    yield "local w0, w1, w2, w3 = readu32(f, at), readu32(f, at + 4), readu32(f, at + 8), readu32(f, at + 12)"
+    yield "local w4, w5, w6, w7 = readu32(f, at + 16), readu32(f, at + 20), readu32(f, at + 24), readu32(f, at + 28)"
+    yield "local n1_0 = w0"
+    for i in range(8):
+        src = f"w{i + 1}" if i < 7 else "c1_0"
+        yield f"w{i} = bxor(w{i}, band(bxor(w{i}, {src}), arshift(lshift(b1, {31 - i}), 31)))"
+    yield "c1_0 = n1_0"
+    yield "local n2_0, n2_1 = w0, w1"
+    for i in range(8):
+        src = f"w{i + 2}" if i < 6 else f"c2_{i - 6}"
+        yield f"w{i} = bxor(w{i}, band(bxor(w{i}, {src}), arshift(lshift(b2, {31 - i}), 31)))"
+    yield "c2_0, c2_1 = n2_0, n2_1"
+    yield "local n4_0, n4_1, n4_2, n4_3 = w0, w1, w2, w3"
+    for i in range(8):
+        src = f"w{i + 4}" if i < 4 else f"c4_{i - 4}"
+        yield f"w{i} = bxor(w{i}, band(bxor(w{i}, {src}), arshift(lshift(b4, {31 - i}), 31)))"
+    yield "c4_0, c4_1, c4_2, c4_3 = n4_0, n4_1, n4_2, n4_3"
+    for i in range(8):
+        yield f"writeu32(f, at + {4 * i}, w{i})"
     yield "end"
-    for i in words:
-        yield f"m{i} = bor(bxor(m{i}, v{i}), d{i})"
-    for i in words:
-        yield f"k{i} = band(k{i}, bnot(p{i}))"
-    for i in words:
-        yield f"writeu32(f, flagsAt + {4 * i}, d{i})"
-    yield "local ahead = 4 * step"
-    yield "local stop = 4 * math.min(count - step, count - 2 * step + needed)"
-    yield f"for at = 0, stop - 1, {4 * SETTLE_UNROLL} do"
-    yield "local to = base + at"
-    yield "local from = to + ahead"
-    yield "local d = readu8(f, flagsAt + rshift(at, 5))"
-    for i in range(SETTLE_UNROLL):
-        yield "do"
-        yield f"local here = readu32(f, to + {4 * i})"
-        yield f"local take = arshift(lshift(d, {31 - i}), 31)"
-        yield f"writeu32(f, to + {4 * i}, bxor(here, band(bxor(here, readu32(f, from + {4 * i})), take)))"
+    yield "end"
+    for step, stop in ((8, 476), (16, 444)):
+        for i in words:
+            yield f"writeu32(f, flagsAt + {4 * i}, d{step}_{i})"
+        yield f"for at = 0, {stop}, 32 do"
+        yield "local to = base + at"
+        yield "local d = readu8(f, flagsAt + rshift(at, 5))"
+        for i in range(8):
+            yield "do"
+            yield f"local here = readu32(f, to + {4 * i})"
+            yield f"local take = arshift(lshift(d, {31 - i}), 31)"
+            yield f"writeu32(f, to + {4 * i}, bxor(here, band(bxor(here, readu32(f, to + {4 * (i + step)})), take)))"
+            yield "end"
         yield "end"
+    yield "for i = 0, 31 do"
+    yield "local to = base + i * 4"
+    yield "local a0, a1, a2, a3 = readu32(f, to), readu32(f, to + 128), readu32(f, to + 256), readu32(f, to + 384)"
+    yield "a0 = bxor(a0, band(bxor(a0, a1), arshift(lshift(d32_0, 31 - i), 31)))"
+    yield "a2 = bxor(a2, band(bxor(a2, a3), arshift(lshift(d32_2, 31 - i), 31)))"
+    yield "writeu32(f, to, bxor(a0, band(bxor(a0, a2), arshift(lshift(d64_0, 31 - i), 31))))"
     yield "end"
-    yield "step *= 2"
+    yield "return m0"
+    yield "end"
+    yield ""
+    yield "-- Moves the first `needed` flagged words among the 64 at f[base] to the front, in order,"
+    yield "-- using two flag words. Returns the first 32 flags of the result."
+    yield "local function settle64(f: buffer, base: number, needed: number): number"
+    yield "local flagsAt = base + 256"
+    yield "local m0, m1 = readu32(f, flagsAt), readu32(f, flagsAt + 4)"
+    yield "local k0 = lshift(bnot(m0), 1)"
+    yield "local k1 = bor(lshift(bnot(m1), 1), rshift(bnot(m0), 31))"
+    yield "local p0, p1, v0, v1 = 0, 0, 0, 0"
+    for step in (1, 2, 4, 8, 16, 32):
+        yield from parity_stage(2, step, f"d{step}")
+    yield "local c1_0, c2_0, c2_1, c4_0, c4_1, c4_2, c4_3 = 0, 0, 0, 0, 0, 0, 0"
+    yield "for chunk = 1, 0, -1 do"
+    yield "local m1w = if chunk == 1 then d1_1 else d1_0"
+    yield "local m2w = if chunk == 1 then d2_1 else d2_0"
+    yield "local m4w = if chunk == 1 then d4_1 else d4_0"
+    yield "for sub = 3, 0, -1 do"
+    yield "local s = sub * 8"
+    yield "local b1, b2, b4 = rshift(m1w, s), rshift(m2w, s), rshift(m4w, s)"
+    yield "local at = base + (chunk * 32 + s) * 4"
+    yield "local w0, w1, w2, w3 = readu32(f, at), readu32(f, at + 4), readu32(f, at + 8), readu32(f, at + 12)"
+    yield "local w4, w5, w6, w7 = readu32(f, at + 16), readu32(f, at + 20), readu32(f, at + 24), readu32(f, at + 28)"
+    yield "local n1_0 = w0"
+    for i in range(8):
+        src = f"w{i + 1}" if i < 7 else "c1_0"
+        yield f"w{i} = bxor(w{i}, band(bxor(w{i}, {src}), arshift(lshift(b1, {31 - i}), 31)))"
+    yield "c1_0 = n1_0"
+    yield "local n2_0, n2_1 = w0, w1"
+    for i in range(8):
+        src = f"w{i + 2}" if i < 6 else f"c2_{i - 6}"
+        yield f"w{i} = bxor(w{i}, band(bxor(w{i}, {src}), arshift(lshift(b2, {31 - i}), 31)))"
+    yield "c2_0, c2_1 = n2_0, n2_1"
+    yield "local n4_0, n4_1, n4_2, n4_3 = w0, w1, w2, w3"
+    for i in range(8):
+        src = f"w{i + 4}" if i < 4 else f"c4_{i - 4}"
+        yield f"w{i} = bxor(w{i}, band(bxor(w{i}, {src}), arshift(lshift(b4, {31 - i}), 31)))"
+    yield "c4_0, c4_1, c4_2, c4_3 = n4_0, n4_1, n4_2, n4_3"
+    for i in range(8):
+        yield f"writeu32(f, at + {4 * i}, w{i})"
+    yield "end"
+    yield "end"
+    for step, stop in ((8, 220), (16, 188)):
+        yield f"writeu32(f, flagsAt, d{step}_0)"
+        yield f"writeu32(f, flagsAt + 4, d{step}_1)"
+        yield f"for at = 0, {stop}, 32 do"
+        yield "local to = base + at"
+        yield "local d = readu8(f, flagsAt + rshift(at, 5))"
+        for i in range(8):
+            yield "do"
+            yield f"local here = readu32(f, to + {4 * i})"
+            yield f"local take = arshift(lshift(d, {31 - i}), 31)"
+            yield f"writeu32(f, to + {4 * i}, bxor(here, band(bxor(here, readu32(f, to + {4 * (i + step)})), take)))"
+            yield "end"
+        yield "end"
+    yield "for i = 0, needed - 1 do"
+    yield "local to = base + i * 4"
+    yield "local here = readu32(f, to)"
+    yield "local take = arshift(lshift(d32_0, 31 - i), 31)"
+    yield "writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 128)), take)))"
     yield "end"
     yield "return m0"
     yield "end"
 
 
 def check_settle_bounds():
-    """Every offset `settle` reads or writes stays inside its words and their 16 bytes of flags."""
-    for count, needed in ((128, 32), (64, 10), (64, 13), (64, 15)):
-        step = 1
-        while step < count:
-            stop = 4 * min(count - step, count - 2 * step + needed)
-            last = (stop - 1) // (4 * SETTLE_UNROLL) * 4 * SETTLE_UNROLL + 4 * (SETTLE_UNROLL - 1)
-            assert last + 4 <= 4 * count, "settle writes over its flags"
-            assert last + 4 * step + 4 <= 4 * count + 16, "settle reads past its flags"
-            step *= 2
+    """Every offset `settle128` and `settle64` read or write stays inside their words and flags."""
+    for step, stop in ((8, 476), (16, 444)):
+        last = (stop // 32) * 32 + 28
+        assert last + 4 <= 512 and last + 4 * step + 4 <= 512
+    for step, stop in ((8, 220), (16, 188)):
+        last = (stop // 32) * 32 + 28
+        assert last + 4 <= 256 and last + 4 * step + 4 <= 256
 
 
 def spread(eta: int):

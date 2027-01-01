@@ -5,7 +5,7 @@ local scratch = require("../../tests/Harness/MlDsaScratch")
 local src, changes = string.gsub(
 	fs.readFile("src/MlDsa.luau"),
 	"%-%- Only for the specs%.\n",
-	"settle = settle, gatherEta2 = gatherEta2, gatherEta4 = gatherEta4, spreadEta2 = spreadEta2, "
+	"settle128 = settle128, settle64 = settle64, gatherEta2 = gatherEta2, gatherEta4 = gatherEta4, spreadEta2 = spreadEta2, "
 		.. "spreadEta4 = spreadEta4, gatherPositions = gatherPositions, place = place, sampleInBall = sampleInBall,\n"
 )
 assert(changes == 1)
@@ -29,7 +29,7 @@ for _, config in { { 128, 32 }, { 64, 10 }, { 64, 13 }, { 64, 15 } } do
 				buffer.writebits(data, (8 + 4 * n) * 8 + i, 1, 1)
 			end
 		end
-		local first = dsa.settle(data, 8, n, needed)
+		local first = if n == 128 then dsa.settle128(data, 8) else dsa.settle64(data, 8, needed)
 		for i = 0, 31 do
 			assert(bit32.extract(first, i) == (if i < #expected then 1 else 0), `settle {n} trial {trial} flag {i}`)
 		end
@@ -60,7 +60,7 @@ for _, eta in { 2, 4 } do
 		buffer.writef64(f, 0, 1 / 3)
 		buffer.writef64(f, 2056, 1 / 3)
 		dsa[`gatherEta{eta}`](f, 8, bytes)
-		local first = dsa.settle(f, 8, 128, 32)
+		local first = dsa.settle128(f, 8)
 		dsa[`spreadEta{eta}`](f, 8, packed, 1)
 		assert((first == 0xffffffff) == (#expected >= 256), `eta {eta} trial {trial} count`)
 		if #expected >= 256 then
@@ -135,7 +135,7 @@ local function checkPositions(candidates: { number }, tau: number, label: string
 	assert(if found then at >= pad + tau else at == (pad + #expected) // 4 * 4, `{label}: {at} bytes flagged`)
 
 	if found then
-		dsa.settle(f, 8, 64, bit32.rshift(tau + 3, 2))
+		dsa.settle64(f, 8, bit32.rshift(tau + 3, 2))
 		for k = 1, tau do
 			assert(buffer.readu8(f, 8 + pad + k - 1) == expected[k], `{label}: settled position {k}`)
 		end

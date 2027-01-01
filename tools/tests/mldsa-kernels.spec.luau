@@ -8,19 +8,22 @@ local fs = require("@lune/fs")
 local scratch = require("../../tests/Harness/MlDsaScratch")
 
 local NAMES = {
+	"ntt",
+	"inttFirst",
+	"inttSecondSplit",
+	"inttSecondSubtract",
+	"inttSecondHint",
 	"pack",
 	"unpack",
 	"decompose",
 	"power2Round",
-	"splitRow",
-	"subtractRow",
-	"hintRow",
 	"exceeds",
 	"countBits",
 	"multiply",
 	"multiplyAdd",
 	"multiplySubtract",
 	"matrixRow",
+	"matrixTransposed",
 	"preparedRow",
 }
 local exposed = ""
@@ -165,11 +168,13 @@ for _, set in { dsa.ML_DSA_44, dsa.ML_DSA_65, dsa.ML_DSA_87 } do
 			writef64(f, 8 + 3 * 2048 + i * 8, 4 * (r0 + cs2) - (if high ~= 0 then 1 else 0))
 		end
 		local flag
+		dsa.ntt(f, 8)
+		dsa.inttFirst(f, 8)
 		if withFirst then
-			flag = dsa.splitRow(f, 8, 8 + 2048, 8 + 2 * 2048, 8 + 3 * 2048, zTop, wTop)
+			flag = dsa.inttSecondSplit(f, 8, 8 + 2048, 8 + 2 * 2048, 8 + 3 * 2048, zTop, wTop)
 			assert(negative(flag) == (over == 1 or over == 2), `split row flag, trial {trial}`)
 		else
-			flag = dsa.subtractRow(f, 8, 8 + 3 * 2048, wTop)
+			flag = dsa.inttSecondSubtract(f, 8, 8 + 3 * 2048, wTop)
 			assert(negative(flag) == (over == 2), `row flag, trial {trial}`)
 		end
 		for i = 0, 255 do
@@ -177,7 +182,9 @@ for _, set in { dsa.ML_DSA_44, dsa.ML_DSA_65, dsa.ML_DSA_87 } do
 			assert(readf64(f, 8 + 3 * 2048 + i * 8) == 4 * want[i].r0 - (if want[i].high ~= 0 then 1 else 0))
 			writef64(f, 8 + i * 8, want[i].ct0)
 		end
-		flag = dsa.hintRow(f, 8, 8 + 3 * 2048, 8 + 4 * 2048, gamma2)
+		dsa.ntt(f, 8)
+		dsa.inttFirst(f, 8)
+		flag = dsa.inttSecondHint(f, 8, 8 + 3 * 2048, 8 + 4 * 2048, gamma2)
 		assert(negative(flag) == (over == 3), `hint row flag, trial {trial}`)
 		local count = 0
 		for i = 0, 255 do
@@ -278,5 +285,34 @@ for _, l in { 4, 5, 7 } do
 		dsa.preparedRow(f, row, vec, c, key, 8, 8 + l * 1024, l)
 		check(whole, "preparedRow")
 	end
+end
+
+-- Transposed matrix-vector products for (4,4), (6,5), and (8,7) against exact double sums.
+for _, dims in { { 4, 4 }, { 6, 5 }, { 8, 7 } } do
+	local k, l = dims[1], dims[2]
+	local f = guarded((k + k * l + l) * 2048)
+	local out, a, vec = 8, 8 + k * 2048, 8 + (k + k * l) * 2048
+	for o = 0, 2040, 8 do
+		for j = 0, l - 1 do
+			writef64(f, vec + j * 2048 + o, between(-HALF, HALF))
+		end
+		for i = 0, k - 1 do
+			for j = 0, l - 1 do
+				writef64(f, a + o * k * l + (i * l + j) * 8, random(Q))
+			end
+		end
+	end
+	dsa.matrixTransposed(f, out, a, vec, l)
+	for o = 0, 2040, 8 do
+		for i = 0, k - 1 do
+			local sum = 0
+			for j = 0, l - 1 do
+				sum += readf64(f, a + o * k * l + (i * l + j) * 8) * readf64(f, vec + j * 2048 + o)
+			end
+			assert(readf64(f, out + i * 2048 + o) == sum, `matrixTransposed {k}x{l}`)
+		end
+	end
+	intact(f)
+	cases += 1
 end
 print(`mldsa kernels passed ({cases} cases)`)
