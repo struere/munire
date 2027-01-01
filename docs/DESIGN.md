@@ -10,8 +10,9 @@ init ── Lite ── Envelope ── ChaCha20Poly1305
   │      │         └─────── Hmac ── Sha256, Sha512
   │      ├── Encoding ── EncodingInterpreted
   │      └── Checksum, Native, NativeSha256, Input
-  ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519
-  │                       └──────── Quartic25519
+  ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519 ── Curve25519Interpreted
+  │                       └──────── Quartic25519 (Edwards25519 also loads Invert25519
+  │                                 and Curve25519Interpreted directly)
   ├── X25519 ──────── ┘
   ├── Csprng ── Blake3, Native, Input
   ├── MlKem, MlDsa ─── Sha3, Input (init passes Csprng in)
@@ -134,9 +135,10 @@ times as fast in native code and 23% and 43% slower in the interpreter. The one-
 of both use the engine in Roblox anyway. A second set of kernels for the interpreter would
 double the code to audit.
 
-Keccak and Base64 are the two modules with a separate interpreter-only companion
-(`src/KeccakInterpreted.luau` and `src/EncodingInterpreted.luau`, neither marked `--!native` so
-they take none of Roblox's native code memory); the CSPRNG refill also keeps an interpreter
+Keccak, Base64 and the curve fixed-base path are the three with a separate interpreter-only
+companion (`src/KeccakInterpreted.luau`, `src/EncodingInterpreted.luau` and
+`src/Curve25519Interpreted.luau`, none marked `--!native` so they take none of Roblox's native
+code memory); the CSPRNG refill also keeps an interpreter
 kernel in `src/Csprng.luau`. ML-KEM and ML-DSA run on players' devices, most of which run Luau
 interpreted, and there Keccak takes over 80% of the time. Its second kernel comes from the same
 generator as the first, and SHA-3 measures which one to use. See [SHA-3](#sha-3). Base64 follows
@@ -354,23 +356,43 @@ cleared before returning. Swapping the differential-addition inputs only exchang
 the two cross products, so their sum and squared difference are unchanged. Only the
 doubling inputs need selection. Clamping makes the final swap zero.
 
-Ed25519 and X25519 public-key generation use a signed comb with 26
-tables of sixteen affine points. Adding the order to an even scalar makes it odd
-without changing the result. For the resulting k, take m = floor(k / 2) + 2^259.
-Reading each of its 260 bits as a sign gives 2m − (2^260 − 1) = k. Each table
-groups five signs spaced 52 bits apart. The highest sign determines whether to
-negate the whole entry. A scan reads all sixteen entries, then applies the sign
-through arithmetic on the selected coordinates. The scan shifts 1 left by the
-digit and extracts each bit, giving one 0 or 1 flag per entry. It multiplies
-every entry by its flag and adds the products, so it never branches or indexes
-on the digit. Two rounds take 52 additions
-and one doubling. The 416 entries use 59,904 bytes of packed coordinates.
+Ed25519 and X25519 public-key generation use a signed comb: three initial signs
+and 25 tables of sixteen affine points. For a scalar s, let h be its top two
+bits and r = (s + 2) mod 4, and set y = s − (4h + r)L. Because L ≡ 1 mod 4,
+y ≡ 2 mod 4 and −2^254 < y < 2^254, even for a full-width s, and y B = s B. Bits
+2 to 254 of y + 2^254 form m, whose 253 bits read as signs give
+2m − (2^253 − 1) = y / 2, so the signs are applied to 2B. The recoding uses
+only word arithmetic and `math.floor`, with no branch, index or division on the
+scalar. The first three signs pick one of ±B, ±3B, ±5B, ±7B, held in extended
+coordinates, as the starting point, which the one doubling later turns into the
+multiple of 2B they stand for. A fixed scan reads all four and applies the sign to
+X and T. Each of the 25 tables then groups five signs spaced 50 bits apart.
+The highest sign determines whether to negate the whole entry. A scan reads all
+sixteen entries, then applies the sign through arithmetic on the selected
+coordinates. The scan shifts 1 left by the digit and extracts each bit, giving
+one 0 or 1 flag per entry. It multiplies every entry by its flag and adds the
+products, so it never branches or indexes on the digit. Two rounds take 50
+additions and one doubling, down from 52 additions with 26 tables. The 400
+entries use 57,600 bytes of packed coordinates.
+
+The interpreter runs the same schedule from `src/Curve25519Interpreted.luau`:
+the additions keep field elements in locals, each comb coordinate is four Luau
+`vector`s holding twelve 21- or 22-bit limbs, and the field inverse takes a fixed
+590 divsteps. Every vector component is an integer below 2^24, and the scan only
+multiplies by 0, 1 or −1, adds and subtracts, so float32 arithmetic stays
+exact; `tools/gen_field25519.py` and `tools/gen_invert25519.py` check the
+bounds. `Invert25519` times one inversion of the public value 9 with each
+kernel, three times, on first use, and keeps native code on a tie. Both kernels
+give identical results with identical scan orders
+(`tests/Spec/curve-kernels.spec.luau` forces each, and
+`tests/Spec/curve-scan.spec.luau` traces every comb read), so a wrong pick costs
+only speed. A changed pick rebuilds the comb in the other layout.
 The fixed-base and prepared tables share a builder. For each table it subtracts
 the sum of the lower teeth from the highest tooth to make entry zero. Changing
 one sign from negative to positive adds twice that tooth. The builder saves
 these doubled points while computing the powers. Each expansion keeps the old
 entries and appends their sums with the doubled point, in the same order.
-This takes one addition per new entry. All 416 fixed-base points or all 512
+This takes one addition per new entry. All 400 fixed-base points or all 512
 prepared points are normalized in one batch before packing. Only public points
 enter this builder. Secret operations keep the same full scan.
 
