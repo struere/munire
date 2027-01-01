@@ -63,6 +63,31 @@ local function intact(...: buffer)
 end
 local cases = 0
 
+-- Four consecutive groups of 64 equal inputs give independent unreduced sums in
+-- c0, c4, c8 and c12. Exercise every sign combination and check the reduction
+-- precondition itself, even when a larger value happens to round correctly.
+do
+	local checked, sites = string.gsub(source, "(%w+) %-= %(%1 %* QINV", function(name)
+		return `assert(math.abs({name}) < 2^50, "{name} outside reduction range")\n{name} -= ({name} * QINV`
+	end)
+	assert(sites > 0)
+	local bounded = scratch.load("src", { MlDsa = checked }).module
+	for signs = 0, 15 do
+		local f = guarded(2048)
+		for i = 0, 255 do
+			writef64(f, 8 + i * 8, if bit32.extract(signs, i // 64) == 1 then HALF else -HALF)
+		end
+		bounded.inttFirst(f, 8)
+		bounded.inttSecond(f, 8)
+		bounded.ntt(f, 8)
+		for i = 0, 255 do
+			assert(readf64(f, 8 + i * 8) == (if bit32.extract(signs, i // 64) == 1 then HALF else -HALF))
+		end
+		intact(f)
+		cases += 1
+	end
+end
+
 for _, bits in { 3, 4, 6, 10, 13, 18, 20 } do
 	for trial = 0, 7 do
 		local top = 2 ^ bits - 1

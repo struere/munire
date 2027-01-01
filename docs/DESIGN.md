@@ -535,7 +535,7 @@ layers whose pairs lie 16 apart, with their constants in the code. It fuses the 
 those layers: expanding their products lets the generator reduce each combined twiddle, a
 product of two zetas, modulo q when it writes the code, so no product in the first two layers
 needs a reduction. The second pass covers the three layers inside each run of 16, reading 7
-constants per run from a 224-byte table. Each pass ends with a reduction, and nothing else
+constants per run from an 896-byte table of doubles. Each pass ends with a reduction, and nothing else
 reduces. The inverse runs the same passes in reverse and folds the final scaling by 128^-1
 into its last layer. There only the butterfly whose inputs come through three consecutive
 products could pass the reduction limit once scaled, so its two inputs, and no others, are
@@ -758,9 +758,13 @@ shared partial sums and one reduction per output. The generator asserts the map'
 and the bound checks cover the merged sums. The twiddle tables are stored as doubles.
 Reading them as 32-bit integers made the native transforms 1.5 to 1.75 times as slow. Signing
 computes each of cs1, cs2 and ct0 with `inttProduct`, which loads the coefficient-wise
-product into the inverse transform's first pass. The inverse transform's second pass
-reduces its inputs only at the four positions of each run of 16 whose first-pass bound
-needs it. The generator checks the other twelve without that reduction. Since q is odd,
+product into the inverse transform's first pass. Each inverse pass groups two layers at
+a time into radix-4 butterflies. With H = (q − 1) / 2, the first pass leaves a sum of
+magnitude at most 16H at position zero of each group of 16, at most 4H at positions
+1 through 3, and at most H elsewhere. The next pass combines corresponding positions.
+Its final butterfly can combine four unreduced sums of magnitude 64H each. It centers
+their signed sum before multiplying by 3,389,843 to keep both odd outputs below the
+reduction limit. Since q is odd,
 the centered residue is unique, so these changes produce bit-identical outputs. The ML-DSA
 spec compares all three transforms with Algorithms 41 and 42 using exact remainders.
 

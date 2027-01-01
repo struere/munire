@@ -307,8 +307,9 @@ end
 
 -- Algorithm 42 in two passes of radix-4 Gentleman-Sande butterflies (pairs of layers),
 -- with the final multiplication by 256^-1 = 8347681 folded into the last pair. Every group
--- of four reduces three outputs instead of four, leaving only position 0 up to 16 * HALF;
--- `inttSecond` needs no input reductions. `inttFirstProduct` loads a * b in place of its input.
+-- of four leaves its sum unreduced until the next group. The first pass stores bounds of
+-- 16 * HALF at position 0, 4 * HALF at 1..3 and HALF elsewhere. The second pass centers
+-- one extra difference before scaling. `inttFirstProduct` loads a * b in place of its input.
 local function inttFirst(f: buffer, base: number)
 	local zetas = INVERSE_ZETAS
 	for at = 0, 15 do
@@ -671,7 +672,9 @@ local function inttSecond(f: buffer, base: number)
 		c15 -= (c15 * QINV + ROUND - ROUND) * Q
 		do
 			local s0, d0, s1, d1 = c0 + c4, c0 - c4, c8 + c12, c8 - c12
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
+			local diff = d0 + d1
+			diff -= (diff * QINV + ROUND - ROUND) * Q
+			local k1, k2 = diff * 3389843, (d0 - d1) * 32744
 			local o0 = (s0 + s1) * -32736
 			o0 -= (o0 * QINV + ROUND - ROUND) * Q
 			local o1 = k1 + k2

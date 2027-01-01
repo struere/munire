@@ -272,21 +272,31 @@ def emit_intt_second(max_in: int):
         line, cb[i + 3] = reduce_line(f"c{i + 3}", check(2 * max_in * (abs(z0z2) + abs(z1z2)), EXACT, "inttSecond c3"), "inttSecond c3")
         yield line
     for g in range(4):
-        sb = check((cb[0] + 3 * HALF) if g == 0 else (4 * HALF), EXACT, "inttSecond outer sum")
+        sb = check(sum(cb[g::4]), EXACT, "inttSecond outer sum")
         yield "do"
         yield f"local s0, d0, s1, d1 = c{g} + c{g + 4}, c{g} - c{g + 4}, c{g + 8} + c{g + 12}, c{g + 8} - c{g + 12}"
-        yield f"local k1, k2 = (d0 + d1) * {iz_sum}, (d0 - d1) * {iz_diff}"
+        if g == 0:
+            # All four sums can reach 64 * HALF together. Center their signed sum
+            # before the larger twiddle so k1 +/- k2 stay in the reduction range.
+            yield "local diff = d0 + d1"
+            line, diff_bound = reduce_line("diff", sb, "inttSecond diff")
+            yield line
+            yield f"local k1, k2 = diff * {iz_sum}, (d0 - d1) * {iz_diff}"
+        else:
+            diff_bound = sb
+            yield f"local k1, k2 = (d0 + d1) * {iz_sum}, (d0 - d1) * {iz_diff}"
+        odd = check(diff_bound * abs(iz_sum) + sb * abs(iz_diff), EXACT, "inttSecond k1 +/- k2")
         yield f"local o0 = (s0 + s1) * {top}"
         line, _ = reduce_line("o0", check(sb * abs(top), EXACT, "inttSecond o0"), "inttSecond o0")
         yield line
         yield "local o1 = k1 + k2"
-        line, _ = reduce_line("o1", check(sb * (abs(iz_sum) + abs(iz_diff)), EXACT, "inttSecond o1"), "inttSecond o1")
+        line, _ = reduce_line("o1", odd, "inttSecond o1")
         yield line
         yield f"local o2 = (s0 - s1) * {bot}"
         line, _ = reduce_line("o2", check(sb * abs(bot), EXACT, "inttSecond o2"), "inttSecond o2")
         yield line
         yield "local o3 = k1 - k2"
-        line, _ = reduce_line("o3", check(sb * (abs(iz_sum) + abs(iz_diff)), EXACT, "inttSecond o3"), "inttSecond o3")
+        line, _ = reduce_line("o3", odd, "inttSecond o3")
         yield line
         for idx, var in ((g, "o0"), (g + 4, "o1"), (g + 8, "o2"), (g + 12, "o3")):
             off = 128 * idx
@@ -299,8 +309,9 @@ def intt():
     scale = INV256
     yield "-- Algorithm 42 in two passes of radix-4 Gentleman-Sande butterflies (pairs of layers),"
     yield f"-- with the final multiplication by 256^-1 = {scale} folded into the last pair. Every group"
-    yield "-- of four reduces three outputs instead of four, leaving only position 0 up to 16 * HALF;"
-    yield "-- `inttSecond` needs no input reductions. `inttFirstProduct` loads a * b in place of its input."
+    yield "-- of four leaves its sum unreduced until the next group. The first pass stores bounds of"
+    yield "-- 16 * HALF at position 0, 4 * HALF at 1..3 and HALF elsewhere. The second pass centers"
+    yield "-- one extra difference before scaling. `inttFirstProduct` loads a * b in place of its input."
     for fused in (False, True):
         if fused:
             yield "local function inttFirstProduct(f: buffer, base: number, aAt: number, bAt: number)"

@@ -233,7 +233,22 @@ end
 for line, seen in REQUIRED_EXACT do
 	assert(seen, `{PATH} no longer has the exact expression "{line}"`)
 end
-assert(reductions >= 156, `found only {reductions} reductions`)
+-- Per pass the forward transform reduces eight products and sixteen outputs.
+-- Each first inverse pass centers sixteen inputs and 2 * 4 * 3 butterfly outputs.
+-- The second centers twelve inner outputs, one difference and all sixteen outputs.
+local expectedReductions = { ntt = 48, inttFirst = 40, inttFirstProduct = 40, inttSecond = 29 }
+local total = 0
+for kernel, expected in expectedReductions do
+	local found = 0
+	for line, occurrences in assert(bodies[kernel]) do
+		if string.find(line, " * QINV ", 1, true) then
+			found += occurrences
+		end
+	end
+	assert(found == expected, `{kernel} has {found} reductions, expected {expected}`)
+	total += expected
+end
+assert(reductions == total, `found {reductions} reductions, expected {total}`)
 print(
 	`mldsa source spec passed ({reductions} reductions, {pinned} kernel lines pinned in every lane, no division of a variable)`
 )
