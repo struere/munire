@@ -27,8 +27,8 @@ end
 writeu32(INITIAL_STATE, 0, bxor(IV[1], PARAMETERS))
 
 -- The block being compressed, at constant offsets, which frees registers for the state. Used
--- only within `compress`, which never yields and leaves it zero. The last eight bytes stay
--- unused, so that a write there does no harm.
+-- only within `compress`, which never yields, writes the whole block before reading it and
+-- leaves it zero. The last eight bytes stay unused, so that a write there does no harm.
 local SCRATCH = buffer.create(BLOCK_SIZE + 8)
 local BARRIER = buffer.len(SCRATCH) - 1
 

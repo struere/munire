@@ -1400,9 +1400,8 @@ local function reset384(state: buffer)
 	buffer.copy(state, 0, INITIAL_384)
 end
 
--- The padded end of a message. Used only within `pad`, which never yields and leaves it zero.
--- A call stopped partway, as by a script timeout, can leave it dirty, so `pad` writes every
--- byte it reads.
+-- The padded end of a message. Used only within `pad`, which leaves it zero. A call stopped
+-- partway, as by a script timeout, can leave it dirty, so `pad` writes every byte it reads.
 local TAIL = buffer.create(2 * BLOCK_SIZE)
 
 -- Pads the last `remaining` (< BLOCK_SIZE) bytes of a `length` byte message, found

@@ -30,10 +30,10 @@ for i, word in IV do
 	writeu32(IV_BUFFER, (i - 1) * 4, word)
 end
 
--- Working space of `compress`, which never yields and leaves it zero: the block, then the
--- counter, block length and flags, then the chaining value. Having everything at constant
--- offsets of one buffer frees registers for the state. The last eight bytes stay unused, so
--- that a write there does no harm.
+-- Working space of `compress`, which never yields, writes all it reads first and leaves it
+-- zero: the block, then the counter, block length and flags, then the chaining value. Having
+-- everything at constant offsets of one buffer frees registers for the state. The last eight
+-- bytes stay unused, so that a write there does no harm.
 local SCRATCH = buffer.create(120)
 local BARRIER = buffer.len(SCRATCH) - 1
 
