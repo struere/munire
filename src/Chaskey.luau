@@ -8,9 +8,10 @@
 local arshift, band, bor, bxor = bit32.arshift, bit32.band, bit32.bor, bit32.bxor
 local lrotate, lshift, rshift = bit32.lrotate, bit32.lshift, bit32.rshift
 local readu32, writeu32, writeu8 = buffer.readu32, buffer.writeu32, buffer.writeu8
+local writef64 = buffer.writef64
 
--- Scratch buffer for padding the final partial block. Used only inside `compute`, which never
--- yields and zeroes it immediately after loading the four words.
+-- Scratch buffer for padding the final partial block. Used only inside `compute`, which clears
+-- it before use, since a stopped call may have left data, and again after loading the words.
 local LAST = buffer.create(16)
 
 export type Prepared = {
@@ -77,6 +78,8 @@ local function compute(
 				v2 = bxor(v2, readu32(message, offset + 8), l2)
 				v3 = bxor(v3, readu32(message, offset + 12), l3)
 			else
+				writef64(LAST, 0, 0)
+				writef64(LAST, 8, 0)
 				if remainder > 0 then
 					buffer.copy(LAST, 0, message, offset, remainder)
 				end
