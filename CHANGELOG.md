@@ -4,16 +4,52 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
-- SHA-3 and SHAKE are 1.05 to 1.09 times as fast in native code (SHAKE of very short messages
-  1.01 to 1.04 times), and ML-KEM and ML-DSA up to 1.03 times, from fewer live registers in the
-  Keccak kernel, a new order of its state and one absorbing loop.
-- BLAKE3 of a message just over 1 KiB is about 1.4 times as fast in native code, and 1.1 times at
-  4 KiB, since its stack now fits the message. Keyed BLAKE3 of 64 bytes is about 1.08 times as fast.
-- Prepared ML-DSA keys verify 1.13 to 1.24 times as fast in native code and 1.06 to 1.15 times
-  interpreted, and prepare 1.15 to 1.16 times as fast in native code. Prepared ML-KEM keys
-  encapsulate 1.02 to 1.07 times as fast in native code and 1.07 to 1.16 times interpreted. Plain
-  calls are unchanged, except that native ML-DSA verification is up to 1.04 times as fast. The
-  full import keeps about 20 KiB more heap.
+Every output is unchanged, as are the public API, wire formats and seeded random stream.
+Speeds are on Windows x64 with Luau 0.751.0, against 0.4.0 or, for BLAKE3 and prepared
+ML-KEM and ML-DSA keys, against the code just before that change; see the
+[benchmark method](benchmarks/README.md#reproduce).
+
+- Robustness: a call that a script timeout stops no longer corrupts later ones. In 0.4.0, a
+  stopped SHA-2 call could make every later SHA-224, SHA-256, SHA-384, SHA-512 and Ed25519
+  result wrong until the module reloaded. A stopped ChaCha20-Poly1305 or XChaCha20-Poly1305
+  call could make the next one seal under a wrong one-time key or subkey, or refuse an
+  authentic message; a stopped HMAC, HKDF, PBKDF2 or Chaskey-12 call could make the next
+  result wrong; and a stopped CSPRNG draw, wipe or reseed could return zeros or block the
+  system generator.
+- Robustness: a failed memory allocation no longer leaves key material in module scratch.
+  Ed25519 key generation and signing, X25519 key generation, AES-GCM and ChaCha20-Poly1305
+  opening, KMAC, keyed BLAKE3 and the interpreted Keccak kernel under ML-KEM and ML-DSA now
+  allocate before they stage a secret, or keep it in a buffer of their own.
+- Interpreted Ed25519 public keys and signatures are 1.72 and 1.62 times as fast, and X25519
+  public keys 1.84 times, from a shorter signed comb and a register-based kernel in the new
+  non-native module `Curve25519Interpreted`, picked once. Native code gains 3 to 4%.
+- Preparing an Ed25519 key now only decodes and checks it: 19 µs instead of 804 µs in native
+  code, and 0.21 ms instead of 7.9 ms interpreted. The verifier builds its table on the call
+  after its first valid signature, which therefore takes about 0.7 ms natively and 9 ms
+  interpreted longer.
+- AES-GCM is 1.22 times as fast at 1 KiB and 1.11 times at 64 KiB in native code, and 1.17
+  times at 64 KiB interpreted, with an interpreter kernel in the new module
+  `AesGcmInterpreted`.
+- ML-KEM is 1.02 to 1.04 times as fast in native code. In native code, ML-DSA key generation
+  is 1.12 to 1.23 times as fast, signing 1.05 to 1.09 times and verification 1.07 times;
+  interpreted key generation is 1.07 to 1.20 times as fast.
+- ML-DSA private sampling squeezes less and, with probability at most about 2^-154 per
+  polynomial, squeezes again. This is the one deliberate branch on a secret; see
+  [the design](docs/DESIGN.md#sampling-and-cleanup).
+- Prepared ML-DSA keys verify 1.13 to 1.24 times as fast in native code and 1.06 to 1.15
+  times interpreted, and prepare 1.15 to 1.16 times as fast in native code. Prepared ML-KEM
+  keys encapsulate 1.02 to 1.07 times as fast in native code and 1.07 to 1.16 times
+  interpreted.
+- SHA-3 is 1.07 to 1.09 times and SHAKE 1.05 to 1.08 times as fast in native code for
+  messages of 64 bytes or more.
+- BLAKE3 sizes its stack to the message: a message just over 1 KiB hashes about 1.4 times as
+  fast in native code, and 4 KiB 1.1 times. Keyed BLAKE3 of 64 bytes is about 1.08 times as
+  fast.
+- Native CSPRNG draws of 32 bytes are 1.23 times as fast, and of 64 bytes 1.13 times.
+- SHA-256 of a 64-byte message is about 6% slower in native code. The one change to its code
+  writes the padding in full.
+- The full import now has 35 modules, keeps about 170 KiB (7%) more heap and loads 14% more
+  slowly in native code and 11% interpreted. Lite still loads 12.
 
 ## 0.4.0 - 31 December 2026
 

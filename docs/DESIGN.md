@@ -99,6 +99,8 @@ bytes, `nextBytes` copies with 32-bit loads/stores, retires the pool cursor, and
 64-bit stores to avoid `buffer.copy`/`buffer.fill` call overhead. `reseedSystem` discards
 unread pool bytes before running entropy providers so an active guard (`blocked ~= nil`)
 always implies an empty pool (`position == POOL`).
+An interrupted erase can leave retired bytes behind the cursor, and a stopped refill
+can leave a key copy in `FIRST`. A complete `wipe` clears both the entire pool and `FIRST`.
 
 For `nextInteger`, let `r = max - min + 1`. Add `min` to the following unbiased offset.
 
@@ -121,9 +123,17 @@ key for the material, with a separate flag for each phase. For outputs longer th
 counter zero and emitting both halves of the state. Only plain one-shot `blake3`
 can use Roblox's EncodingService.
 
-A message over one chunk gets a stack with room for one chaining value per bit of its chunk
-count, the most that ever wait. Zeroing room for the longest possible message instead had cost
-over a quarter of the time at 1,025 bytes in native code.
+For a one-shot hash, let `n` be the number of complete chunks before the last chunk.
+The stack needs one chaining value per bit of `n` and none for `n = 0`. Just before
+pushing chunk `i` (counting from one), it holds one value per set bit of `i − 1`.
+Even the push before merging fits in the bit length of `i`. The streaming hasher
+reserves the maximum depth because it does not know the total length.
+
+One-shot hashing allocates the stack, last block and any extra output state before
+the first compression. Compression reads its whole input before writing the result,
+so the last block can hold parent nodes and the full digest for a truncated output.
+The root step clears this block. A streaming digest uses a separate parent block
+to leave the hasher unchanged.
 
 ## Exact floating point
 
@@ -274,8 +284,9 @@ KMAC128 and KMAC256 (SP 800-185) are cSHAKE128 and cSHAKE256 with the name `"KMA
 builds one buffer holding `bytepad(encode_string("KMAC") || encode_string(S), rate)`,
 `bytepad(encode_string(K), rate)`, the message and `right_encode(L)`, then hashes it with the
 existing sponge and the cSHAKE domain bits, suffix 0x04. That copies the message once, which
-keeps a single code path and reuses the generated permutation as it is. The buffer holds the
-key, so it is cleared before returning. Because `L` is hashed, a tag of each length is a
+keeps a single code path and reuses the generated permutation as it is. KMAC allocates the
+result before copying the key into the message buffer and clears that buffer before returning.
+Because `L` is hashed, a tag of each length is a
 different function, which is why the verifiers derive the length from the tag and refuse
 lengths outside 16 to 64 bytes.
 
@@ -323,7 +334,9 @@ one, so digests of secrets need no buffer of their own. Every call sets the whol
 first, so one that a script timeout stopped cannot affect the next.
 
 The buffer kernel runs two rounds per loop iteration, from the state into scratch in RC and
-back, so no swap of the two is needed. Nested two-input XORs
+back, so no swap of the two is needed. In the 624-byte RC buffer, bytes 0–39 hold theta's
+corrections, 40–239 hold the intermediate state, 240–431 take only zero stores and
+432–623 hold the round constants. Cleanup clears the first 240 bytes. Nested two-input XORs
 compute each theta column parity; in native code they measured about 12% faster than
 one five-input XOR. All ten corrections go to scratch at the start of RC, which needs fewer
 registers than keeping some in locals. That and one store instead of two for each row of chi

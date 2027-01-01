@@ -190,7 +190,8 @@ PBKDF2.
 
 ## Performance
 
-Medians in standalone Luau 0.751.0 at `-O2` on Windows x64 (Core i7-12700F, pinned to its
+These are the [Pass 15](benchmarks/PASS15.md) results for v0.4.0. Medians in standalone
+Luau 0.751.0 at `-O2` on Windows x64 (Core i7-12700F, pinned to its
 performance cores), against [rbx-cryptography](https://github.com/daily3014/rbx-cryptography)
 6.1.0. *Lead* is the reference's time over Munire's, so above 1 favours Munire. 64 KiB
 inputs, or one call. Nothing here measures Roblox itself.
@@ -217,9 +218,8 @@ operations, AES-GCM from 1 KiB, Base64, its CSPRNG, and ML-DSA key generation an
 Part of the curve gap is that Munire never looks up a table by a secret value and checks that
 public keys have prime order; see [side channels](docs/DESIGN.md#side-channels). Munire's
 ML-DSA key generation uses fixed scans with a [rare retry](docs/DESIGN.md#sampling-and-cleanup).
-Apple Silicon, measured on Luau 0.748.0 before
-the latest changes, gives different results. [Pass 15](benchmarks/PASS15.md) has every row,
-against v0.3.0 too.
+Apple Silicon, measured on Luau 0.748.0 before the latest changes, gives different results.
+The Pass 15 report also compares every row against v0.3.0.
 
 An ML-KEM exchange is key generation, encapsulation and decapsulation, timed against the
 reference rebuilding its key objects each time.
