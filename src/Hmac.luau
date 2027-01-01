@@ -31,7 +31,8 @@ local sha256WipeTail = Sha256.wipeTail
 local sha512Compress = Sha512.compress
 local sha512Finish = Sha512.finish
 
--- The padded key. The HMAC and HKDF calls that use it never yield and leave it zero.
+-- The padded key. The HMAC and HKDF calls that use it never yield and leave it zero, but one that
+-- was stopped may not have, so each clears the whole block before copying a key there.
 local PAD = buffer.create(128)
 
 -- Extract and expand reuse the same state buffers. Calls never yield and wipe them
@@ -66,29 +67,28 @@ writeu32(PBKDF2_PADDED512, 124, byteswap(1536))
 local PBKDF2_TAIL512 = buffer.create(132)
 local EMPTY = buffer.create(0)
 
-local function xorPad(size: number, mask: number)
-	for offset = 0, size - 4, 4 do
-		writeu32(PAD, offset, bxor(readu32(PAD, offset), mask))
+-- Clears the first 64 bytes of PAD, or all 128 for SHA-512. In native code these stores cost less
+-- than a call to buffer.fill.
+local function clearPad(blockSize: number)
+	local p = PAD
+	writef64(p, 0, 0)
+	writef64(p, 8, 0)
+	writef64(p, 16, 0)
+	writef64(p, 24, 0)
+	writef64(p, 32, 0)
+	writef64(p, 40, 0)
+	writef64(p, 48, 0)
+	writef64(p, 56, 0)
+	if blockSize > 64 then
+		writef64(p, 64, 0)
+		writef64(p, 72, 0)
+		writef64(p, 80, 0)
+		writef64(p, 88, 0)
+		writef64(p, 96, 0)
+		writef64(p, 104, 0)
+		writef64(p, 112, 0)
+		writef64(p, 120, 0)
 	end
-end
-
--- Sets both states to those after the key block that the inner and outer hash start with.
-local function start(hash: Hash, blockSize: number, key: buffer, inner: buffer, outer: buffer)
-	if buffer.len(key) > blockSize then
-		local digest = hash.hash(key)
-		buffer.copy(PAD, 0, digest)
-		buffer.fill(digest, 0, 0)
-	else
-		buffer.copy(PAD, 0, key)
-	end
-	xorPad(blockSize, 0x36363636)
-	hash.reset(inner)
-	hash.compress(inner, PAD, 0, 1)
-	-- Convert ipad to opad in place (0x36 xor 0x5c).
-	xorPad(blockSize, 0x6a6a6a6a)
-	hash.reset(outer)
-	hash.compress(outer, PAD, 0, 1)
-	buffer.fill(PAD, 0, 0)
 end
 
 local function xorPad64(mask: number)
@@ -109,6 +109,33 @@ local function xorPad64(mask: number)
 	writeu32(p, 52, bxor(readu32(p, 52), mask))
 	writeu32(p, 56, bxor(readu32(p, 56), mask))
 	writeu32(p, 60, bxor(readu32(p, 60), mask))
+end
+
+local function xorPad(blockSize: number, mask: number)
+	xorPad64(mask)
+	for offset = 64, blockSize - 4, 4 do
+		writeu32(PAD, offset, bxor(readu32(PAD, offset), mask))
+	end
+end
+
+-- Sets both states to those after the key block that the inner and outer hash start with.
+local function start(hash: Hash, blockSize: number, key: buffer, inner: buffer, outer: buffer)
+	clearPad(blockSize)
+	if buffer.len(key) > blockSize then
+		local digest = hash.hash(key)
+		buffer.copy(PAD, 0, digest)
+		buffer.fill(digest, 0, 0)
+	else
+		buffer.copy(PAD, 0, key)
+	end
+	xorPad(blockSize, 0x36363636)
+	hash.reset(inner)
+	hash.compress(inner, PAD, 0, 1)
+	-- Convert ipad to opad in place (0x36 xor 0x5c).
+	xorPad(blockSize, 0x6a6a6a6a)
+	hash.reset(outer)
+	hash.compress(outer, PAD, 0, 1)
+	clearPad(blockSize)
 end
 
 local function copy32(dst: buffer, src: buffer)
@@ -174,7 +201,7 @@ local function startExtract(salt: buffer)
 		startKey32(HKDF_WORK)
 		return
 	end
-	-- The previous call left the bytes beyond the key zero.
+	clearPad(64)
 	buffer.copy(PAD, 0, salt)
 	xorPad64(0x36363636)
 	sha256Reset(HKDF_INNER)
@@ -444,11 +471,7 @@ local function hkdfSha256(ikm: buffer, salt: buffer, info: buffer, length: numbe
 		end
 	end
 
-	wipe32(PAD)
-	writef64(PAD, 32, 0)
-	writef64(PAD, 40, 0)
-	writef64(PAD, 48, 0)
-	writef64(PAD, 56, 0)
+	clearPad(64)
 	wipe32(p)
 	sha256WipeTail()
 	wipe32(work)
@@ -563,11 +586,7 @@ local function pbkdf2Sha256(password: buffer, salt: buffer, iterations: number, 
 		buffer.copy(output, offset, acc, 0, math.min(32, length - offset))
 	end
 
-	wipe32(PAD)
-	writef64(PAD, 32, 0)
-	writef64(PAD, 40, 0)
-	writef64(PAD, 48, 0)
-	writef64(PAD, 56, 0)
+	clearPad(64)
 	wipe32(p)
 	sha256WipeTail()
 	wipe32(work)
