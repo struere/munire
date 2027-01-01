@@ -855,6 +855,9 @@ If fewer than 256 nibbles are accepted, it re-forks the XOF from `PRIVATE_SEEDED
 the same index and retries that polynomial with all 512 bytes. This branch can change
 timing. Under the uniform XOF model the per-polynomial probabilities are
 Pr[Binomial(544, 15/16) ≤ 255] ≈ 2^-642.06 and Pr[Binomial(816, 9/16) ≤ 255] ≈ 2^-154.00.
+This retry is the one deliberate exception to the rule against branching on secrets: it
+runs only in key generation, the rate is far below any observable level, and it keeps
+every key byte-identical to FIPS 204 for every seed. Signing and verification never take it.
 Both reads have the same prefix, and both take the first 256 accepted nibbles in order.
 If even 512 bytes fall short, internal `keyPair` wipes its work and returns empty buffers.
 The public API raises an error. Each scan compacts the accepted nibbles in two stages.
