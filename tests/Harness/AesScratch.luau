@@ -4,9 +4,9 @@
 -- Loads `src/AesGcm.luau` under Lune with a `buffer.create` that records every buffer the
 -- module makes while it loads: its tables and its single-call scratch (key schedule, round
 -- state, block and tag scratch, short and wide GHASH tables and the 32 KiB byte table). After
--- every seal or open, each of them must be back to its state after load. Tables are unchanged,
--- and scratch is all zero again. Buffers are found by when they were made, not by name, so
--- the same check runs on the minified source, whose locals Darklua renames.
+-- every seal or open, each of them must be back to its state after load, and any unreturned
+-- buffer made during the call (such as the pre-allocated plaintext of a rejected open) must
+-- be all zero. `starved` also fails each allocation of a call in turn to verify OOM cleanup.
 --
 -- Custom environments turn off native code, so never time anything here.
 
@@ -53,21 +53,46 @@ export type Instrumented = {
 	-- How many buffers the module has made since load, so that a scratch buffer made lazily
 	-- during a call cannot escape the check.
 	allocations: () -> number,
+	-- Buffers made since the last reset, so callers can check unreturned ones are zero.
+	during: { buffer },
+	-- Runs `call` and returns any module-buffer or non-zero unreturned-buffer failures.
+	check: (label: string, call: () -> ...any) -> { string },
+	-- `check`, with each allocation of `call` failing in turn, as when memory runs out.
+	starved: (label: string, call: () -> ...any) -> { string },
 }
+
+local function zero(data: buffer): boolean
+	for offset = 0, buffer.len(data) - 1 do
+		if buffer.readu8(data, offset) ~= 0 then
+			return false
+		end
+	end
+	return true
+end
 
 -- Loads AES-GCM from `source` (and its companion interpreter module from `interpSource` or
 -- `src/AesGcmInterpreted.luau`) and records every buffer made while loading.
 function AesScratch.load(source: string, debugName: string, interpSource: string?): Instrumented
 	local loading = true
 	local created: { buffer } = {}
+	local during: { buffer } = {}
 	local later = 0
+	local spare: number? = nil
 	local proxy = table.clone(buffer)
 	proxy.create = function(size: number): buffer
+		if spare then
+			if spare == 0 then
+				spare = nil
+				error("not enough memory")
+			end
+			spare -= 1
+		end
 		local made = buffer.create(size)
 		if loading then
 			table.insert(created, made)
 		else
 			later += 1
+			table.insert(during, made)
 		end
 		return made
 	end
@@ -92,6 +117,59 @@ function AesScratch.load(source: string, debugName: string, interpSource: string
 		assert(buffer.len(made) == size, `{debugName}: buffer {index} ({name}) is {buffer.len(made)} bytes, not {size}`)
 		snapshot[index] = buffer.tostring(made)
 	end
+
+	local function check(label: string, call: () -> ...any): { string }
+		table.clear(during)
+		local results = table.pack(pcall(call))
+		local problems = {}
+		local returned: { [buffer]: boolean } = {}
+		for index = 2, results.n do
+			if type(results[index]) == "buffer" then
+				returned[results[index]] = true
+			end
+		end
+		for index, current in created do
+			local now, before = buffer.tostring(current), snapshot[index]
+			if now ~= before then
+				local at = 1
+				while string.byte(now, at) == string.byte(before, at) do
+					at += 1
+				end
+				local name = AesScratch.LAYOUT[index][1]
+				table.insert(problems, `{label}: {name} differs from its state after load from byte {at - 1}`)
+			end
+		end
+		for index, made in during do
+			if not returned[made] and not zero(made) then
+				table.insert(
+					problems,
+					`{label}: unreturned buffer {index} made during the call ({buffer.len(made)} bytes) is not zero`
+				)
+			end
+		end
+		return problems
+	end
+
+	-- Fails the first allocation of `call`, then only the second, and so on until it succeeds.
+	local function starved(label: string, call: () -> ...any): { string }
+		local problems = {}
+		for allowed = 0, 100 do
+			spare = allowed
+			for _, problem in check(`{label}, allocation {allowed + 1} failing`, call) do
+				table.insert(problems, problem)
+			end
+			local reached = spare == nil
+			spare = nil
+			if not reached then
+				if allowed == 0 then
+					table.insert(problems, `{label}: allocates nothing`)
+				end
+				return problems
+			end
+		end
+		error(`{label}: still failing after 100 allocations`)
+	end
+
 	return {
 		seal = module.seal,
 		open = module.open,
@@ -101,6 +179,9 @@ function AesScratch.load(source: string, debugName: string, interpSource: string
 		allocations = function(): number
 			return later
 		end,
+		during = during,
+		check = check,
+		starved = starved,
 	}
 end
 
@@ -179,8 +260,9 @@ function AesScratch.cases(): { Case }
 	return cases
 end
 
--- Each step makes exactly `allocates` buffers: the sealed output or the plaintext, or none.
-type Step = { label: string, run: () -> string?, allocates: number }
+-- Each step makes exactly `allocates` buffers: the sealed output or the plaintext (pre-allocated
+-- before key material is staged, so a rejected open of >= 16 bytes makes one all-zero buffer).
+type Step = { label: string, run: () -> (string?, buffer?), allocates: number }
 
 local function fromHex(text: string): buffer
 	local out = buffer.create(#text // 2)
@@ -236,21 +318,23 @@ function AesScratch.run(
 		table.insert(steps, {
 			label = `{label}: seal`,
 			allocates = 1,
-			run = function(): string?
+			run = function(): (string?, buffer?)
 				local sealed = instrumented.seal(key, knownNonce, plaintext, aad)
 				return if buffer.tostring(sealed) == buffer.tostring(fromHex(known.sealed))
 					then nil
-					else "sealed output differs from OpenSSL"
+					else "sealed output differs from OpenSSL",
+					sealed
 			end,
 		})
 		table.insert(steps, {
 			label = `{label}: open`,
 			allocates = 1,
-			run = function(): string?
+			run = function(): (string?, buffer?)
 				local opened = instrumented.open(key, knownNonce, fromHex(known.sealed), aad)
 				return if opened and buffer.tostring(opened) == buffer.tostring(plaintext)
 					then nil
-					else "OpenSSL output did not open to its plaintext"
+					else "OpenSSL output did not open to its plaintext",
+					opened
 			end,
 		})
 	end
@@ -261,37 +345,37 @@ function AesScratch.run(
 		table.insert(steps, {
 			label = `{case.label}: seal`,
 			allocates = 1,
-			run = function(): string?
+			run = function(): (string?, buffer?)
 				local sealed = instrumented.seal(key, nonce, plaintext, aad)
 				if buffer.tostring(sealed) ~= buffer.tostring(expected) then
-					return "sealed output differs from Munire.aesgcm.seal"
+					return "sealed output differs from Munire.aesgcm.seal", sealed
 				end
 				for name, original in inputs do
 					if buffer.tostring((case :: any)[name]) ~= buffer.tostring(original) then
-						return `{name} was modified`
+						return `{name} was modified`, sealed
 					end
 				end
-				return nil
+				return nil, sealed
 			end,
 		})
 		local sealedCopy = copy(expected)
 		table.insert(steps, {
 			label = `{case.label}: open`,
 			allocates = 1,
-			run = function(): string?
+			run = function(): (string?, buffer?)
 				local opened = instrumented.open(key, nonce, expected, aad)
 				if opened == nil or buffer.tostring(opened) ~= buffer.tostring(plaintext) then
-					return "authentic message did not open to its plaintext"
+					return "authentic message did not open to its plaintext", opened
 				end
 				if buffer.tostring(expected) ~= buffer.tostring(sealedCopy) then
-					return "open modified its sealed input"
+					return "open modified its sealed input", opened
 				end
 				for name, original in inputs do
 					if name ~= "plaintext" and buffer.tostring((case :: any)[name]) ~= buffer.tostring(original) then
-						return `open modified {name}`
+						return `open modified {name}`, opened
 					end
 				end
-				return nil
+				return nil, opened
 			end,
 		})
 		local length = buffer.len(expected)
@@ -306,24 +390,25 @@ function AesScratch.run(
 			local name, sealedInput, aadInput = reject[1], reject[2], reject[3]
 			table.insert(steps, {
 				label = `{case.label}: open with {name}`,
-				allocates = 0,
-				run = function(): string?
+				allocates = 1,
+				run = function(): (string?, buffer?)
 					if instrumented.open(key, nonce, sealedInput, aadInput) ~= nil then
-						return `{name} was accepted`
+						return `{name} was accepted`, nil
 					end
-					return nil
+					return nil, nil
 				end,
 			})
 		end
 	end
-	-- Too short to hold a tag: rejected before any key schedule is built.
+	-- Too short to hold a tag: rejected before any allocation or key schedule is built.
 	table.insert(steps, {
 		label = "open of 15 bytes",
 		allocates = 0,
-		run = function(): string?
+		run = function(): (string?, buffer?)
 			return if instrumented.open(pattern(32, 1), pattern(12, 2), pattern(15, 3), buffer.create(0)) == nil
 				then nil
-				else "a 15-byte input was accepted"
+				else "a 15-byte input was accepted",
+				nil
 		end,
 	})
 
@@ -341,8 +426,9 @@ function AesScratch.run(
 
 	for _, index in order do
 		local step = steps[index]
+		table.clear(instrumented.during)
 		local before = instrumented.allocations()
-		local ok, problem = pcall(step.run)
+		local ok, problem, returned = pcall(step.run)
 		local made = instrumented.allocations() - before
 		if not ok then
 			table.insert(failures, `{step.label}: raised {problem}`)
@@ -350,6 +436,11 @@ function AesScratch.run(
 			table.insert(failures, `{step.label}: {problem}`)
 		elseif made ~= step.allocates then
 			table.insert(failures, `{step.label}: made {made} buffers, expected {step.allocates}`)
+		end
+		for idx, buf in instrumented.during do
+			if buf ~= returned and not zero(buf) then
+				table.insert(failures, `{step.label}: unreturned buffer {idx} ({buffer.len(buf)} bytes) is not zero`)
+			end
 		end
 		for _, message in dirty(instrumented, step.label) do
 			table.insert(failures, message)

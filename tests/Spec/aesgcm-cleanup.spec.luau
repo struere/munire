@@ -63,7 +63,72 @@ for _, kernelName in { "native", "interpreted" } do
 		)
 	end
 end
+for idx = 6, 15 do
+	buffer.fill(instrumented.buffers[idx], 0, 0)
+end
+
+-- Allocation-failure (out-of-memory) check: fail each allocation of seal and open (valid and
+-- rejected) in turn across key sizes, GHASH tiers, both kernels and cold kernel pick. Every
+-- module buffer must remain wiped and any unreturned buffer must stay all zero.
+for _, kernelName in { "pick", "native", "interpreted" } do
+	for _, keySize in { 16, 24, 32 } do
+		local key = buffer.create(keySize)
+		for i = 0, keySize - 1 do
+			buffer.writeu8(key, i, (i * 23 + keySize) % 256)
+		end
+		for _, length in { 0, 64, 128, 4096 } do
+			local pt = buffer.create(length)
+			for i = 0, length - 1 do
+				buffer.writeu8(pt, i, (i * 41 + length) % 256)
+			end
+			local aad = buffer.fromstring("oom-aad")
+			local valid = Munire.aesgcm.seal(key, junkNonce, pt, aad)
+			local tampered = buffer.create(buffer.len(valid))
+			buffer.copy(tampered, 0, valid)
+			buffer.writeu8(
+				tampered,
+				buffer.len(tampered) - 1,
+				bit32.bxor(buffer.readu8(tampered, buffer.len(tampered) - 1), 1)
+			)
+			local ops: { { name: string, run: () -> buffer? } } = {
+				{
+					name = "seal",
+					run = function()
+						return instrumented.seal(key, junkNonce, pt, aad)
+					end,
+				},
+				{
+					name = "open",
+					run = function()
+						return instrumented.open(key, junkNonce, valid, aad)
+					end,
+				},
+				{
+					name = "rejected open",
+					run = function()
+						return instrumented.open(key, junkNonce, tampered, aad)
+					end,
+				},
+			}
+			for _, op in ops do
+				instrumented.useKernel(if kernelName == "pick" then nil else kernelName)
+				local oomFailures =
+					instrumented.starved(`OOM AES-{keySize * 8} {op.name} ({kernelName}, len={length})`, op.run)
+				if #oomFailures > 0 then
+					error(
+						`{#oomFailures} OOM cleanup failure(s):\n  {table.concat(
+							oomFailures,
+							"\n  ",
+							1,
+							math.min(#oomFailures, 20)
+						)}`
+					)
+				end
+			end
+		end
+	end
+end
 
 print(
-	`aesgcm cleanup spec passed ({#AesScratch.cases()} cases, {AesScratch.count() * 2} calls across 2 kernels, {#AesScratch.LAYOUT} module buffers)`
+	`aesgcm cleanup spec passed ({#AesScratch.cases()} cases, {AesScratch.count() * 2} calls across 2 kernels, OOM and junk checks, {#AesScratch.LAYOUT} module buffers)`
 )

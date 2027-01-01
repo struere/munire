@@ -29,27 +29,13 @@ end
 -- Cleanup statements in src/AesGcm.luau: function name, line text, and occurrence in that
 -- function. Earlier occurrences of the same text clear scratch before use.
 local SITES = {
-	{ "xorBlocks128", "writef64(w, 0, 0)", 1 },
-	{ "xorBlocks128", "writef64(w, 8, 0)", 1 },
-	{ "xorBlocks128", "writef64(w, 16, 0)", 1 },
-	{ "xorBlocks128", "writef64(w, 24, 0)", 1 },
-	{ "xorBlocks128", "writef64(w, 272, 0)", 1 },
-	{ "xorBlocks128", "writef64(w, 280, 0)", 1 },
-	{ "xorBlocks128", "writef64(w, 288, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 0, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 8, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 16, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 24, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 272, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 280, 0)", 1 },
-	{ "xorBlocks192", "writef64(w, 288, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 0, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 8, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 16, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 24, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 272, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 280, 0)", 1 },
-	{ "xorBlocks256", "writef64(w, 288, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 0, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 8, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 16, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 24, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 272, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 280, 0)", 1 },
+	{ "xorBlocksNative", "writef64(w, 288, 0)", 1 },
 	{ "xorStream", "writef64(scratch, 0, 0)", 2 },
 	{ "xorStream", "writef64(scratch, 8, 0)", 2 },
 	{ "authenticateInto", "buffer.fill(BYTE_SCRATCH, 0, 0)", 1 },
@@ -69,9 +55,7 @@ local SITES = {
 }
 
 local INTERP_SITES = {
-	{ "xorBlocks128", "buffer.fill(w, 0, 0, 32)", 1 },
-	{ "xorBlocks192", "buffer.fill(w, 0, 0, 32)", 1 },
-	{ "xorBlocks256", "buffer.fill(w, 0, 0, 32)", 1 },
+	{ "xorBlocks", "buffer.fill(w, 0, 0, 32)", 1 },
 }
 
 -- The line range of a top-level local function.
