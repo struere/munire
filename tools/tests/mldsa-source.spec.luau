@@ -60,7 +60,7 @@ local LANES: Lanes = {
 		"writef64(f, j{+8i}, x{i} * 4 - k{i} * 2095104 + band(rshift(n{i}, 29), 4) - rshift(bor(n{i}, -k{i}), 31))",
 	},
 	power2Round = {
-		"local t{i} = readf64(f, x{+8i}) + readf64(f, y{+8i})",
+		"local t{i} = bor(readf64(f, x{+8i}) + readf64(f, y{+8i}), 0)",
 		"local r{i} = bor(t{i} + band(arshift(t{i}, 31), Q), 0)",
 		"local h{i} = rshift(r{i} + 4095, 13)",
 		"local l{i} = bor(4096 + lshift(h{i}, 13) - r{i}, 0)",
@@ -201,10 +201,10 @@ for idx = 0, 15 do
 	count("inttSecondSplit", `local r{idx} = readf64(f, w + j{off}) - h{idx}`, 1)
 	count("inttSecondSplit", `writef64(f, z + j{off}, f{idx})`, 1)
 	count("inttSecondSplit", `writef64(f, w + j{off}, r{idx})`, 1)
-	count("inttSecondSplit", `flag = bor(flag, zTop - f{idx}, zTop + f{idx}, wTop - r{idx}, wTop + r{idx})`, 1)
+	count("inttSecondSplit", `flag = bor(flag, zTop - math.abs(f{idx}), wTop - math.abs(r{idx}))`, 1)
 	count("inttSecondSubtract", `local r{idx} = readf64(f, w + j{off}) - 4 * {ovar}`, 1)
 	count("inttSecondSubtract", `writef64(f, w + j{off}, r{idx})`, 1)
-	count("inttSecondSubtract", `flag = bor(flag, wTop - r{idx}, wTop + r{idx})`, 1)
+	count("inttSecondSubtract", `flag = bor(flag, wTop - math.abs(r{idx}))`, 1)
 	count(
 		"inttSecondHint",
 		`h{word} = bor(h{word}, lshift(rshift(hlimit - math.abs(readf64(f, w + j{off}) + 4 * {ovar}), 31), {shift}))`,

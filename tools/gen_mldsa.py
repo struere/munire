@@ -317,11 +317,11 @@ def emit_intt_second(mode: str, max_in: int):
                 yield f"local r{idx} = readf64(f, w + j + {off}) - h{idx}"
                 yield f"writef64(f, z + j + {off}, f{idx})"
                 yield f"writef64(f, w + j + {off}, r{idx})"
-                yield f"flag = bor(flag, zTop - f{idx}, zTop + f{idx}, wTop - r{idx}, wTop + r{idx})"
+                yield f"flag = bor(flag, zTop - math.abs(f{idx}), wTop - math.abs(r{idx}))"
             elif mode == "subtract":
                 yield f"local r{idx} = readf64(f, w + j + {off}) - 4 * {var}"
                 yield f"writef64(f, w + j + {off}, r{idx})"
-                yield f"flag = bor(flag, wTop - r{idx}, wTop + r{idx})"
+                yield f"flag = bor(flag, wTop - math.abs(r{idx}))"
             else:
                 word = idx // 2
                 shift = "pos" if idx % 2 == 0 else "pos + 16"
@@ -664,7 +664,7 @@ def rounding():
     yield "local u, v = p + g * 10, s + g * 13"
     high, low = Packer(10, "pk", "u"), Packer(13, "sk", "v")
     for i in range(8):
-        yield f"local t{i} = readf64(f, x + {8 * i}) + readf64(f, y + {8 * i})"
+        yield f"local t{i} = bor(readf64(f, x + {8 * i}) + readf64(f, y + {8 * i}), 0)"
         yield f"local r{i} = bor(t{i} + band(arshift(t{i}, 31), Q), 0)"
         yield f"local h{i} = rshift(r{i} + 4095, 13)"
         yield f"local l{i} = bor(4096 + lshift(h{i}, 13) - r{i}, 0)"
@@ -1056,6 +1056,33 @@ def spread(eta: int):
     yield "end"
 
 
+def unpack_s12():
+    for eta, d in ((2, 3), (4, 4)):
+        mask = (1 << d) - 1
+        offset = eta * (1 + SECRET_SCALE)
+        yield f"-- Fused BitUnpack of s1[r] + {SECRET_SCALE} * s2[r] for eta = {eta}, avoiding a second buffer pass."
+        yield f"local function unpackS12Eta{eta}(f: buffer, row: number, sk: buffer, s1At: number, s2At: number)"
+        yield "for g = 0, 31 do"
+        yield f"local j, o1, o2 = row + g * 64, s1At + g * {d}, s2At + g * {d}"
+        if d == 3:
+            yield "local x1 = bor(readu16(sk, o1), lshift(readu8(sk, o1 + 2), 16))"
+            yield "local x2 = bor(readu16(sk, o2), lshift(readu8(sk, o2 + 2), 16))"
+        else:
+            yield "local x1 = readu32(sk, o1)"
+            yield "local x2 = readu32(sk, o2)"
+        for i in range(8):
+            if i == 0:
+                v1, v2 = f"band(x1, {mask})", f"band(x2, {mask})"
+            elif i == 7 and d == 4:
+                v1, v2 = "rshift(x1, 28)", "rshift(x2, 28)"
+            else:
+                v1, v2 = f"band(rshift(x1, {i * d}), {mask})", f"band(rshift(x2, {i * d}), {mask})"
+            yield f"writef64(f, j + {8 * i}, {offset} - {v1} - {SECRET_SCALE} * {v2})"
+        yield "end"
+        yield "end"
+        yield ""
+
+
 def generate():
     yield f"local FORWARD_ZETAS = buffer.fromstring({f64_string(forward_table())})"
     yield f"local INVERSE_ZETAS = buffer.fromstring({f64_string(inverse_table())})"
@@ -1069,7 +1096,7 @@ def generate():
         yield ""
         yield from unpack(d)
     check_settle_bounds()
-    for kernel in (products(), exceeds(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), place(), settle(), spread(2), spread(4)):
+    for kernel in (unpack_s12(), products(), exceeds(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), place(), settle(), spread(2), spread(4)):
         yield ""
         yield from kernel
     yield ""

@@ -816,25 +816,25 @@ local function inttSecondSplit(
 			local r0 = readf64(f, w + j) - h0
 			writef64(f, z + j, f0)
 			writef64(f, w + j, r0)
-			flag = bor(flag, zTop - f0, zTop + f0, wTop - r0, wTop + r0)
+			flag = bor(flag, zTop - math.abs(f0), wTop - math.abs(r0))
 			local h4 = o1 * 0.00390625 + ROUND4 - ROUND4
 			local f4 = readf64(f, y + j + 512) + (o1 - h4 * 256)
 			local r4 = readf64(f, w + j + 512) - h4
 			writef64(f, z + j + 512, f4)
 			writef64(f, w + j + 512, r4)
-			flag = bor(flag, zTop - f4, zTop + f4, wTop - r4, wTop + r4)
+			flag = bor(flag, zTop - math.abs(f4), wTop - math.abs(r4))
 			local h8 = o2 * 0.00390625 + ROUND4 - ROUND4
 			local f8 = readf64(f, y + j + 1024) + (o2 - h8 * 256)
 			local r8 = readf64(f, w + j + 1024) - h8
 			writef64(f, z + j + 1024, f8)
 			writef64(f, w + j + 1024, r8)
-			flag = bor(flag, zTop - f8, zTop + f8, wTop - r8, wTop + r8)
+			flag = bor(flag, zTop - math.abs(f8), wTop - math.abs(r8))
 			local h12 = o3 * 0.00390625 + ROUND4 - ROUND4
 			local f12 = readf64(f, y + j + 1536) + (o3 - h12 * 256)
 			local r12 = readf64(f, w + j + 1536) - h12
 			writef64(f, z + j + 1536, f12)
 			writef64(f, w + j + 1536, r12)
-			flag = bor(flag, zTop - f12, zTop + f12, wTop - r12, wTop + r12)
+			flag = bor(flag, zTop - math.abs(f12), wTop - math.abs(r12))
 		end
 		do
 			local s0, d0, s1, d1 = c1 + c5, c1 - c5, c9 + c13, c9 - c13
@@ -852,25 +852,25 @@ local function inttSecondSplit(
 			local r1 = readf64(f, w + j + 128) - h1
 			writef64(f, z + j + 128, f1)
 			writef64(f, w + j + 128, r1)
-			flag = bor(flag, zTop - f1, zTop + f1, wTop - r1, wTop + r1)
+			flag = bor(flag, zTop - math.abs(f1), wTop - math.abs(r1))
 			local h5 = o1 * 0.00390625 + ROUND4 - ROUND4
 			local f5 = readf64(f, y + j + 640) + (o1 - h5 * 256)
 			local r5 = readf64(f, w + j + 640) - h5
 			writef64(f, z + j + 640, f5)
 			writef64(f, w + j + 640, r5)
-			flag = bor(flag, zTop - f5, zTop + f5, wTop - r5, wTop + r5)
+			flag = bor(flag, zTop - math.abs(f5), wTop - math.abs(r5))
 			local h9 = o2 * 0.00390625 + ROUND4 - ROUND4
 			local f9 = readf64(f, y + j + 1152) + (o2 - h9 * 256)
 			local r9 = readf64(f, w + j + 1152) - h9
 			writef64(f, z + j + 1152, f9)
 			writef64(f, w + j + 1152, r9)
-			flag = bor(flag, zTop - f9, zTop + f9, wTop - r9, wTop + r9)
+			flag = bor(flag, zTop - math.abs(f9), wTop - math.abs(r9))
 			local h13 = o3 * 0.00390625 + ROUND4 - ROUND4
 			local f13 = readf64(f, y + j + 1664) + (o3 - h13 * 256)
 			local r13 = readf64(f, w + j + 1664) - h13
 			writef64(f, z + j + 1664, f13)
 			writef64(f, w + j + 1664, r13)
-			flag = bor(flag, zTop - f13, zTop + f13, wTop - r13, wTop + r13)
+			flag = bor(flag, zTop - math.abs(f13), wTop - math.abs(r13))
 		end
 		do
 			local s0, d0, s1, d1 = c2 + c6, c2 - c6, c10 + c14, c10 - c14
@@ -888,25 +888,25 @@ local function inttSecondSplit(
 			local r2 = readf64(f, w + j + 256) - h2
 			writef64(f, z + j + 256, f2)
 			writef64(f, w + j + 256, r2)
-			flag = bor(flag, zTop - f2, zTop + f2, wTop - r2, wTop + r2)
+			flag = bor(flag, zTop - math.abs(f2), wTop - math.abs(r2))
 			local h6 = o1 * 0.00390625 + ROUND4 - ROUND4
 			local f6 = readf64(f, y + j + 768) + (o1 - h6 * 256)
 			local r6 = readf64(f, w + j + 768) - h6
 			writef64(f, z + j + 768, f6)
 			writef64(f, w + j + 768, r6)
-			flag = bor(flag, zTop - f6, zTop + f6, wTop - r6, wTop + r6)
+			flag = bor(flag, zTop - math.abs(f6), wTop - math.abs(r6))
 			local h10 = o2 * 0.00390625 + ROUND4 - ROUND4
 			local f10 = readf64(f, y + j + 1280) + (o2 - h10 * 256)
 			local r10 = readf64(f, w + j + 1280) - h10
 			writef64(f, z + j + 1280, f10)
 			writef64(f, w + j + 1280, r10)
-			flag = bor(flag, zTop - f10, zTop + f10, wTop - r10, wTop + r10)
+			flag = bor(flag, zTop - math.abs(f10), wTop - math.abs(r10))
 			local h14 = o3 * 0.00390625 + ROUND4 - ROUND4
 			local f14 = readf64(f, y + j + 1792) + (o3 - h14 * 256)
 			local r14 = readf64(f, w + j + 1792) - h14
 			writef64(f, z + j + 1792, f14)
 			writef64(f, w + j + 1792, r14)
-			flag = bor(flag, zTop - f14, zTop + f14, wTop - r14, wTop + r14)
+			flag = bor(flag, zTop - math.abs(f14), wTop - math.abs(r14))
 		end
 		do
 			local s0, d0, s1, d1 = c3 + c7, c3 - c7, c11 + c15, c11 - c15
@@ -924,25 +924,25 @@ local function inttSecondSplit(
 			local r3 = readf64(f, w + j + 384) - h3
 			writef64(f, z + j + 384, f3)
 			writef64(f, w + j + 384, r3)
-			flag = bor(flag, zTop - f3, zTop + f3, wTop - r3, wTop + r3)
+			flag = bor(flag, zTop - math.abs(f3), wTop - math.abs(r3))
 			local h7 = o1 * 0.00390625 + ROUND4 - ROUND4
 			local f7 = readf64(f, y + j + 896) + (o1 - h7 * 256)
 			local r7 = readf64(f, w + j + 896) - h7
 			writef64(f, z + j + 896, f7)
 			writef64(f, w + j + 896, r7)
-			flag = bor(flag, zTop - f7, zTop + f7, wTop - r7, wTop + r7)
+			flag = bor(flag, zTop - math.abs(f7), wTop - math.abs(r7))
 			local h11 = o2 * 0.00390625 + ROUND4 - ROUND4
 			local f11 = readf64(f, y + j + 1408) + (o2 - h11 * 256)
 			local r11 = readf64(f, w + j + 1408) - h11
 			writef64(f, z + j + 1408, f11)
 			writef64(f, w + j + 1408, r11)
-			flag = bor(flag, zTop - f11, zTop + f11, wTop - r11, wTop + r11)
+			flag = bor(flag, zTop - math.abs(f11), wTop - math.abs(r11))
 			local h15 = o3 * 0.00390625 + ROUND4 - ROUND4
 			local f15 = readf64(f, y + j + 1920) + (o3 - h15 * 256)
 			local r15 = readf64(f, w + j + 1920) - h15
 			writef64(f, z + j + 1920, f15)
 			writef64(f, w + j + 1920, r15)
-			flag = bor(flag, zTop - f15, zTop + f15, wTop - r15, wTop + r15)
+			flag = bor(flag, zTop - math.abs(f15), wTop - math.abs(r15))
 		end
 	end
 	return flag
@@ -1015,16 +1015,16 @@ local function inttSecondSubtract(f: buffer, base: number, w: number, wTop: numb
 			o3 -= (o3 * QINV + ROUND - ROUND) * Q
 			local r0 = readf64(f, w + j) - 4 * o0
 			writef64(f, w + j, r0)
-			flag = bor(flag, wTop - r0, wTop + r0)
+			flag = bor(flag, wTop - math.abs(r0))
 			local r4 = readf64(f, w + j + 512) - 4 * o1
 			writef64(f, w + j + 512, r4)
-			flag = bor(flag, wTop - r4, wTop + r4)
+			flag = bor(flag, wTop - math.abs(r4))
 			local r8 = readf64(f, w + j + 1024) - 4 * o2
 			writef64(f, w + j + 1024, r8)
-			flag = bor(flag, wTop - r8, wTop + r8)
+			flag = bor(flag, wTop - math.abs(r8))
 			local r12 = readf64(f, w + j + 1536) - 4 * o3
 			writef64(f, w + j + 1536, r12)
-			flag = bor(flag, wTop - r12, wTop + r12)
+			flag = bor(flag, wTop - math.abs(r12))
 		end
 		do
 			local s0, d0, s1, d1 = c1 + c5, c1 - c5, c9 + c13, c9 - c13
@@ -1039,16 +1039,16 @@ local function inttSecondSubtract(f: buffer, base: number, w: number, wTop: numb
 			o3 -= (o3 * QINV + ROUND - ROUND) * Q
 			local r1 = readf64(f, w + j + 128) - 4 * o0
 			writef64(f, w + j + 128, r1)
-			flag = bor(flag, wTop - r1, wTop + r1)
+			flag = bor(flag, wTop - math.abs(r1))
 			local r5 = readf64(f, w + j + 640) - 4 * o1
 			writef64(f, w + j + 640, r5)
-			flag = bor(flag, wTop - r5, wTop + r5)
+			flag = bor(flag, wTop - math.abs(r5))
 			local r9 = readf64(f, w + j + 1152) - 4 * o2
 			writef64(f, w + j + 1152, r9)
-			flag = bor(flag, wTop - r9, wTop + r9)
+			flag = bor(flag, wTop - math.abs(r9))
 			local r13 = readf64(f, w + j + 1664) - 4 * o3
 			writef64(f, w + j + 1664, r13)
-			flag = bor(flag, wTop - r13, wTop + r13)
+			flag = bor(flag, wTop - math.abs(r13))
 		end
 		do
 			local s0, d0, s1, d1 = c2 + c6, c2 - c6, c10 + c14, c10 - c14
@@ -1063,16 +1063,16 @@ local function inttSecondSubtract(f: buffer, base: number, w: number, wTop: numb
 			o3 -= (o3 * QINV + ROUND - ROUND) * Q
 			local r2 = readf64(f, w + j + 256) - 4 * o0
 			writef64(f, w + j + 256, r2)
-			flag = bor(flag, wTop - r2, wTop + r2)
+			flag = bor(flag, wTop - math.abs(r2))
 			local r6 = readf64(f, w + j + 768) - 4 * o1
 			writef64(f, w + j + 768, r6)
-			flag = bor(flag, wTop - r6, wTop + r6)
+			flag = bor(flag, wTop - math.abs(r6))
 			local r10 = readf64(f, w + j + 1280) - 4 * o2
 			writef64(f, w + j + 1280, r10)
-			flag = bor(flag, wTop - r10, wTop + r10)
+			flag = bor(flag, wTop - math.abs(r10))
 			local r14 = readf64(f, w + j + 1792) - 4 * o3
 			writef64(f, w + j + 1792, r14)
-			flag = bor(flag, wTop - r14, wTop + r14)
+			flag = bor(flag, wTop - math.abs(r14))
 		end
 		do
 			local s0, d0, s1, d1 = c3 + c7, c3 - c7, c11 + c15, c11 - c15
@@ -1087,16 +1087,16 @@ local function inttSecondSubtract(f: buffer, base: number, w: number, wTop: numb
 			o3 -= (o3 * QINV + ROUND - ROUND) * Q
 			local r3 = readf64(f, w + j + 384) - 4 * o0
 			writef64(f, w + j + 384, r3)
-			flag = bor(flag, wTop - r3, wTop + r3)
+			flag = bor(flag, wTop - math.abs(r3))
 			local r7 = readf64(f, w + j + 896) - 4 * o1
 			writef64(f, w + j + 896, r7)
-			flag = bor(flag, wTop - r7, wTop + r7)
+			flag = bor(flag, wTop - math.abs(r7))
 			local r11 = readf64(f, w + j + 1408) - 4 * o2
 			writef64(f, w + j + 1408, r11)
-			flag = bor(flag, wTop - r11, wTop + r11)
+			flag = bor(flag, wTop - math.abs(r11))
 			local r15 = readf64(f, w + j + 1920) - 4 * o3
 			writef64(f, w + j + 1920, r15)
-			flag = bor(flag, wTop - r15, wTop + r15)
+			flag = bor(flag, wTop - math.abs(r15))
 		end
 	end
 	return flag
@@ -1532,6 +1532,40 @@ local function unpack20(f: buffer, base: number, data: buffer, at: number, offse
 		writef64(f, j + 48, offset + scale * band(x6, 1048575))
 		local x7 = readu32(data, o + 16)
 		writef64(f, j + 56, offset + scale * rshift(x7, 12))
+	end
+end
+
+-- Fused BitUnpack of s1[r] + 1024 * s2[r] for eta = 2, avoiding a second buffer pass.
+local function unpackS12Eta2(f: buffer, row: number, sk: buffer, s1At: number, s2At: number)
+	for g = 0, 31 do
+		local j, o1, o2 = row + g * 64, s1At + g * 3, s2At + g * 3
+		local x1 = bor(readu16(sk, o1), lshift(readu8(sk, o1 + 2), 16))
+		local x2 = bor(readu16(sk, o2), lshift(readu8(sk, o2 + 2), 16))
+		writef64(f, j, 2050 - band(x1, 7) - 1024 * band(x2, 7))
+		writef64(f, j + 8, 2050 - band(rshift(x1, 3), 7) - 1024 * band(rshift(x2, 3), 7))
+		writef64(f, j + 16, 2050 - band(rshift(x1, 6), 7) - 1024 * band(rshift(x2, 6), 7))
+		writef64(f, j + 24, 2050 - band(rshift(x1, 9), 7) - 1024 * band(rshift(x2, 9), 7))
+		writef64(f, j + 32, 2050 - band(rshift(x1, 12), 7) - 1024 * band(rshift(x2, 12), 7))
+		writef64(f, j + 40, 2050 - band(rshift(x1, 15), 7) - 1024 * band(rshift(x2, 15), 7))
+		writef64(f, j + 48, 2050 - band(rshift(x1, 18), 7) - 1024 * band(rshift(x2, 18), 7))
+		writef64(f, j + 56, 2050 - band(rshift(x1, 21), 7) - 1024 * band(rshift(x2, 21), 7))
+	end
+end
+
+-- Fused BitUnpack of s1[r] + 1024 * s2[r] for eta = 4, avoiding a second buffer pass.
+local function unpackS12Eta4(f: buffer, row: number, sk: buffer, s1At: number, s2At: number)
+	for g = 0, 31 do
+		local j, o1, o2 = row + g * 64, s1At + g * 4, s2At + g * 4
+		local x1 = readu32(sk, o1)
+		local x2 = readu32(sk, o2)
+		writef64(f, j, 4100 - band(x1, 15) - 1024 * band(x2, 15))
+		writef64(f, j + 8, 4100 - band(rshift(x1, 4), 15) - 1024 * band(rshift(x2, 4), 15))
+		writef64(f, j + 16, 4100 - band(rshift(x1, 8), 15) - 1024 * band(rshift(x2, 8), 15))
+		writef64(f, j + 24, 4100 - band(rshift(x1, 12), 15) - 1024 * band(rshift(x2, 12), 15))
+		writef64(f, j + 32, 4100 - band(rshift(x1, 16), 15) - 1024 * band(rshift(x2, 16), 15))
+		writef64(f, j + 40, 4100 - band(rshift(x1, 20), 15) - 1024 * band(rshift(x2, 20), 15))
+		writef64(f, j + 48, 4100 - band(rshift(x1, 24), 15) - 1024 * band(rshift(x2, 24), 15))
+		writef64(f, j + 56, 4100 - rshift(x1, 28) - 1024 * rshift(x2, 28))
 	end
 end
 
@@ -2498,39 +2532,39 @@ local function power2Round(f: buffer, a: number, b: number, pk: buffer, p: numbe
 	for g = 0, 31 do
 		local x, y = a + g * 64, b + g * 64
 		local u, v = p + g * 10, s + g * 13
-		local t0 = readf64(f, x) + readf64(f, y)
+		local t0 = bor(readf64(f, x) + readf64(f, y), 0)
 		local r0 = bor(t0 + band(arshift(t0, 31), Q), 0)
 		local h0 = rshift(r0 + 4095, 13)
 		local l0 = bor(4096 + lshift(h0, 13) - r0, 0)
-		local t1 = readf64(f, x + 8) + readf64(f, y + 8)
+		local t1 = bor(readf64(f, x + 8) + readf64(f, y + 8), 0)
 		local r1 = bor(t1 + band(arshift(t1, 31), Q), 0)
 		local h1 = rshift(r1 + 4095, 13)
 		local l1 = bor(4096 + lshift(h1, 13) - r1, 0)
-		local t2 = readf64(f, x + 16) + readf64(f, y + 16)
+		local t2 = bor(readf64(f, x + 16) + readf64(f, y + 16), 0)
 		local r2 = bor(t2 + band(arshift(t2, 31), Q), 0)
 		local h2 = rshift(r2 + 4095, 13)
 		local l2 = bor(4096 + lshift(h2, 13) - r2, 0)
 		writeu32(sk, v, bor(l0, lshift(l1, 13), lshift(l2, 26)))
-		local t3 = readf64(f, x + 24) + readf64(f, y + 24)
+		local t3 = bor(readf64(f, x + 24) + readf64(f, y + 24), 0)
 		local r3 = bor(t3 + band(arshift(t3, 31), Q), 0)
 		local h3 = rshift(r3 + 4095, 13)
 		local l3 = bor(4096 + lshift(h3, 13) - r3, 0)
 		writeu32(pk, u, bor(h0, lshift(h1, 10), lshift(h2, 20), lshift(h3, 30)))
-		local t4 = readf64(f, x + 32) + readf64(f, y + 32)
+		local t4 = bor(readf64(f, x + 32) + readf64(f, y + 32), 0)
 		local r4 = bor(t4 + band(arshift(t4, 31), Q), 0)
 		local h4 = rshift(r4 + 4095, 13)
 		local l4 = bor(4096 + lshift(h4, 13) - r4, 0)
 		writeu32(sk, v + 4, bor(rshift(l2, 6), lshift(l3, 7), lshift(l4, 20)))
-		local t5 = readf64(f, x + 40) + readf64(f, y + 40)
+		local t5 = bor(readf64(f, x + 40) + readf64(f, y + 40), 0)
 		local r5 = bor(t5 + band(arshift(t5, 31), Q), 0)
 		local h5 = rshift(r5 + 4095, 13)
 		local l5 = bor(4096 + lshift(h5, 13) - r5, 0)
-		local t6 = readf64(f, x + 48) + readf64(f, y + 48)
+		local t6 = bor(readf64(f, x + 48) + readf64(f, y + 48), 0)
 		local r6 = bor(t6 + band(arshift(t6, 31), Q), 0)
 		local h6 = rshift(r6 + 4095, 13)
 		local l6 = bor(4096 + lshift(h6, 13) - r6, 0)
 		writeu32(pk, u + 4, bor(rshift(h3, 2), lshift(h4, 8), lshift(h5, 18), lshift(h6, 28)))
-		local t7 = readf64(f, x + 56) + readf64(f, y + 56)
+		local t7 = bor(readf64(f, x + 56) + readf64(f, y + 56), 0)
 		local r7 = bor(t7 + band(arshift(t7, 31), Q), 0)
 		local h7 = rshift(r7 + 4095, 13)
 		local l7 = bor(4096 + lshift(h7, 13) - r7, 0)
@@ -4398,10 +4432,10 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 	for r = 0, k - 1 do
 		local row = sHat + r * POLY
 		if r < l then
-			unpack(etaBits, work, row, sk, s2At + r * 32 * etaBits, 1024 * eta, -1024)
-			unpack(etaBits, work, product, sk, s1At + r * 32 * etaBits, eta, -1)
-			for o = 0, POLY - 8, 8 do
-				writef64(work, row + o, readf64(work, row + o) + readf64(work, product + o))
+			if eta == 2 then
+				unpackS12Eta2(work, row, sk, s1At + r * 96, s2At + r * 96)
+			else
+				unpackS12Eta4(work, row, sk, s1At + r * 128, s2At + r * 128)
 			end
 		else
 			unpack(etaBits, work, row, sk, s2At + r * 32 * etaBits, eta, -1)
