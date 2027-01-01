@@ -15,6 +15,7 @@ local MINIMUM_SPEEDUP = 4
 -- ask for native code.
 local INTERPRETED = {
 	init = true,
+	AesGcmInterpreted = true,
 	Curve25519Interpreted = true,
 	EncodingInterpreted = true,
 	Envelope = true,

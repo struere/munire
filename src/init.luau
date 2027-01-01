@@ -193,6 +193,17 @@ end
 
 local aesgcm: Aead = {
 	seal = function(key: Bytes, nonce: Bytes, plaintext: Bytes, aad: Bytes?): buffer
+		if
+			type(key) == "buffer"
+			and type(nonce) == "buffer"
+			and type(plaintext) == "buffer"
+			and (aad == nil or type(aad) == "buffer")
+		then
+			local keySize = buffer.len(key)
+			if (keySize == 32 or keySize == 16 or keySize == 24) and buffer.len(nonce) == 12 then
+				return AesGcm.seal(key, nonce, plaintext, if aad == nil then EMPTY else aad :: buffer)
+			end
+		end
 		local api = "aesgcm.seal"
 		local keyBytes = bytes(key, api, "key")
 		if not isAesKey(keyBytes) then
@@ -206,6 +217,17 @@ local aesgcm: Aead = {
 		)
 	end,
 	open = function(key: Bytes, nonce: Bytes, sealed: Bytes, aad: Bytes?): buffer?
+		if
+			type(key) == "buffer"
+			and type(nonce) == "buffer"
+			and type(sealed) == "buffer"
+			and (aad == nil or type(aad) == "buffer")
+		then
+			local keySize = buffer.len(key)
+			if (keySize == 32 or keySize == 16 or keySize == 24) and buffer.len(nonce) == 12 then
+				return AesGcm.open(key, nonce, sealed, if aad == nil then EMPTY else aad :: buffer)
+			end
+		end
 		local api = "aesgcm.open"
 		local keyBytes = bytes(key, api, "key")
 		if not isAesKey(keyBytes) then
