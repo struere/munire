@@ -39,7 +39,7 @@ local LEMIRE_LIMIT = 2 ^ 21
 local MAX_BYTES = 2 ^ 30
 local SMALL_COPY_MIN = 8
 local SMALL_COPY_MAX = 192
--- Only advance writes here. It calls providers before touching this buffer and
+-- Each refill calls providers before touching this buffer and
 -- completes generation, rekeying and erasure without yielding or calling user code.
 local FIRST = buffer.create(BLOCK_SIZE)
 
@@ -1879,11 +1879,14 @@ local function create(seed: buffer?): Random | SystemRandom
 				if batch > untilReseed then
 					batch = untilReseed
 				end
-				refills += batch
 			end
+			-- Count attempts individually, as in advance. A stop can cancel the rest of the batch.
 			local k = if kernelId == 0 then pickKernel() else kernelId
 			if k == 1 then
 				for _ = 1, batch do
+					if providers then
+						refills += 1
+					end
 					randomBlocksNative(key, FIRST, out, offset, BLOCKS)
 					buffer.copy(key, 0, FIRST, 0, KEY)
 					offset += POOL
@@ -1891,6 +1894,9 @@ local function create(seed: buffer?): Random | SystemRandom
 				clearFirstNative()
 			else
 				for _ = 1, batch do
+					if providers then
+						refills += 1
+					end
 					randomBlocksInterpreted(key, FIRST, out, offset, BLOCKS)
 					buffer.copy(key, 0, FIRST, 0, KEY)
 					offset += POOL
@@ -2200,13 +2206,13 @@ local function create(seed: buffer?): Random | SystemRandom
 			end
 		end
 		-- Retire everything first, so that a stop while erasing cannot leave the generator in use.
-		local offset = position
 		position = POOL
 		seeded = false
 		if not providers then
 			blocked = true
 		end
-		buffer.fill(pool, offset, 0)
+		-- An interrupted erase can leave bytes behind the cursor.
+		buffer.fill(pool, 0, 0)
 		buffer.fill(key, 0, 0)
 	end
 

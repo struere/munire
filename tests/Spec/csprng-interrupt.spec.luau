@@ -92,6 +92,48 @@ function cases.draws()
 	end
 end
 
+-- Only the refill that started counts, even when the request spans an entire interval.
+function cases.batch()
+	for _, kernel in KERNELS do
+		local probe, system = fixture(nil, kernel)
+		local runs = 0
+		system.addEntropyProvider(function()
+			runs += 1
+			return "contribution"
+		end)
+		system.reseed()
+		-- Allocate the output, then stop on the first key read.
+		assert(stop(probe, 2, false, function()
+			system.nextBytes(4096 * 992)
+		end) == "readu32")
+		system.nextBytes(4095 * 992)
+		assert(runs == 1, `{kernel}: stopped batch counted refills that never started`)
+		system.nextNumber()
+		assert(runs == 2, `{kernel}: stopped refill did not count toward reseeding`)
+		checked += 1
+	end
+end
+
+-- The cursor may have advanced past bytes that a stopped draw didn't finish clearing.
+function cases.wipeAfterStop()
+	for _, kernel in KERNELS do
+		local counter, _, sample = fixture(nil, kernel)
+		local total = length(counter, function()
+			sample.nextBytes(39)
+		end)
+		local probe, _, gen = fixture(nil, kernel)
+		local module = probe.load("Csprng")
+		local key, pool = module.inspect(gen)
+		stop(probe, total, false, function()
+			gen.nextBytes(39)
+		end)
+		gen.wipe()
+		assert(buffer.tostring(pool) == string.rep("\0", 992), `{kernel}: wipe skipped retired pool bytes`)
+		assert(buffer.tostring(key) == string.rep("\0", 32), `{kernel}: wipe left key bytes`)
+		checked += 1
+	end
+end
+
 -- The bytes a stopped draw had already taken are gone, and not replaced by zeros.
 function cases.word()
 	for at = 1, 3 do
