@@ -1401,6 +1401,8 @@ local function reset384(state: buffer)
 end
 
 -- The padded end of a message. Used only within `pad`, which never yields and leaves it zero.
+-- A call stopped partway, as by a script timeout, can leave it dirty, so `pad` writes every
+-- byte it reads.
 local TAIL = buffer.create(2 * BLOCK_SIZE)
 
 -- Pads the last `remaining` (< BLOCK_SIZE) bytes of a `length` byte message, found
@@ -1414,8 +1416,10 @@ local function pad(state: buffer, data: buffer, offset: number, remaining: numbe
 	buffer.writeu8(tail, remaining, 0x80)
 
 	-- 128-bit big-endian bit length. Byte counts are exact integers below 2^53, so the
-	-- upper 64 bits stay zero. The rest is split so each half stays an exact integer.
+	-- upper 64 bits are zero. The rest is split so each half stays an exact integer. The
+	-- zero padding and the upper half are written too, not assumed.
 	local lengthOffset = blocks * BLOCK_SIZE - 8
+	buffer.fill(tail, remaining + 1, 0, lengthOffset - remaining - 1)
 	writeu32(tail, lengthOffset, byteswap(length // 0x20000000))
 	writeu32(tail, lengthOffset + 4, byteswap((length % 0x20000000) * 8))
 

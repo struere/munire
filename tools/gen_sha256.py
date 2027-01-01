@@ -145,7 +145,8 @@ local function reset224(state: buffer)
 end
 
 -- Public SHA-256 leaves this zero. HKDF may reuse it between raw finalizations
--- within a single non-yielding call, and wipes it before returning.
+-- within a single non-yielding call, and wipes it before returning. A call stopped
+-- partway, as by a script timeout, can leave it dirty, so `pad` writes every byte it reads.
 local TAIL = buffer.create(2 * BLOCK_SIZE)
 
 -- Pads the last `remaining` (< BLOCK_SIZE) bytes of a `length` byte message, found
@@ -158,8 +159,10 @@ local function pad(state: buffer, data: buffer, offset: number, remaining: numbe
 	end
 	buffer.writeu8(tail, remaining, 0x80)
 
-	-- 64-bit big-endian bit length, split so each half stays an exact integer.
+	-- 64-bit big-endian bit length, split so each half stays an exact integer. The zero
+	-- padding before it is written too, not assumed: an interrupted call may have left data.
 	local lengthOffset = blocks * BLOCK_SIZE - 8
+	buffer.fill(tail, remaining + 1, 0, lengthOffset - remaining - 1)
 	writeu32(tail, lengthOffset, byteswap(length // 0x20000000))
 	writeu32(tail, lengthOffset + 4, byteswap((length % 0x20000000) * 8))
 
