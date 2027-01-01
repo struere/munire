@@ -183,32 +183,6 @@ local function encodeNative(data: buffer, alphabet: buffer, pairs: buffer, padde
 	end
 
 	local out = buffer.create(size)
-	-- Short inputs keep the original 3-byte loop so the interpreter does not pay for byteswap setup.
-	if length < 16 then
-		local whole = length - remainder
-		local at = 0
-		for i = 0, whole - 1, 3 do
-			local b0, b1, b2 = readu8(data, i), readu8(data, i + 1), readu8(data, i + 2)
-			local hi = bor(lshift(b0, 4), rshift(b1, 4))
-			local lo = bor(lshift(band(b1, 15), 8), b2)
-			writeu32(out, at, bor(readu16(pairs, hi * 2), lshift(readu16(pairs, lo * 2), 16)))
-			at += 4
-		end
-		if remainder > 0 then
-			local second = if remainder == 2 then readu8(data, whole + 1) else 0
-			local bits = bor(lshift(readu8(data, whole), 16), lshift(second, 8))
-			writeu8(out, at, readu8(alphabet, rshift(bits, 18)))
-			writeu8(out, at + 1, readu8(alphabet, band(rshift(bits, 12), 63)))
-			if remainder == 2 then
-				writeu8(out, at + 2, readu8(alphabet, band(rshift(bits, 6), 63)))
-			end
-			for i = at + remainder + 1, size - 1 do
-				writeu8(out, i, PAD)
-			end
-		end
-		return buffer.tostring(out)
-	end
-
 	local i = 0
 	local at = 0
 	local s = 0
@@ -308,16 +282,23 @@ local function encodeNative(data: buffer, alphabet: buffer, pairs: buffer, padde
 		end
 	end
 
-	if remainder > 0 then
-		local second = if remainder == 2 then readu8(data, i + 1) else 0
-		local bits = bor(lshift(readu8(data, i), 16), lshift(second, 8))
-		writeu8(out, at, readu8(alphabet, rshift(bits, 18)))
-		writeu8(out, at + 1, readu8(alphabet, band(rshift(bits, 12), 63)))
-		if remainder == 2 then
-			writeu8(out, at + 2, readu8(alphabet, band(rshift(bits, 6), 63)))
+	-- The pair table supplies the first two characters even for a partial group.
+	if remainder == 1 then
+		local pair = readu16(pairs, lshift(readu8(data, i), 5))
+		if padded then
+			writeu32(out, at, bor(pair, PAD * 0x1010000))
+		else
+			writeu16(out, at, pair)
 		end
-		for p = at + remainder + 1, size - 1 do
-			writeu8(out, p, PAD)
+	elseif remainder == 2 then
+		local second = readu8(data, i + 1)
+		local pair = readu16(pairs, bor(lshift(readu8(data, i), 5), band(rshift(second, 3), 0x1e)))
+		local third = readu8(alphabet, band(lshift(second, 2), 63))
+		if padded then
+			writeu32(out, at, bor(bor(pair, lshift(third, 16)), PAD * 0x1000000))
+		else
+			writeu16(out, at, pair)
+			writeu8(out, at + 2, third)
 		end
 	end
 	return buffer.tostring(out)
