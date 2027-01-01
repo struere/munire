@@ -397,24 +397,36 @@ local function verifyKmac256(key: Bytes, message: Bytes, tag: Bytes, customizati
 end
 
 local function sha3_224(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return Sha3.sponge(message, 144, 0x06, 28)
+	end
 	return Sha3.sponge(bytes(message, "sha3_224", "message"), 144, 0x06, 28)
 end
 
 local function sha3_256(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return Sha3.sponge(message, 136, 0x06, 32)
+	end
 	return Sha3.sponge(bytes(message, "sha3_256", "message"), 136, 0x06, 32)
 end
 
 local function sha3_384(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return Sha3.sponge(message, 104, 0x06, 48)
+	end
 	return Sha3.sponge(bytes(message, "sha3_384", "message"), 104, 0x06, 48)
 end
 
 local function sha3_512(message: Bytes): buffer
+	if type(message) == "buffer" then
+		return Sha3.sponge(message, 72, 0x06, 64)
+	end
 	return Sha3.sponge(bytes(message, "sha3_512", "message"), 72, 0x06, 64)
 end
 
 local function shake128(message: Bytes, length: number): buffer
 	local api = "shake128"
-	local messageBytes = bytes(message, api, "message")
+	local messageBytes = if type(message) == "buffer" then message else bytes(message, api, "message")
 	if type(length) ~= "number" or not (length >= 0 and length <= Sha3.XOF_LENGTH_LIMIT and length % 1 == 0) then
 		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
 	end
@@ -423,7 +435,7 @@ end
 
 local function shake256(message: Bytes, length: number): buffer
 	local api = "shake256"
-	local messageBytes = bytes(message, api, "message")
+	local messageBytes = if type(message) == "buffer" then message else bytes(message, api, "message")
 	if type(length) ~= "number" or not (length >= 0 and length <= Sha3.XOF_LENGTH_LIMIT and length % 1 == 0) then
 		error(`Munire.{api}: length must be an integer from 0 to {Sha3.XOF_LENGTH_LIMIT}, got {length}`, 2)
 	end
@@ -504,7 +516,8 @@ end
 
 local function blake3Keyed(key: Bytes, message: Bytes, length: number?): buffer
 	local api = "blake3Keyed"
-	local keyBytes, messageBytes = bytes(key, api, "key", 32), bytes(message, api, "message")
+	local keyBytes = if type(key) == "buffer" and buffer.len(key) == 32 then key else bytes(key, api, "key", 32)
+	local messageBytes = if type(message) == "buffer" then message else bytes(message, api, "message")
 	if length ~= nil and badBlake3Length(length) then
 		error(`Munire.{api}: length must be an integer from 0 to 1073741824, got {length}`, 2)
 	end
