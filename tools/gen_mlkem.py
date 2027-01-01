@@ -445,9 +445,9 @@ def noise():
             yield "-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout."
         yield f"local function {'addNoise2' if add else 'noise2'}(f: buffer, base: number, state: buffer)"
         yield "for lane = 0, 15 do"
-        yield "local o, j = lane * 8, base + lane * 128"
+        yield "local o, j = lane * 4, base + lane * 128"
         yield f"local mask = {lane_mask(range(16))}"
-        yield "local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 4), mask)"
+        yield "local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 100), mask)"
         yield "local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)"
         yield "local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)"
         yield "local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)"
@@ -467,16 +467,17 @@ def noise():
     # bits likewise. The 3-bit fields run from 0 to 6.
     assert 3 + 3 - 0 == 6 < 8 and 0 + 3 - 3 == 0
     yield "-- SamplePolyCBD for eta = 3, from the 24 lanes of PRF(s, n), 17 of one block and 7 of the next,"
-    yield "-- at words[at]. Three lanes give 96 even and 96 odd bits, 32 coefficients, taken 24 at a time."
+    yield "-- with the even words at words[at] and the odd ones 100 bytes on. Three lanes give 96 even and"
+    yield "-- 96 odd bits, 32 coefficients, taken 24 at a time."
     yield "local function noise3(f: buffer, base: number, words: buffer, at: number)"
     yield "for group = 0, 7 do"
-    yield "local o, j = at + group * 24, base + group * 256"
+    yield "local o, j = at + group * 12, base + group * 256"
     for i in range(3):
         lanes = [3 * g + i if 3 * g + i < 17 else 3 * g + i - 17 for g in range(8)]
         bits = sum(1 << g for g, lane in enumerate(lanes) if lane in COMPLEMENTED)
         mask = f"arshift(lshift(0x{bits:x}, 31 - group), 31)"
         yield f"local mask{i} = {mask}"
-        yield f"local x{i}, y{i} = bxor(readu32(words, o + {8 * i}), mask{i}), bxor(readu32(words, o + {8 * i + 4}), mask{i})"
+        yield f"local x{i}, y{i} = bxor(readu32(words, o + {4 * i}), mask{i}), bxor(readu32(words, o + {4 * i + 100}), mask{i})"
     for c in range(4):
         yield "do"
         for w in "xy":

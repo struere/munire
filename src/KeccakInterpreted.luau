@@ -11,59 +11,60 @@ local band, bor, bxor, bnot, lrotate = bit32.band, bit32.bor, bit32.bxor, bit32.
 local lshift = bit32.lshift
 local readu8, readu32, writeu32 = buffer.readu8, buffer.readu32, buffer.writeu32
 
--- `rc` is the round constant buffer of src/Sha3.luau: round r's words at 41 + 9r and 45 + 9r.
+-- `rc` is the round constant buffer of src/Sha3.luau: round r's words at 432 + 8r and
+-- 436 + 8r.
 local function permute(state: buffer, rc: buffer)
 	local a000 = readu32(state, 0)
-	local a001 = readu32(state, 4)
-	local a100 = readu32(state, 8)
-	local a101 = readu32(state, 12)
-	local a200 = readu32(state, 16)
-	local a201 = readu32(state, 20)
-	local a300 = readu32(state, 24)
-	local a301 = readu32(state, 28)
-	local a400 = readu32(state, 32)
-	local a401 = readu32(state, 36)
-	local a010 = readu32(state, 40)
-	local a011 = readu32(state, 44)
-	local a110 = readu32(state, 48)
-	local a111 = readu32(state, 52)
-	local a210 = readu32(state, 56)
-	local a211 = readu32(state, 60)
-	local a310 = readu32(state, 64)
-	local a311 = readu32(state, 68)
-	local a410 = readu32(state, 72)
-	local a411 = readu32(state, 76)
-	local a020 = readu32(state, 80)
-	local a021 = readu32(state, 84)
-	local a120 = readu32(state, 88)
-	local a121 = readu32(state, 92)
-	local a220 = readu32(state, 96)
-	local a221 = readu32(state, 100)
-	local a320 = readu32(state, 104)
-	local a321 = readu32(state, 108)
-	local a420 = readu32(state, 112)
-	local a421 = readu32(state, 116)
-	local a030 = readu32(state, 120)
-	local a031 = readu32(state, 124)
-	local a130 = readu32(state, 128)
-	local a131 = readu32(state, 132)
-	local a230 = readu32(state, 136)
-	local a231 = readu32(state, 140)
-	local a330 = readu32(state, 144)
-	local a331 = readu32(state, 148)
-	local a430 = readu32(state, 152)
-	local a431 = readu32(state, 156)
-	local a040 = readu32(state, 160)
-	local a041 = readu32(state, 164)
-	local a140 = readu32(state, 168)
-	local a141 = readu32(state, 172)
-	local a240 = readu32(state, 176)
-	local a241 = readu32(state, 180)
-	local a340 = readu32(state, 184)
-	local a341 = readu32(state, 188)
-	local a440 = readu32(state, 192)
+	local a001 = readu32(state, 100)
+	local a100 = readu32(state, 4)
+	local a101 = readu32(state, 104)
+	local a200 = readu32(state, 8)
+	local a201 = readu32(state, 108)
+	local a300 = readu32(state, 12)
+	local a301 = readu32(state, 112)
+	local a400 = readu32(state, 16)
+	local a401 = readu32(state, 116)
+	local a010 = readu32(state, 20)
+	local a011 = readu32(state, 120)
+	local a110 = readu32(state, 24)
+	local a111 = readu32(state, 124)
+	local a210 = readu32(state, 28)
+	local a211 = readu32(state, 128)
+	local a310 = readu32(state, 32)
+	local a311 = readu32(state, 132)
+	local a410 = readu32(state, 36)
+	local a411 = readu32(state, 136)
+	local a020 = readu32(state, 40)
+	local a021 = readu32(state, 140)
+	local a120 = readu32(state, 44)
+	local a121 = readu32(state, 144)
+	local a220 = readu32(state, 48)
+	local a221 = readu32(state, 148)
+	local a320 = readu32(state, 52)
+	local a321 = readu32(state, 152)
+	local a420 = readu32(state, 56)
+	local a421 = readu32(state, 156)
+	local a030 = readu32(state, 60)
+	local a031 = readu32(state, 160)
+	local a130 = readu32(state, 64)
+	local a131 = readu32(state, 164)
+	local a230 = readu32(state, 68)
+	local a231 = readu32(state, 168)
+	local a330 = readu32(state, 72)
+	local a331 = readu32(state, 172)
+	local a430 = readu32(state, 76)
+	local a431 = readu32(state, 176)
+	local a040 = readu32(state, 80)
+	local a041 = readu32(state, 180)
+	local a140 = readu32(state, 84)
+	local a141 = readu32(state, 184)
+	local a240 = readu32(state, 88)
+	local a241 = readu32(state, 188)
+	local a340 = readu32(state, 92)
+	local a341 = readu32(state, 192)
+	local a440 = readu32(state, 96)
 	local a441 = readu32(state, 196)
-	for round = 40, 247, 9 do
+	for round = 432, 616, 8 do
 		-- Theta column parities and corrections.
 		local c00 = bxor(a000, a010, a020, a030, a040)
 		local c01 = bxor(a001, a011, a021, a031, a041)
@@ -137,8 +138,8 @@ local function permute(state: buffer, rc: buffer)
 		local b440 = lrotate(bxor(a140, d10), 1)
 		local b441 = lrotate(bxor(a141, d11), 1)
 		-- Chi on complemented lanes, and iota on lane (0, 0).
-		a000 = bxor(bxor(b000, bor(b100, b200)), readu32(rc, round + 1))
-		a001 = bxor(bxor(b001, bor(b101, b201)), readu32(rc, round + 5))
+		a000 = bxor(bxor(b000, bor(b100, b200)), readu32(rc, round))
+		a001 = bxor(bxor(b001, bor(b101, b201)), readu32(rc, round + 4))
 		a100 = bxor(b100, bor(bnot(b200), b300))
 		a101 = bxor(b101, bor(bnot(b201), b301))
 		a200 = bxor(b200, band(b300, b400))
@@ -189,54 +190,54 @@ local function permute(state: buffer, rc: buffer)
 		a441 = bxor(b441, band(b041, b141))
 	end
 	writeu32(state, 0, a000)
-	writeu32(state, 4, a001)
-	writeu32(state, 8, a100)
-	writeu32(state, 12, a101)
-	writeu32(state, 16, a200)
-	writeu32(state, 20, a201)
-	writeu32(state, 24, a300)
-	writeu32(state, 28, a301)
-	writeu32(state, 32, a400)
-	writeu32(state, 36, a401)
-	writeu32(state, 40, a010)
-	writeu32(state, 44, a011)
-	writeu32(state, 48, a110)
-	writeu32(state, 52, a111)
-	writeu32(state, 56, a210)
-	writeu32(state, 60, a211)
-	writeu32(state, 64, a310)
-	writeu32(state, 68, a311)
-	writeu32(state, 72, a410)
-	writeu32(state, 76, a411)
-	writeu32(state, 80, a020)
-	writeu32(state, 84, a021)
-	writeu32(state, 88, a120)
-	writeu32(state, 92, a121)
-	writeu32(state, 96, a220)
-	writeu32(state, 100, a221)
-	writeu32(state, 104, a320)
-	writeu32(state, 108, a321)
-	writeu32(state, 112, a420)
-	writeu32(state, 116, a421)
-	writeu32(state, 120, a030)
-	writeu32(state, 124, a031)
-	writeu32(state, 128, a130)
-	writeu32(state, 132, a131)
-	writeu32(state, 136, a230)
-	writeu32(state, 140, a231)
-	writeu32(state, 144, a330)
-	writeu32(state, 148, a331)
-	writeu32(state, 152, a430)
-	writeu32(state, 156, a431)
-	writeu32(state, 160, a040)
-	writeu32(state, 164, a041)
-	writeu32(state, 168, a140)
-	writeu32(state, 172, a141)
-	writeu32(state, 176, a240)
-	writeu32(state, 180, a241)
-	writeu32(state, 184, a340)
-	writeu32(state, 188, a341)
-	writeu32(state, 192, a440)
+	writeu32(state, 100, a001)
+	writeu32(state, 4, a100)
+	writeu32(state, 104, a101)
+	writeu32(state, 8, a200)
+	writeu32(state, 108, a201)
+	writeu32(state, 12, a300)
+	writeu32(state, 112, a301)
+	writeu32(state, 16, a400)
+	writeu32(state, 116, a401)
+	writeu32(state, 20, a010)
+	writeu32(state, 120, a011)
+	writeu32(state, 24, a110)
+	writeu32(state, 124, a111)
+	writeu32(state, 28, a210)
+	writeu32(state, 128, a211)
+	writeu32(state, 32, a310)
+	writeu32(state, 132, a311)
+	writeu32(state, 36, a410)
+	writeu32(state, 136, a411)
+	writeu32(state, 40, a020)
+	writeu32(state, 140, a021)
+	writeu32(state, 44, a120)
+	writeu32(state, 144, a121)
+	writeu32(state, 48, a220)
+	writeu32(state, 148, a221)
+	writeu32(state, 52, a320)
+	writeu32(state, 152, a321)
+	writeu32(state, 56, a420)
+	writeu32(state, 156, a421)
+	writeu32(state, 60, a030)
+	writeu32(state, 160, a031)
+	writeu32(state, 64, a130)
+	writeu32(state, 164, a131)
+	writeu32(state, 68, a230)
+	writeu32(state, 168, a231)
+	writeu32(state, 72, a330)
+	writeu32(state, 172, a331)
+	writeu32(state, 76, a430)
+	writeu32(state, 176, a431)
+	writeu32(state, 80, a040)
+	writeu32(state, 180, a041)
+	writeu32(state, 84, a140)
+	writeu32(state, 184, a141)
+	writeu32(state, 88, a240)
+	writeu32(state, 188, a241)
+	writeu32(state, 92, a340)
+	writeu32(state, 192, a341)
+	writeu32(state, 96, a440)
 	writeu32(state, 196, a441)
 end
 
@@ -276,239 +277,239 @@ local function unpackPublic(state: buffer, out: buffer)
 		out,
 		0,
 		s[readu8(state, 0) + 1]
-			+ s[readu8(state, 4) + 257]
-			+ 65536 * (s[readu8(state, 1) + 1] + s[readu8(state, 5) + 257])
+			+ s[readu8(state, 100) + 257]
+			+ 65536 * (s[readu8(state, 1) + 1] + s[readu8(state, 101) + 257])
 	)
 	writeu32(
 		out,
 		4,
 		s[readu8(state, 2) + 1]
-			+ s[readu8(state, 6) + 257]
-			+ 65536 * (s[readu8(state, 3) + 1] + s[readu8(state, 7) + 257])
+			+ s[readu8(state, 102) + 257]
+			+ 65536 * (s[readu8(state, 3) + 1] + s[readu8(state, 103) + 257])
 	)
 	writeu32(
 		out,
 		8,
-		s[256 - readu8(state, 8)]
-			+ s[512 - readu8(state, 12)]
-			+ 65536 * (s[256 - readu8(state, 9)] + s[512 - readu8(state, 13)])
+		s[256 - readu8(state, 4)]
+			+ s[512 - readu8(state, 104)]
+			+ 65536 * (s[256 - readu8(state, 5)] + s[512 - readu8(state, 105)])
 	)
 	writeu32(
 		out,
 		12,
-		s[256 - readu8(state, 10)]
-			+ s[512 - readu8(state, 14)]
-			+ 65536 * (s[256 - readu8(state, 11)] + s[512 - readu8(state, 15)])
+		s[256 - readu8(state, 6)]
+			+ s[512 - readu8(state, 106)]
+			+ 65536 * (s[256 - readu8(state, 7)] + s[512 - readu8(state, 107)])
 	)
 	writeu32(
 		out,
 		16,
-		s[256 - readu8(state, 16)]
-			+ s[512 - readu8(state, 20)]
-			+ 65536 * (s[256 - readu8(state, 17)] + s[512 - readu8(state, 21)])
+		s[256 - readu8(state, 8)]
+			+ s[512 - readu8(state, 108)]
+			+ 65536 * (s[256 - readu8(state, 9)] + s[512 - readu8(state, 109)])
 	)
 	writeu32(
 		out,
 		20,
-		s[256 - readu8(state, 18)]
-			+ s[512 - readu8(state, 22)]
-			+ 65536 * (s[256 - readu8(state, 19)] + s[512 - readu8(state, 23)])
+		s[256 - readu8(state, 10)]
+			+ s[512 - readu8(state, 110)]
+			+ 65536 * (s[256 - readu8(state, 11)] + s[512 - readu8(state, 111)])
 	)
 	writeu32(
 		out,
 		24,
-		s[readu8(state, 24) + 1]
-			+ s[readu8(state, 28) + 257]
-			+ 65536 * (s[readu8(state, 25) + 1] + s[readu8(state, 29) + 257])
+		s[readu8(state, 12) + 1]
+			+ s[readu8(state, 112) + 257]
+			+ 65536 * (s[readu8(state, 13) + 1] + s[readu8(state, 113) + 257])
 	)
 	writeu32(
 		out,
 		28,
-		s[readu8(state, 26) + 1]
-			+ s[readu8(state, 30) + 257]
-			+ 65536 * (s[readu8(state, 27) + 1] + s[readu8(state, 31) + 257])
+		s[readu8(state, 14) + 1]
+			+ s[readu8(state, 114) + 257]
+			+ 65536 * (s[readu8(state, 15) + 1] + s[readu8(state, 115) + 257])
 	)
 	writeu32(
 		out,
 		32,
-		s[readu8(state, 32) + 1]
-			+ s[readu8(state, 36) + 257]
-			+ 65536 * (s[readu8(state, 33) + 1] + s[readu8(state, 37) + 257])
+		s[readu8(state, 16) + 1]
+			+ s[readu8(state, 116) + 257]
+			+ 65536 * (s[readu8(state, 17) + 1] + s[readu8(state, 117) + 257])
 	)
 	writeu32(
 		out,
 		36,
-		s[readu8(state, 34) + 1]
-			+ s[readu8(state, 38) + 257]
-			+ 65536 * (s[readu8(state, 35) + 1] + s[readu8(state, 39) + 257])
+		s[readu8(state, 18) + 1]
+			+ s[readu8(state, 118) + 257]
+			+ 65536 * (s[readu8(state, 19) + 1] + s[readu8(state, 119) + 257])
 	)
 	writeu32(
 		out,
 		40,
-		s[readu8(state, 40) + 1]
-			+ s[readu8(state, 44) + 257]
-			+ 65536 * (s[readu8(state, 41) + 1] + s[readu8(state, 45) + 257])
+		s[readu8(state, 20) + 1]
+			+ s[readu8(state, 120) + 257]
+			+ 65536 * (s[readu8(state, 21) + 1] + s[readu8(state, 121) + 257])
 	)
 	writeu32(
 		out,
 		44,
-		s[readu8(state, 42) + 1]
-			+ s[readu8(state, 46) + 257]
-			+ 65536 * (s[readu8(state, 43) + 1] + s[readu8(state, 47) + 257])
+		s[readu8(state, 22) + 1]
+			+ s[readu8(state, 122) + 257]
+			+ 65536 * (s[readu8(state, 23) + 1] + s[readu8(state, 123) + 257])
 	)
 	writeu32(
 		out,
 		48,
-		s[readu8(state, 48) + 1]
-			+ s[readu8(state, 52) + 257]
-			+ 65536 * (s[readu8(state, 49) + 1] + s[readu8(state, 53) + 257])
+		s[readu8(state, 24) + 1]
+			+ s[readu8(state, 124) + 257]
+			+ 65536 * (s[readu8(state, 25) + 1] + s[readu8(state, 125) + 257])
 	)
 	writeu32(
 		out,
 		52,
-		s[readu8(state, 50) + 1]
-			+ s[readu8(state, 54) + 257]
-			+ 65536 * (s[readu8(state, 51) + 1] + s[readu8(state, 55) + 257])
+		s[readu8(state, 26) + 1]
+			+ s[readu8(state, 126) + 257]
+			+ 65536 * (s[readu8(state, 27) + 1] + s[readu8(state, 127) + 257])
 	)
 	writeu32(
 		out,
 		56,
-		s[readu8(state, 56) + 1]
-			+ s[readu8(state, 60) + 257]
-			+ 65536 * (s[readu8(state, 57) + 1] + s[readu8(state, 61) + 257])
+		s[readu8(state, 28) + 1]
+			+ s[readu8(state, 128) + 257]
+			+ 65536 * (s[readu8(state, 29) + 1] + s[readu8(state, 129) + 257])
 	)
 	writeu32(
 		out,
 		60,
-		s[readu8(state, 58) + 1]
-			+ s[readu8(state, 62) + 257]
-			+ 65536 * (s[readu8(state, 59) + 1] + s[readu8(state, 63) + 257])
+		s[readu8(state, 30) + 1]
+			+ s[readu8(state, 130) + 257]
+			+ 65536 * (s[readu8(state, 31) + 1] + s[readu8(state, 131) + 257])
 	)
 	writeu32(
 		out,
 		64,
-		s[256 - readu8(state, 64)]
-			+ s[512 - readu8(state, 68)]
-			+ 65536 * (s[256 - readu8(state, 65)] + s[512 - readu8(state, 69)])
+		s[256 - readu8(state, 32)]
+			+ s[512 - readu8(state, 132)]
+			+ 65536 * (s[256 - readu8(state, 33)] + s[512 - readu8(state, 133)])
 	)
 	writeu32(
 		out,
 		68,
-		s[256 - readu8(state, 66)]
-			+ s[512 - readu8(state, 70)]
-			+ 65536 * (s[256 - readu8(state, 67)] + s[512 - readu8(state, 71)])
+		s[256 - readu8(state, 34)]
+			+ s[512 - readu8(state, 134)]
+			+ 65536 * (s[256 - readu8(state, 35)] + s[512 - readu8(state, 135)])
 	)
 	writeu32(
 		out,
 		72,
-		s[readu8(state, 72) + 1]
-			+ s[readu8(state, 76) + 257]
-			+ 65536 * (s[readu8(state, 73) + 1] + s[readu8(state, 77) + 257])
+		s[readu8(state, 36) + 1]
+			+ s[readu8(state, 136) + 257]
+			+ 65536 * (s[readu8(state, 37) + 1] + s[readu8(state, 137) + 257])
 	)
 	writeu32(
 		out,
 		76,
-		s[readu8(state, 74) + 1]
-			+ s[readu8(state, 78) + 257]
-			+ 65536 * (s[readu8(state, 75) + 1] + s[readu8(state, 79) + 257])
+		s[readu8(state, 38) + 1]
+			+ s[readu8(state, 138) + 257]
+			+ 65536 * (s[readu8(state, 39) + 1] + s[readu8(state, 139) + 257])
 	)
 	writeu32(
 		out,
 		80,
-		s[readu8(state, 80) + 1]
-			+ s[readu8(state, 84) + 257]
-			+ 65536 * (s[readu8(state, 81) + 1] + s[readu8(state, 85) + 257])
+		s[readu8(state, 40) + 1]
+			+ s[readu8(state, 140) + 257]
+			+ 65536 * (s[readu8(state, 41) + 1] + s[readu8(state, 141) + 257])
 	)
 	writeu32(
 		out,
 		84,
-		s[readu8(state, 82) + 1]
-			+ s[readu8(state, 86) + 257]
-			+ 65536 * (s[readu8(state, 83) + 1] + s[readu8(state, 87) + 257])
+		s[readu8(state, 42) + 1]
+			+ s[readu8(state, 142) + 257]
+			+ 65536 * (s[readu8(state, 43) + 1] + s[readu8(state, 143) + 257])
 	)
 	writeu32(
 		out,
 		88,
-		s[readu8(state, 88) + 1]
-			+ s[readu8(state, 92) + 257]
-			+ 65536 * (s[readu8(state, 89) + 1] + s[readu8(state, 93) + 257])
+		s[readu8(state, 44) + 1]
+			+ s[readu8(state, 144) + 257]
+			+ 65536 * (s[readu8(state, 45) + 1] + s[readu8(state, 145) + 257])
 	)
 	writeu32(
 		out,
 		92,
-		s[readu8(state, 90) + 1]
-			+ s[readu8(state, 94) + 257]
-			+ 65536 * (s[readu8(state, 91) + 1] + s[readu8(state, 95) + 257])
+		s[readu8(state, 46) + 1]
+			+ s[readu8(state, 146) + 257]
+			+ 65536 * (s[readu8(state, 47) + 1] + s[readu8(state, 147) + 257])
 	)
 	writeu32(
 		out,
 		96,
-		s[256 - readu8(state, 96)]
-			+ s[512 - readu8(state, 100)]
-			+ 65536 * (s[256 - readu8(state, 97)] + s[512 - readu8(state, 101)])
+		s[256 - readu8(state, 48)]
+			+ s[512 - readu8(state, 148)]
+			+ 65536 * (s[256 - readu8(state, 49)] + s[512 - readu8(state, 149)])
 	)
 	writeu32(
 		out,
 		100,
-		s[256 - readu8(state, 98)]
-			+ s[512 - readu8(state, 102)]
-			+ 65536 * (s[256 - readu8(state, 99)] + s[512 - readu8(state, 103)])
+		s[256 - readu8(state, 50)]
+			+ s[512 - readu8(state, 150)]
+			+ 65536 * (s[256 - readu8(state, 51)] + s[512 - readu8(state, 151)])
 	)
 	writeu32(
 		out,
 		104,
-		s[readu8(state, 104) + 1]
-			+ s[readu8(state, 108) + 257]
-			+ 65536 * (s[readu8(state, 105) + 1] + s[readu8(state, 109) + 257])
+		s[readu8(state, 52) + 1]
+			+ s[readu8(state, 152) + 257]
+			+ 65536 * (s[readu8(state, 53) + 1] + s[readu8(state, 153) + 257])
 	)
 	writeu32(
 		out,
 		108,
-		s[readu8(state, 106) + 1]
-			+ s[readu8(state, 110) + 257]
-			+ 65536 * (s[readu8(state, 107) + 1] + s[readu8(state, 111) + 257])
+		s[readu8(state, 54) + 1]
+			+ s[readu8(state, 154) + 257]
+			+ 65536 * (s[readu8(state, 55) + 1] + s[readu8(state, 155) + 257])
 	)
 	writeu32(
 		out,
 		112,
-		s[readu8(state, 112) + 1]
-			+ s[readu8(state, 116) + 257]
-			+ 65536 * (s[readu8(state, 113) + 1] + s[readu8(state, 117) + 257])
+		s[readu8(state, 56) + 1]
+			+ s[readu8(state, 156) + 257]
+			+ 65536 * (s[readu8(state, 57) + 1] + s[readu8(state, 157) + 257])
 	)
 	writeu32(
 		out,
 		116,
-		s[readu8(state, 114) + 1]
-			+ s[readu8(state, 118) + 257]
-			+ 65536 * (s[readu8(state, 115) + 1] + s[readu8(state, 119) + 257])
+		s[readu8(state, 58) + 1]
+			+ s[readu8(state, 158) + 257]
+			+ 65536 * (s[readu8(state, 59) + 1] + s[readu8(state, 159) + 257])
 	)
 	writeu32(
 		out,
 		120,
-		s[readu8(state, 120) + 1]
-			+ s[readu8(state, 124) + 257]
-			+ 65536 * (s[readu8(state, 121) + 1] + s[readu8(state, 125) + 257])
+		s[readu8(state, 60) + 1]
+			+ s[readu8(state, 160) + 257]
+			+ 65536 * (s[readu8(state, 61) + 1] + s[readu8(state, 161) + 257])
 	)
 	writeu32(
 		out,
 		124,
-		s[readu8(state, 122) + 1]
-			+ s[readu8(state, 126) + 257]
-			+ 65536 * (s[readu8(state, 123) + 1] + s[readu8(state, 127) + 257])
+		s[readu8(state, 62) + 1]
+			+ s[readu8(state, 162) + 257]
+			+ 65536 * (s[readu8(state, 63) + 1] + s[readu8(state, 163) + 257])
 	)
 	writeu32(
 		out,
 		128,
-		s[readu8(state, 128) + 1]
-			+ s[readu8(state, 132) + 257]
-			+ 65536 * (s[readu8(state, 129) + 1] + s[readu8(state, 133) + 257])
+		s[readu8(state, 64) + 1]
+			+ s[readu8(state, 164) + 257]
+			+ 65536 * (s[readu8(state, 65) + 1] + s[readu8(state, 165) + 257])
 	)
 	writeu32(
 		out,
 		132,
-		s[readu8(state, 130) + 1]
-			+ s[readu8(state, 134) + 257]
-			+ 65536 * (s[readu8(state, 131) + 1] + s[readu8(state, 135) + 257])
+		s[readu8(state, 66) + 1]
+			+ s[readu8(state, 166) + 257]
+			+ 65536 * (s[readu8(state, 67) + 1] + s[readu8(state, 167) + 257])
 	)
 	if buffer.len(out) == 136 then
 		return
@@ -516,58 +517,58 @@ local function unpackPublic(state: buffer, out: buffer)
 	writeu32(
 		out,
 		136,
-		s[256 - readu8(state, 136)]
-			+ s[512 - readu8(state, 140)]
-			+ 65536 * (s[256 - readu8(state, 137)] + s[512 - readu8(state, 141)])
+		s[256 - readu8(state, 68)]
+			+ s[512 - readu8(state, 168)]
+			+ 65536 * (s[256 - readu8(state, 69)] + s[512 - readu8(state, 169)])
 	)
 	writeu32(
 		out,
 		140,
-		s[256 - readu8(state, 138)]
-			+ s[512 - readu8(state, 142)]
-			+ 65536 * (s[256 - readu8(state, 139)] + s[512 - readu8(state, 143)])
+		s[256 - readu8(state, 70)]
+			+ s[512 - readu8(state, 170)]
+			+ 65536 * (s[256 - readu8(state, 71)] + s[512 - readu8(state, 171)])
 	)
 	writeu32(
 		out,
 		144,
-		s[readu8(state, 144) + 1]
-			+ s[readu8(state, 148) + 257]
-			+ 65536 * (s[readu8(state, 145) + 1] + s[readu8(state, 149) + 257])
+		s[readu8(state, 72) + 1]
+			+ s[readu8(state, 172) + 257]
+			+ 65536 * (s[readu8(state, 73) + 1] + s[readu8(state, 173) + 257])
 	)
 	writeu32(
 		out,
 		148,
-		s[readu8(state, 146) + 1]
-			+ s[readu8(state, 150) + 257]
-			+ 65536 * (s[readu8(state, 147) + 1] + s[readu8(state, 151) + 257])
+		s[readu8(state, 74) + 1]
+			+ s[readu8(state, 174) + 257]
+			+ 65536 * (s[readu8(state, 75) + 1] + s[readu8(state, 175) + 257])
 	)
 	writeu32(
 		out,
 		152,
-		s[readu8(state, 152) + 1]
-			+ s[readu8(state, 156) + 257]
-			+ 65536 * (s[readu8(state, 153) + 1] + s[readu8(state, 157) + 257])
+		s[readu8(state, 76) + 1]
+			+ s[readu8(state, 176) + 257]
+			+ 65536 * (s[readu8(state, 77) + 1] + s[readu8(state, 177) + 257])
 	)
 	writeu32(
 		out,
 		156,
-		s[readu8(state, 154) + 1]
-			+ s[readu8(state, 158) + 257]
-			+ 65536 * (s[readu8(state, 155) + 1] + s[readu8(state, 159) + 257])
+		s[readu8(state, 78) + 1]
+			+ s[readu8(state, 178) + 257]
+			+ 65536 * (s[readu8(state, 79) + 1] + s[readu8(state, 179) + 257])
 	)
 	writeu32(
 		out,
 		160,
-		s[256 - readu8(state, 160)]
-			+ s[512 - readu8(state, 164)]
-			+ 65536 * (s[256 - readu8(state, 161)] + s[512 - readu8(state, 165)])
+		s[256 - readu8(state, 80)]
+			+ s[512 - readu8(state, 180)]
+			+ 65536 * (s[256 - readu8(state, 81)] + s[512 - readu8(state, 181)])
 	)
 	writeu32(
 		out,
 		164,
-		s[256 - readu8(state, 162)]
-			+ s[512 - readu8(state, 166)]
-			+ 65536 * (s[256 - readu8(state, 163)] + s[512 - readu8(state, 167)])
+		s[256 - readu8(state, 82)]
+			+ s[512 - readu8(state, 182)]
+			+ 65536 * (s[256 - readu8(state, 83)] + s[512 - readu8(state, 183)])
 	)
 end
 

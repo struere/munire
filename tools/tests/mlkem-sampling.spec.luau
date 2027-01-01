@@ -110,12 +110,13 @@ for _, name in { "buffer", "locals" } do
 		end
 		kernel.noise2(set, 8, state)
 		kernel.addNoise2(added, 8, state)
-		local triple, words = buffer.create(2064), buffer.create(8 + 192)
+		local triple, words = buffer.create(2064), buffer.create(8 + 200)
 		buffer.writef64(triple, 0, 1 / 3)
 		buffer.writef64(triple, 2056, 1 / 3)
-		buffer.copy(words, 8, state, 0, 136)
+		buffer.copy(words, 8, state, 0, 168)
 		Sha3.permute(state)
-		buffer.copy(words, 8 + 136, state, 0, 56)
+		buffer.copy(words, 8 + 68, state, 0, 28)
+		buffer.copy(words, 8 + 168, state, 100, 28)
 		kernel.noise3(triple, 8, words, 8)
 		for i = 0, 255 do
 			local expected = definition(two, 2, i)

@@ -24,8 +24,7 @@ local MlDsaScratch = {}
 
 MlDsaScratch.LAYOUT = {
 	{ "Sha3 WORK", 200 },
-	{ "Sha3 OTHER", 200 },
-	{ "Sha3 RC", 256 },
+	{ "Sha3 RC", 624 },
 	{ "Sha3 KMAC_NAME", 4 },
 	{ "XOF_STATE", 200 },
 	{ "BLOCK128", 168 },
@@ -201,7 +200,7 @@ function MlDsaScratch.load(folder: string, sources: { [string]: string }?, kerne
 			if zero(made) then
 				table.insert(junk, { made, buffer.len(made) })
 			elseif MlDsaScratch.LAYOUT[index][1] == "Sha3 RC" then
-				table.insert(junk, { made, 40 })
+				table.insert(junk, { made, 240 })
 			end
 		end
 		for _, made in earlier do

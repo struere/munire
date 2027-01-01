@@ -5,7 +5,7 @@
 -- every wipe in src/Sha3.luau is blanked in turn in a copy held in memory: the lines of
 -- the wipe functions, the calls to them, and the fills that
 -- clear a message or probe. Each must be noticed. With the locals kernel, only the timing that
--- picks it writes to OTHER and the scratch in RC, so those are tried with the pick as well, and
+-- picks it writes to the scratch in RC, so those wipes are tried with the pick as well, and
 -- with `ready`, which picks before anything else runs.
 
 local fs = require("@lune/fs")

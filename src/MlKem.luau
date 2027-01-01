@@ -47,7 +47,7 @@ local XOF_STATE = buffer.create(200)
 local XOF_BLOCK = buffer.create(168)
 local MATRIX_SEEDED = buffer.create(200)
 local NOISE_SEEDED = buffer.create(200)
-local NOISE_WORDS = buffer.create(192)
+local NOISE_WORDS = buffer.create(200)
 -- The input of G, then its output in the same place: K || r, or rho || sigma.
 local SEEDS = buffer.create(64)
 local MESSAGE = buffer.create(32)
@@ -1062,9 +1062,9 @@ end
 -- another, so nothing converts them to bytes first. Fixed shifts and masks throughout.
 local function noise2(f: buffer, base: number, state: buffer)
 	for lane = 0, 15 do
-		local o, j = lane * 8, base + lane * 128
+		local o, j = lane * 4, base + lane * 128
 		local mask = arshift(lshift(0x1106, 31 - lane), 31)
-		local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 4), mask)
+		local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 100), mask)
 		local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)
 		local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)
 		local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)
@@ -1091,9 +1091,9 @@ end
 -- The same, added to the coefficients of f.
 local function addNoise2(f: buffer, base: number, state: buffer)
 	for lane = 0, 15 do
-		local o, j = lane * 8, base + lane * 128
+		local o, j = lane * 4, base + lane * 128
 		local mask = arshift(lshift(0x1106, 31 - lane), 31)
-		local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 4), mask)
+		local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 100), mask)
 		local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)
 		local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)
 		local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)
@@ -1118,16 +1118,17 @@ local function addNoise2(f: buffer, base: number, state: buffer)
 end
 
 -- SamplePolyCBD for eta = 3, from the 24 lanes of PRF(s, n), 17 of one block and 7 of the next,
--- at words[at]. Three lanes give 96 even and 96 odd bits, 32 coefficients, taken 24 at a time.
+-- with the even words at words[at] and the odd ones 100 bytes on. Three lanes give 96 even and
+-- 96 odd bits, 32 coefficients, taken 24 at a time.
 local function noise3(f: buffer, base: number, words: buffer, at: number)
 	for group = 0, 7 do
-		local o, j = at + group * 24, base + group * 256
+		local o, j = at + group * 12, base + group * 256
 		local mask0 = arshift(lshift(0x50, 31 - group), 31)
-		local x0, y0 = bxor(readu32(words, o + 0), mask0), bxor(readu32(words, o + 4), mask0)
+		local x0, y0 = bxor(readu32(words, o + 0), mask0), bxor(readu32(words, o + 100), mask0)
 		local mask1 = arshift(lshift(0x41, 31 - group), 31)
-		local x1, y1 = bxor(readu32(words, o + 8), mask1), bxor(readu32(words, o + 12), mask1)
+		local x1, y1 = bxor(readu32(words, o + 4), mask1), bxor(readu32(words, o + 104), mask1)
 		local mask2 = arshift(lshift(0x5, 31 - group), 31)
-		local x2, y2 = bxor(readu32(words, o + 16), mask2), bxor(readu32(words, o + 20), mask2)
+		local x2, y2 = bxor(readu32(words, o + 8), mask2), bxor(readu32(words, o + 108), mask2)
 		do
 			local x = x0
 			local y = y0
@@ -1258,9 +1259,11 @@ local function sampleNoise(f: buffer, base: number, n: number, eta: number)
 		noise2(f, base, state)
 	else
 		local words = NOISE_WORDS
-		buffer.copy(words, 0, state, 0, 136)
+		-- The 17 lanes of one block and the first 7 of the next, laid out like a state.
+		buffer.copy(words, 0, state, 0, 168)
 		permute(state)
-		buffer.copy(words, 136, state, 0, 56)
+		buffer.copy(words, 68, state, 0, 28)
+		buffer.copy(words, 168, state, 100, 28)
 		noise3(f, base, words, 0)
 	end
 end

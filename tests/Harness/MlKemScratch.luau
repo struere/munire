@@ -25,14 +25,13 @@ local MlKemScratch = {}
 -- The modules' buffers in the order they make them while loading.
 MlKemScratch.LAYOUT = {
 	{ "Sha3 WORK", 200 },
-	{ "Sha3 OTHER", 200 },
-	{ "Sha3 RC", 256 },
+	{ "Sha3 RC", 624 },
 	{ "Sha3 KMAC_NAME", 4 },
 	{ "XOF_STATE", 200 },
 	{ "XOF_BLOCK", 168 },
 	{ "MATRIX_SEEDED", 200 },
 	{ "NOISE_SEEDED", 200 },
-	{ "NOISE_WORDS", 192 },
+	{ "NOISE_WORDS", 200 },
 	{ "SEEDS", 64 },
 	{ "MESSAGE", 32 },
 	{ "FORWARD_ZETAS", 896 },
@@ -202,7 +201,7 @@ function MlKemScratch.load(folder: string, sources: { [string]: string }?, kerne
 			if zero(made) then
 				table.insert(junk, { made, buffer.len(made) })
 			elseif MlKemScratch.LAYOUT[index][1] == "Sha3 RC" then
-				table.insert(junk, { made, 40 })
+				table.insert(junk, { made, 240 })
 			end
 		end
 		for _, made in earlier do

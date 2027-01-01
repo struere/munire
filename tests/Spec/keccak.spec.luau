@@ -10,18 +10,18 @@ local Sha3 = require("../../src/Sha3")
 
 local KERNELS = { "buffer", "locals" }
 
--- The zero state after one permutation, in Sha3's layout: lane (x, y) at 8(5y + x), even
--- bits then odd bits, lanes 1, 2, 8, 12, 17 and 20 complemented. From a Python model of
+-- The zero state after one permutation, in Sha3's layout: the even bits of lane (x, y) at
+-- 4(5y + x), its odd bits 100 bytes on, lanes 1, 2, 8, 12, 17 and 20 complemented. From a Python model of
 -- FIPS 202 whose lane (0, 0) is F1258F7940E1DDE7, as published by the Keccak team.
 -- stylua: ignore
 local ZERO_PERMUTED = {
-	0xd33d89fb, 0xc4b60cad, 0xd052a74f, 0x7751a7e4, 0x0bd9d3e5, 0x75ac2c10, 0x77b4b09b, 0xe0147822,
-	0x10a38dcf, 0xb6305181, 0xf723f2be, 0xf9c67b78, 0x4eb02aba, 0x8fccc118, 0x2dc2e52e, 0xa3b29275,
-	0xcbd0aac9, 0x1b22cdf5, 0x45c7c3ea, 0x493d8be4, 0x9c1717e7, 0xf3e75194, 0x12a23d11, 0xedd52441,
-	0xec192400, 0x739e44fc, 0x945b1b82, 0x1e4a11a5, 0x1c3453e7, 0x0d730c1b, 0x3b9c1d29, 0x0c534af4,
-	0xa6ec29cc, 0x4ffdaa4d, 0x6938255a, 0xbab787af, 0x4ecfbc29, 0xe630383b, 0x26806b48, 0xa7eb2b5a,
-	0x9d2fdbd9, 0x7d9a08af, 0x49d20b1a, 0x20e4d82c, 0x6f72b2b8, 0x1c45d049, 0xfea9f415, 0x4d0e74c7,
-	0x8dfdea09, 0xfcf72ed2,
+	0xd33d89fb, 0xd052a74f, 0x0bd9d3e5, 0x77b4b09b, 0x10a38dcf, 0xf723f2be, 0x4eb02aba, 0x2dc2e52e,
+	0xcbd0aac9, 0x45c7c3ea, 0x9c1717e7, 0x12a23d11, 0xec192400, 0x945b1b82, 0x1c3453e7, 0x3b9c1d29,
+	0xa6ec29cc, 0x6938255a, 0x4ecfbc29, 0x26806b48, 0x9d2fdbd9, 0x49d20b1a, 0x6f72b2b8, 0xfea9f415,
+	0x8dfdea09, 0xc4b60cad, 0x7751a7e4, 0x75ac2c10, 0xe0147822, 0xb6305181, 0xf9c67b78, 0x8fccc118,
+	0xa3b29275, 0x1b22cdf5, 0x493d8be4, 0xf3e75194, 0xedd52441, 0x739e44fc, 0x1e4a11a5, 0x0d730c1b,
+	0x0c534af4, 0x4ffdaa4d, 0xbab787af, 0xe630383b, 0xa7eb2b5a, 0x7d9a08af, 0x20e4d82c, 0x1c45d049,
+	0x4d0e74c7, 0xfcf72ed2,
 }
 local COMPLEMENTED = { 1, 2, 8, 12, 17, 20 }
 
@@ -30,8 +30,8 @@ for _, name in KERNELS do
 	assert(Sha3.kernel() == name, `useKernel did not select {name}`)
 	local state = buffer.create(200)
 	for _, lane in COMPLEMENTED do
-		buffer.writeu32(state, 8 * lane, 0xffffffff)
-		buffer.writeu32(state, 8 * lane + 4, 0xffffffff)
+		buffer.writeu32(state, 4 * lane, 0xffffffff)
+		buffer.writeu32(state, 4 * lane + 100, 0xffffffff)
 	end
 	Sha3.permute(state)
 	for i, word in ZERO_PERMUTED do

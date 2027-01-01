@@ -37,8 +37,13 @@ def rotate(words, n, plane):
     return f"lrotate({word}, {shift})" if shift else word
 
 
+def word(lane, plane):
+    # A state holds the even words of all 25 lanes, then the odd ones.
+    return 4 * lane + 100 * plane
+
+
 def read(x, y, plane):
-    return f"readu32(state, {8 * (5 * y + x) + 4 * plane})"
+    return f"readu32(state, {word(5 * y + x, plane)})"
 
 
 def swaps(low, high, reverse=False):
@@ -138,78 +143,81 @@ def chi_row(y, rc_expr=None):
     return out
 
 
-def emit_buffer_round(src, dst, rc_even, rc_odd):
-    def sread(x, y, p):
-        return f"readu32({src}, {8 * (5 * y + x) + 4 * p})"
+# One scratch buffer serves the buffer kernel: theta's ten corrections, the state after odd
+# rounds, spare bytes, and the round constants.
+OTHER, BARRIER, CONSTANTS = 40, 240, 432
 
-    d_locals = {(3, 0), (3, 1), (4, 0), (4, 1)}
+
+def emit_buffer_round(src, src_at, dst, dst_at, constant):
+    def sread(x, y, p):
+        return f"readu32({src}, {src_at + word(5 * y + x, p)})"
+
+    def correction(x, p):
+        return 4 * x + 20 * p
+
     yield "do"
     yield "-- Theta column parities and corrections (nested 2-arg bxor keeps x64 inline)."
-    for p in range(2):
-        for x in range(5):
-            terms = [sread(x, y, p) for y in range(5)]
-            yield f"local c{x}{p} = {bxor_nested(terms)}"
-            if p == 1:
-                left, right = (x - 1) % 5, (x + 1) % 5
-                even = f"bxor(c{(x - 2) % 5}0, lrotate(c{x}1, 1))"
-                odd = f"bxor(c{x}1, c{(x + 2) % 5}0)"
-                if (left, 0) in d_locals:
-                    yield f"local d{left}0 = {even}"
-                else:
-                    yield f"writeu32(rc, {8 * left}, {even})"
-                if (right, 1) in d_locals:
-                    yield f"local d{right}1 = {odd}"
-                else:
-                    yield f"writeu32(rc, {8 * right + 4}, {odd})"
-    # A write at a variable offset drops cached buffer loads between planes.
+    for x in range(5):
+        yield f"local c{x} = {bxor_nested([sread(x, y, 0) for y in range(5)])}"
+    for x in range(5):
+        # Each odd parity is needed for two corrections only, so none outlives its block.
+        yield "do"
+        yield f"local odd = {bxor_nested([sread(x, y, 1) for y in range(5)])}"
+        yield f"writeu32(rc, {correction((x - 1) % 5, 0)}, bxor(lrotate(odd, 1), c{(x - 2) % 5}))"
+        yield f"writeu32(rc, {correction((x + 1) % 5, 1)}, bxor(odd, c{(x + 2) % 5}))"
+        yield "end"
+    # A write at a variable offset drops cached buffer loads between rows.
     # Apply theta, rho and pi as each row enters chi. Iota affects only lane (0, 0).
     for y in range(5):
+        yield "buffer.writeu8(rc, round, 0)"
         for p in range(2):
-            yield "buffer.writeu8(rc, round, 0)"
             yield "do"
             if y == 0:
-                rc_off = rc_odd if p else rc_even
-                yield f"local rcv = readu32(rc, {rc_off})"
-                rc_use = "rcv"
-            else:
-                rc_use = None
+                yield f"local rcv = readu32(rc, round + {constant + 4 * p})"
             for x in range(5):
                 # Inverse pi maps destination (x, y) to source (x + 3y, x).
                 u, v = (x + 3 * y) % 5, x
-                corrections = [f"d{u}{i}" if (u, i) in d_locals else f"readu32(rc, {8 * u + 4 * i})" for i in range(2)]
-                words = [f"bxor({sread(u, v, i)}, {corrections[i]})" for i in range(2)]
+                words = [f"bxor({sread(u, v, i)}, readu32(rc, {correction(u, i)}))" for i in range(2)]
                 yield f"local b{x} = {rotate(words, RHO[v][u], p)}"
-            for x, pre, expr in chi_row(y, rc_expr=rc_use):
+            for x, pre, expr in chi_row(y, rc_expr="rcv" if y == 0 else None):
                 if pre is not None:
                     yield pre
                 else:
-                    yield f"writeu32({dst}, {8 * (5 * y + x) + 4 * p}, {expr})"
+                    yield f"writeu32({dst}, {dst_at + word(5 * y + x, p)}, {expr})"
             yield "end"
     yield "end"
 
 
 def generate():
-    yield "-- Theta scratch (40 bytes), then 24 constants each preceded by a spare byte."
-    yield "local RC = buffer.create(40 + 24 * 9)"
-    for i, word in enumerate(constants()):
-        yield f"writeu32(RC, {41 + 9 * (i // 2) + 4 * (i % 2)}, 0x{word:08x})"
+    yield "-- Theta's corrections (40 bytes), the state after odd rounds (200), 192 spare bytes that take"
+    yield "-- the stores of 0 below, then the 24 round constants."
+    yield f"local RC = buffer.create({CONSTANTS + 24 * 8})"
+    for i, value in enumerate(constants()):
+        yield f"writeu32(RC, {CONSTANTS + 4 * i}, 0x{value:08x})"
     yield ""
     yield "-- Absorbing by XOR preserves the lane mask, so start with a complemented zero state."
     yield "local function initialize(state: buffer)"
-    for lane in range(25):
-        if lane in INVERT:
-            yield f"writeu32(state, {8 * lane}, 0xffffffff)"
-            yield f"writeu32(state, {8 * lane + 4}, 0xffffffff)"
+    at = 0
+    while at < 50:
+        # Two neighbouring zero words take one store.
+        if at % 25 in INVERT:
+            yield f"writeu32(state, {4 * at}, 0xffffffff)"
+            at += 1
+        elif at + 1 < 50 and (at + 1) % 25 not in INVERT:
+            yield f"buffer.writef64(state, {4 * at}, 0)"
+            at += 2
         else:
-            yield f"buffer.writef64(state, {8 * lane}, 0)"
+            yield f"writeu32(state, {4 * at}, 0)"
+            at += 1
     yield "end"
     yield ""
     yield "local function permuteBuffer(state: buffer)"
-    yield "local other, rc = OTHER, RC"
-    yield "for round = 40, 238, 18 do"
-    yield from emit_buffer_round("state", "other", "round + 1", "round + 5")
+    yield "local rc = RC"
+    first = CONSTANTS - BARRIER
+    yield f"for round = {BARRIER}, {BARRIER + 11 * 16}, 16 do"
+    yield from emit_buffer_round("state", 0, "rc", OTHER, first)
     yield "buffer.writeu8(rc, round, 0)"
-    yield from emit_buffer_round("other", "state", "round + 10", "round + 14")
+    yield from emit_buffer_round("rc", OTHER, "state", 0, first + 8)
     yield "end"
     yield "end"
 
@@ -234,18 +242,25 @@ def generate():
         yield "do"
         yield f"local lo, hi, t = readu32(data, {at}), readu32(data, {at} + 4), 0"
         yield from swaps("lo", "hi", reverse=True)
+        odd_at = state_at + 100 if isinstance(state_at, int) else f"{state_at} + 100"
         yield f"writeu32(state, {state_at}, bxor(readu32(state, {state_at}), lo))"
-        yield f"writeu32(state, {state_at} + 4, bxor(readu32(state, {state_at} + 4), hi))"
+        yield f"writeu32(state, {odd_at}, bxor(readu32(state, {odd_at}), hi))"
         yield "end"
 
     yield ""
-    yield "-- XORs whole lanes of `data` into the state, without permuting."
-    yield "local function absorb(state: buffer, data: buffer, offset: number, lanes: number)"
+    yield "-- XORs blocks of `lanes` whole lanes, from data[offset] to the one that holds data[last], into"
+    yield "-- the state. Permutes after each block if `full`."
+    yield "local function absorb(state: buffer, data: buffer, offset: number, last: number, lanes: number, full: boolean)"
+    yield "for at = offset, last, 8 * lanes do"
     yield "local done = 0"
-    # The loop takes lanes 17 to 20, of the two largest rates, which only long inputs fill.
-    yield from runs((4, 8, 9, 13, 17), lambda i: absorb_lane(f"offset + {8 * i}", 8 * i))
-    yield "for at = 8 * done, 8 * lanes - 8, 8 do"
-    yield from absorb_lane("offset + at", "at")
+    yield from runs((4, 8, 9, 13, 17, 21), lambda i: absorb_lane(f"at + {8 * i}", 4 * i))
+    yield "for lane = done, lanes - 1 do"
+    yield "local from, to = at + 8 * lane, 4 * lane"
+    yield from absorb_lane("from", "to")
+    yield "end"
+    yield "if full then"
+    yield "permute(state)"
+    yield "end"
     yield "end"
     yield "end"
     yield ""
@@ -255,40 +270,52 @@ def generate():
     yield "local lanes = rshift(count, 3)"
     yield "local at = 8 * lanes"
     yield "if lanes > 0 then"
-    yield "absorb(state, data, offset, lanes)"
+    yield "absorb(state, data, offset, offset, lanes, false)"
     yield "end"
     yield "local lo, hi, t = 0, 0, 0"
-    yield "for i = at, count do"
-    yield "local byte = lshift(if i == count then suffix else buffer.readu8(data, offset + i), 8 * band(i, 3))"
+    yield "if count == at then"
+    yield "lo = suffix"
+    yield "else"
+    yield "for i = at, count - 1 do"
+    yield "local byte = lshift(buffer.readu8(data, offset + i), 8 * band(i, 3))"
     yield "if i < at + 4 then"
     yield "lo = bor(lo, byte)"
     yield "else"
     yield "hi = bor(hi, byte)"
     yield "end"
     yield "end"
+    yield "if count < at + 4 then"
+    yield "lo = bor(lo, lshift(suffix, 8 * band(count, 3)))"
+    yield "else"
+    yield "hi = bor(hi, lshift(suffix, 8 * band(count, 3)))"
+    yield "end"
+    yield "end"
     yield from swaps("lo", "hi", reverse=True)
+    yield "at = 4 * lanes"
     yield "writeu32(state, at, bxor(readu32(state, at), lo))"
-    yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), hi))"
+    yield "writeu32(state, at + 100, bxor(readu32(state, at + 100), hi))"
     yield "-- Bit 63 of the last lane is bit 31 of its odd word, even when it shares a byte with the"
     yield "-- suffix. XOR it directly into the interleaved state."
-    yield "local last = rate - 4"
+    yield "local last = rshift(rate, 1) + 96"
     yield "writeu32(state, last, bxor(readu32(state, last), 0x80000000))"
     yield "permute(state)"
     yield "end"
     yield ""
-    yield "-- Copies a seed's state and adds the bytes after the seed, then permutes. See `xofSeed`."
-    yield "local function xofFork(state: buffer, seeded: buffer, at: number, tail: number)"
+    yield "-- Copies a seed's state and adds the bytes after the `size` of the seed, then permutes. See"
+    yield "-- `xofSeed`."
+    yield "local function xofFork(state: buffer, seeded: buffer, size: number, tail: number)"
+    yield "local at = rshift(size, 1)"
     yield "buffer.copy(state, 0, seeded)"
     yield "local lo, hi, t = tail, 0, 0"
     yield from swaps("lo", "hi", reverse=True)
     yield "writeu32(state, at, bxor(readu32(state, at), lo))"
-    yield "writeu32(state, at + 4, bxor(readu32(state, at + 4), hi))"
+    yield "writeu32(state, at + 100, bxor(readu32(state, at + 100), hi))"
     yield "permute(state)"
     yield "end"
     yield ""
 
     def extract_lane(lane):
-        words = [f"readu32(state, {8 * lane + 4 * p})" for p in range(2)]
+        words = [f"readu32(state, {word(lane, p)})" for p in range(2)]
         if lane in INVERT:
             words = [f"bnot({word})" for word in words]
         yield "do"
@@ -306,7 +333,7 @@ def generate():
     yield "for lane = done, rshift(count + 7, 3) - 1 do"
     yield "local at = 8 * lane"
     yield f"local mask = bit32.arshift(lshift(0x{sum(1 << i for i in INVERT):x}, 31 - lane), 31)"
-    yield "local lo, hi, t = bxor(readu32(state, at), mask), bxor(readu32(state, at + 4), mask), 0"
+    yield "local lo, hi, t = bxor(readu32(state, 4 * lane), mask), bxor(readu32(state, 4 * lane + 100), mask), 0"
     yield from swaps("lo", "hi")
     yield "if lane < lanes then"
     yield "writeu32(out, offset + at, lo)"
@@ -324,15 +351,12 @@ def generate():
     yield "-- as much as a whole fill, and native code far less than one."
     yield "local function wipeAll()"
     yield 'if kernel == "buffer" then'
-    for name, size in (("WORK", 200), ("OTHER", 200)):
+    for name, size in (("WORK", 200), ("RC", BARRIER)):
         for off in range(0, size, 8):
             yield f"buffer.writef64({name}, {off}, 0)"
-    # Theta's corrections for columns 3 and 4 stay in locals, so only three reach the scratch.
-    for off in range(0, 24, 8):
-        yield f"buffer.writef64(RC, {off}, 0)"
     yield "else"
-    # The locals kernel never touches OTHER or the scratch rows of RC. Only the timing that
-    # chooses a kernel writes them, and it clears them itself.
+    # The locals kernel never touches the scratch in RC. Only the timing that chooses a kernel
+    # writes it, and it clears it itself.
     yield "buffer.fill(WORK, 0, 0)"
     yield "end"
     yield "end"
@@ -356,13 +380,14 @@ def interpreted():
     yield "local lshift = bit32.lshift"
     yield "local readu8, readu32, writeu32 = buffer.readu8, buffer.readu32, buffer.writeu32"
     yield ""
-    yield "-- `rc` is the round constant buffer of src/Sha3.luau: round r's words at 41 + 9r and 45 + 9r."
+    yield "-- `rc` is the round constant buffer of src/Sha3.luau: round r's words at 432 + 8r and"
+    yield "-- 436 + 8r."
     yield "local function permute(state: buffer, rc: buffer)"
     for y in range(5):
         for x in range(5):
             for p in range(2):
                 yield f"local {lane('a', x, y, p)} = {read(x, y, p)}"
-    yield "for round = 40, 247, 9 do"
+    yield f"for round = {CONSTANTS}, {CONSTANTS + 23 * 8}, 8 do"
     yield "-- Theta column parities and corrections."
     for x in range(5):
         for p in range(2):
@@ -385,13 +410,13 @@ def interpreted():
             for p in range(2):
                 expr = chi(x, y, lambda i: lane("b", i, y, p))
                 if x == y == 0:
-                    expr = f"bxor({expr}, readu32(rc, round + {5 if p else 1}))"
+                    expr = f"bxor({expr}, readu32(rc, {'round + 4' if p else 'round'}))"
                 yield f"{lane('a', x, y, p)} = {expr}"
     yield "end"
     for y in range(5):
         for x in range(5):
             for p in range(2):
-                yield f"writeu32(state, {8 * (5 * y + x) + 4 * p}, {lane('a', x, y, p)})"
+                yield f"writeu32(state, {word(5 * y + x, p)}, {lane('a', x, y, p)})"
     yield "end"
     yield ""
     yield "-- Byte x spread to the even bits of 16 at index x + 1, and doubled at x + 257. Built on"
@@ -433,8 +458,8 @@ def interpreted():
             yield "end"
 
         def look(byte, odd):
-            word = f"readu8(state, {8 * lane + byte + 4 * odd})"
-            return f"s[{256 * (odd + 1)} - {word}]" if lane in INVERT else f"s[{word} + {256 * odd + 1}]"
+            index = f"readu8(state, {word(lane, odd) + byte})"
+            return f"s[{256 * (odd + 1)} - {index}]" if lane in INVERT else f"s[{index} + {256 * odd + 1}]"
 
         for half in range(2):
             b = 2 * half
