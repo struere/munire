@@ -38,7 +38,9 @@ local function xorBlocks(
 	local block = counter
 	local stop = counter + blocks
 	while block < stop do
-		local pageTop = bor(block, 0xff) + 1
+		-- Keep the loop position exact past 2^32. Only the AES input wraps.
+		local lowStart = band(block, 0xff)
+		local pageTop = block + 256 - lowStart
 		local pageEnd = if pageTop < stop then pageTop else stop
 		local s3p = bxor(k3, byteswap(band(block, 0xffffff00)))
 		local p0base = bxor(
@@ -92,7 +94,6 @@ local function xorBlocks(
 			readu32(t3, band(rshift(p2, 22), 0x3fc)),
 			readu32(w, 76)
 		)
-		local lowStart = band(block, 0xff)
 		local lowEnd = lowStart + (pageEnd - block) - 1
 		for low = lowStart, lowEnd do
 			local lo = lshift(bxor(k3top, low), 2)

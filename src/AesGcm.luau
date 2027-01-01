@@ -308,7 +308,9 @@ local function xorBlocksNative(
 	local block = counter
 	local stop = counter + blocks
 	while block < stop do
-		local pageTop = bor(block, 0xff) + 1
+		-- Keep the loop position exact past 2^32. Only the AES input wraps.
+		local lowStart = band(block, 0xff)
+		local pageTop = block + 256 - lowStart
 		local pageEnd = if pageTop < stop then pageTop else stop
 		-- The low counter byte is the high byte of the little-endian word.
 		-- Only p0 and one term in each q column depend on that byte.
@@ -392,7 +394,6 @@ local function xorBlocksNative(
 				readu32(t3, band(rshift(p2, 22), 0x3fc))
 			)
 		)
-		local lowStart = band(block, 0xff)
 		local lowEnd = lowStart + (pageEnd - block) - 1
 		for low = lowStart, lowEnd do
 			local lo = lshift(bxor(readu32(w, 292), low), 2)
