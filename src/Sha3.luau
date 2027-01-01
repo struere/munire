@@ -1547,9 +1547,18 @@ permute = pick
 -- which could raise, so every entry point that puts data in shared scratch calls this first,
 -- and ML-KEM and ML-DSA call it before they stage a secret. Afterwards nothing can fail part
 -- way through a hash except an interruption.
-local function ready()
+local function readyKernel()
 	if kernel == nil then
 		choose()
+	end
+end
+
+-- ML-KEM and ML-DSA call this before staging secrets. Even after an ordinary
+-- hash has picked the locals kernel, the first public squeeze can still allocate.
+local function ready()
+	readyKernel()
+	if kernel == "locals" then
+		Interpreted.readyPublic()
 	end
 end
 
@@ -1583,7 +1592,7 @@ local function spongeInto(
 	rate: number,
 	suffix: number
 )
-	ready()
+	readyKernel()
 	initialize(WORK)
 	if size >= rate then
 		local full = size - size % rate
@@ -1699,7 +1708,7 @@ local KMAC_NAME = buffer.fromstring("KMAC")
 -- KMAC128 (rate 168) or KMAC256 (rate 136) of `data` under `key` with customization `custom`,
 -- for `length` output bytes. A different length gives an unrelated tag, not a truncation.
 local function kmac(rate: number, key: buffer, data: buffer, length: number, custom: buffer): buffer
-	ready()
+	readyKernel()
 	local size = buffer.len(data)
 	local prefix = encodedLength(rate)
 	local header = math.ceil((prefix + stringLength(KMAC_NAME) + stringLength(custom)) / rate) * rate
@@ -1756,7 +1765,7 @@ end
 -- Pad and squeeze a copy so the caller can continue absorbing.
 function Hasher.digest(self: Hasher): buffer
 	Input.method(self, Hasher, "Hasher:digest")
-	ready()
+	readyKernel()
 	local out, rate = buffer.create(self._digestSize), buffer.len(self._pending)
 	buffer.copy(WORK, 0, self._state)
 	pad(WORK, self._pending, 0, self._pendingLength, rate, 0x06)

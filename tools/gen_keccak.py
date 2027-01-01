@@ -411,6 +411,13 @@ def interpreted():
     yield "return t"
     yield "end"
     yield ""
+    yield "-- Allocate before a caller puts secrets in reusable sampling scratch."
+    yield "local function readyPublic()"
+    yield "if not spread then"
+    yield "build()"
+    yield "end"
+    yield "end"
+    yield ""
     yield "-- Writes the first 136 or 168 bytes of the state, as buffer.len(out) says, to `out`, as the"
     yield "-- squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of its even word with"
     yield "-- nibble k of its odd word, so each output halfword is two lookups. A complemented lane holds"
@@ -435,7 +442,7 @@ def interpreted():
                    f"+ 65536 * ({look(b + 1, 0)} + {look(b + 1, 1)}))")
     yield "end"
     yield ""
-    yield "return table.freeze({ permute = permute, unpackPublic = unpackPublic })"
+    yield "return table.freeze({ permute = permute, unpackPublic = unpackPublic, readyPublic = readyPublic })"
 
 
 if __name__ == "__main__":

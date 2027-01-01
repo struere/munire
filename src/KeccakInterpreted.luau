@@ -257,6 +257,13 @@ local function build(): { number }
 	return t
 end
 
+-- Allocate before a caller puts secrets in reusable sampling scratch.
+local function readyPublic()
+	if not spread then
+		build()
+	end
+end
+
 -- Writes the first 136 or 168 bytes of the state, as buffer.len(out) says, to `out`, as the
 -- squeeze of src/Sha3.luau does. Byte k of a lane interleaves nibble k of its even word with
 -- nibble k of its odd word, so each output halfword is two lookups. A complemented lane holds
@@ -564,4 +571,4 @@ local function unpackPublic(state: buffer, out: buffer)
 	)
 end
 
-return table.freeze({ permute = permute, unpackPublic = unpackPublic })
+return table.freeze({ permute = permute, unpackPublic = unpackPublic, readyPublic = readyPublic })

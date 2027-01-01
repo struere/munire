@@ -340,9 +340,12 @@ nibble k of its even word with nibble k of its odd word, so `unpackPublic` in
 that spreads a byte to the even bits. That takes 10 calls a lane. On an i7-12700F with
 Luau 0.751 at `-O2`, converting one 168-byte block took 1.8 µs this way against 4.6 µs with
 the swaps, interpreted. Native code takes 0.06 µs with the swaps, so it keeps them. The
-table is indexed by the output, so only output that depends on nothing but a public seed goes
-through it. Every other squeeze, and every absorb, uses the swaps. The table is built on first
-use, so code whose Keccak runs natively never builds it. `tests/Spec/keccak.spec.luau` checks
+table is indexed by the output, so only public matrix samples and the public challenge in
+ML-DSA verification go through it. Every other squeeze, and every absorb, uses the swaps.
+With the locals kernel, `Sha3.ready` builds the table before ML-KEM or ML-DSA stages secrets,
+even when an earlier hash already chose the kernel. Public-only calls can build it on the
+first public squeeze. Ordinary hashes and the buffer kernel never need it.
+`tests/Spec/keccak.spec.luau` checks
 both squeezes against each other under each kernel, for every byte value at every position of a lane.
 
 For SHA3-256 on 64 KiB, interleaved lanes took 369 µs against 486 µs for low and
@@ -518,8 +521,8 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
 - ML-DSA key generation branches on whether a private polynomial needs the
   [512-byte retry](#sampling-and-cleanup). Each scan has fixed steps and addresses.
   Signing time varies with the number of attempts.
-- In the interpreter, matrix sampling in ML-KEM and ML-DSA reads its SHAKE128 output through
-  a lookup table indexed by that output. The output depends only on the public matrix seed.
+- With the locals kernel, ML-KEM and ML-DSA read public SHAKE128 matrix samples and ML-DSA
+  verification reads public SHAKE256 challenge samples through a table indexed by that output.
   Every other squeeze and every absorb uses fixed shifts and masks.
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
   slower. Use ChaCha20-Poly1305 instead. GHASH reads an 8 KiB interleaved nibble table
@@ -927,8 +930,8 @@ works. The cleanup spec checks after every call that the buffers of earlier call
 Because the buffer outlives the call, an error part way would leave what it held. So the order
 is fixed: an operation first makes every buffer it needs, reads every argument that could
 raise and hashes what it can, and only then puts a secret in the workspace. Nothing after
-that allocates or can raise, except that the first public matrix squeeze in the interpreter
-builds the 512-entry table of [SHA-3](#sha-3) once per process, which holds nothing secret. In `sign`, mu and the mask seed come before the secret key is
+that allocates or can raise. The 512-entry table of [SHA-3](#sha-3) is ready before the
+first private sample. In `sign`, mu and the mask seed come before the secret key is
 unpacked, and the challenge goes to one buffer made at the start, not one for each attempt. An
 operation also never relies on finding zeros, because a script timeout can stop a call
 anywhere. The cleanup spec calls `sign` with a short `rnd`, makes each allocation of `keyPair`
