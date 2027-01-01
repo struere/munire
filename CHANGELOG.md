@@ -4,7 +4,10 @@ All notable changes to Munire are documented here.
 
 ## Unreleased
 
-Nothing yet.
+- SHA-3 and SHAKE are 1.05 to 1.08 times as fast in native code, and ML-KEM and ML-DSA up to
+  1.03 times, from a new order of the Keccak state and one absorbing loop.
+- BLAKE3 of a message just over 1 KiB is about 1.4 times as fast in native code, and 1.1 times at
+  4 KiB, since its stack now fits the message. Keyed BLAKE3 of 64 bytes is about 1.08 times as fast.
 
 ## 0.4.0 - 31 December 2026
 

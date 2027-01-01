@@ -115,6 +115,10 @@ key for the material, with a separate flag for each phase. For outputs longer th
 counter zero and emitting both halves of the state. Only plain one-shot `blake3`
 can use Roblox's EncodingService.
 
+A message over one chunk gets a stack with room for one chaining value per bit of its chunk
+count, the most that ever wait. Zeroing room for the longest possible message instead had cost
+over a quarter of the time at 1,025 bytes in native code.
+
 ## Exact floating point
 
 Luau numbers are doubles, exact for integers up to 2^53. Curve25519 and Poly1305 keep large
@@ -284,7 +288,10 @@ after every compression, and one-shot keyed hashing clears its padded key block.
 ## SHA-3
 
 SHA-3 and SHAKE share one Keccak-f[1600] permutation. Each lane holds its even bits
-in one 32-bit word and its odd bits in another. A rotation takes at most two
+in one 32-bit word and its odd bits in another. A state is 200 bytes: the even words of all
+25 lanes, then the odd words. Native hashes took 1 to 2% less time with that order than with the
+two words of each lane side by side. Every user of a state shares it, so there is one copy of
+each kernel. A rotation takes at most two
 `bit32.lrotate` calls. Only absorption and squeezing convert between this layout and
 little-endian bytes. Six lanes stay inverted to save `bit32.bnot` calls in chi. The
 state starts as inverted zeros and absorbing by XOR keeps the inversion, so only
@@ -297,9 +304,10 @@ six is five exchanges that all involve the same bit, here the one that picks the
 each exchange is one swap of masked bits between the two words. So five swaps convert a
 whole lane, where shuffling each word on its own took eight: about 40 instructions a lane
 instead of 84 in native code, and 34 library calls instead of 50 in the interpreter. One
-unrolled function absorbs and one extracts, for every rate, length and kernel. The lanes are
-unrolled because a loop makes native code prove for every access that its offset is a whole
-number and in range: 21 lanes took 61 ns unrolled and 143 ns in a loop on an i7-12700F.
+unrolled function absorbs and one extracts, for every rate, length and kernel. The first also
+loops over whole blocks itself, which was 1 to 3% faster natively from 1 KiB up than a call for
+each block. The lanes are unrolled because a loop makes native code prove for every access that
+its offset is a whole number and in range: 21 lanes took 61 ns unrolled and 143 ns in a loop on an i7-12700F.
 
 **Seeded states.** ML-KEM and ML-DSA hash one seed with many short public suffixes, a nonce or
 a pair of indices. `xofSeed` absorbs the seed and the final padding bit once, and `xofFork`
@@ -308,15 +316,16 @@ the seed again. `spongeInto` hashes a range of one buffer into another, which ma
 one, so digests of secrets need no buffer of their own. Every call sets the whole state
 first, so one that a script timeout stopped cannot affect the next.
 
-The buffer kernel runs two rounds per loop iteration, from the state into a second
-200-byte buffer and back, so no swap of the two is needed. Nested two-input XORs
+The buffer kernel runs two rounds per loop iteration, from the state into scratch in RC and
+back, so no swap of the two is needed. Nested two-input XORs
 compute each theta column parity; in native code they measured about 12% faster than
-one five-input XOR. The four corrections for the last two columns stay in locals and the
-other six go to scratch rows of RC. Each plane ends with a one-byte store to RC at an
+one five-input XOR. All ten corrections go to scratch at the start of RC, which needs fewer
+registers than keeping some in locals. That and one store instead of two for each row of chi
+made a permutation about 4% faster. Each row of chi starts with a one-byte store to RC at an
 offset the compiler cannot predict, which makes it forget buffer values it would otherwise
 keep live, and so limits register pressure. Absorbing a full block and extracting the
 output are unrolled for every SHA-3 rate. On a Core i7-12700F a permutation takes about
-0.72 µs natively, against 0.75 µs for the earlier kernel and 0.71 µs for rbx-cryptography's.
+0.50 µs natively, against 0.53 µs for the earlier kernel.
 Removing the one-byte stores, unrolling four or six rounds, fusing theta into chi, or
 keeping the parity in locals across a round all measured slower; see
 [Pass 15](../benchmarks/PASS15.md).
@@ -340,7 +349,7 @@ and both give the same result, so a wrong pick would only cost speed.
 through every SHA-3 entry point, under Lune and standalone, interpreted and native. The
 cleanup specs run with each kernel forced and with the pick.
 
-The locals kernel never copies the state into the second buffer. Its locals remain on the
+The locals kernel never copies the state into that scratch. Its locals remain on the
 interpreter's stack after a call, like every other Luau value. See
 [Safe usage](SAFE_USAGE.md#side-channels-and-memory).
 
