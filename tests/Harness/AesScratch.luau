@@ -120,8 +120,16 @@ function AesScratch.load(source: string, debugName: string, interpSource: string
 
 	local function check(label: string, call: () -> ...any): { string }
 		table.clear(during)
+		local injecting = spare ~= nil
 		local results = table.pack(pcall(call))
 		local problems = {}
+		if injecting and spare == nil then
+			if results[1] or not string.find(tostring(results[2]), "not enough memory", 1, true) then
+				table.insert(problems, `{label}: failed allocation did not propagate`)
+			end
+		elseif not results[1] then
+			table.insert(problems, `{label}: unexpected error: {results[2]}`)
+		end
 		local returned: { [buffer]: boolean } = {}
 		for index = 2, results.n do
 			if type(results[index]) == "buffer" then

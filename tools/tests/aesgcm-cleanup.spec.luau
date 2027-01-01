@@ -52,6 +52,8 @@ local SITES = {
 	{ "open", "writef64(tag, 0, 0)", 1 },
 	{ "open", "writef64(tag, 8, 0)", 1 },
 	{ "open", "buffer.fill(w, 32, 0, last + 16)", 1 },
+	{ "useKernel", "buffer.fill(GHASH_ST, 0, 0)", 1 },
+	{ "useKernel", "buffer.fill(BYTE_SCRATCH, 0, 0)", 1 },
 }
 
 local INTERP_SITES = {
@@ -106,6 +108,24 @@ checkAllFillsListed(lines, PATH, SITES)
 checkAllFillsListed(interpLines, INTERP_PATH, INTERP_SITES)
 
 local original = AesScratch.load(source, PATH, interpSource)
+local function checkReset(aes: AesScratch.Instrumented): { string }
+	for _, idx in { 9, 15 } do
+		buffer.fill(aes.buffers[idx], 0, 0xa5)
+	end
+	return aes.check("probe reset", function()
+		aes.useKernel(nil)
+	end)
+end
+assert(#checkReset(original) == 0, "kernel reset left dirty probe inputs")
+local empty, badTag = buffer.create(0), buffer.create(16)
+local key, nonce = buffer.create(32), buffer.create(12)
+assert(#original.starved("swallowed OOM", function()
+	pcall(original.open, key, nonce, badTag, empty)
+end) > 0, "a swallowed allocation failure went unnoticed")
+assert(#original.starved("failed retry", function()
+	original.open(key, nonce, badTag, empty)
+	error("unexpected retry failure")
+end) > 0, "a failed retry went unnoticed")
 for _, kernelName in { "native", "interpreted" } do
 	local clean = AesScratch.run(original, Munire.aesgcm, false, kernelName)
 	assert(
@@ -120,12 +140,8 @@ for _, site in SITES do
 	local mutant = table.clone(lines)
 	-- Blank the line rather than remove it, so line numbers in errors stay the same.
 	mutant[index] = ""
-	local failures = AesScratch.run(
-		AesScratch.load(table.concat(mutant, "\n"), `{PATH} without line {index}`, interpSource),
-		Munire.aesgcm,
-		true,
-		"native"
-	)
+	local aes = AesScratch.load(table.concat(mutant, "\n"), `{PATH} without line {index}`, interpSource)
+	local failures = if name == "useKernel" then checkReset(aes) else AesScratch.run(aes, Munire.aesgcm, true, "native")
 	assert(#failures > 0, `removing "{text}" from {name} ({PATH}:{index}) went unnoticed`)
 end
 

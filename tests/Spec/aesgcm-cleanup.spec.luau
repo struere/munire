@@ -67,6 +67,15 @@ for idx = 6, 15 do
 	buffer.fill(instrumented.buffers[idx], 0, 0)
 end
 
+-- A retry of the load probe must not time old scratch after an interruption.
+for _, idx in { 9, 15 } do
+	buffer.fill(instrumented.buffers[idx], 0, 0xa5)
+end
+instrumented.useKernel(nil)
+for _, idx in { 9, 15 } do
+	assert(buffer.tostring(instrumented.buffers[idx]) == instrumented.snapshot[idx], "dirty kernel probe input")
+end
+
 -- Allocation-failure (out-of-memory) check: fail each allocation of seal and open (valid and
 -- rejected) in turn across key sizes, GHASH tiers, both kernels and cold kernel pick. Every
 -- module buffer must remain wiped and any unreturned buffer must stay all zero.

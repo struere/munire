@@ -2286,6 +2286,11 @@ end
 -- Only for the specs: forces "native" or "interpreted", or with nil picks again on next use.
 local function useKernel(name: string?)
 	assert(name == nil or name == "native" or name == "interpreted", "unknown AES-GCM kernel")
+	if name == nil then
+		-- Unlike the initial pick, a test reset can follow an interrupted call.
+		buffer.fill(GHASH_ST, 0, 0)
+		buffer.fill(BYTE_SCRATCH, 0, 0)
+	end
 	pickedKernel = name
 	useInterpreted = name == "interpreted"
 end
