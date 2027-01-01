@@ -10,7 +10,8 @@
 -- 1.5 * 2^52; tools/gen_mlkem.py has the proof, and tools/gen_mldsa.py checks the bounds of the
 -- transforms. Decompose and Power2Round use the multiply-and-shift forms, so nothing divides
 -- or takes a remainder of a secret. Signing repeats its loop a varying number of times by
--- design. Private sampling uses fixed budgets from FIPS 204 Appendix C.
+-- design. Private sampling is bounded. Key generation retries a short private sample
+-- from the same stream with the full budget (see rejBoundedPoly).
 local Input = require("./Input")
 local Sha3 = require("./Sha3")
 
@@ -2251,7 +2252,7 @@ local function hintRow(f: buffer, product: number, w: number, at: number, gamma2
 	return flag
 end
 
--- The accepted nibbles of the first `length` bytes (multiple of 8, up to 512), for eta = 2: those below 15.
+-- The accepted nibbles of the first `length` bytes (272 or 512), for eta = 2: those below 15.
 -- Writes `length / 4` words at f[base] and their flags at f[base + 512], zeroing unused trailing flag
 -- bits and word 3 when `length` is below 384. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
@@ -2346,7 +2347,7 @@ local function gatherEta2(f: buffer, base: number, bytes: buffer, length: number
 	end
 end
 
--- The accepted nibbles of the first `length` bytes (multiple of 8, up to 512), for eta = 4: those below 9.
+-- The accepted nibbles of the first `length` bytes (408 or 512), for eta = 4: those below 9.
 -- Writes `length / 4` words at f[base] and their flags at f[base + 512], zeroing unused trailing flag
 -- bits and word 3 when `length` is below 384. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
@@ -2953,8 +2954,8 @@ end
 -- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r), with rho already in MATRIX_SEEDED.
 -- Public data only. Each group of 24 bytes gives eight 23-bit candidates from six words. Every candidate is written, and
 -- the output advances only past one below q, so a rejected one is overwritten. The count is
--- tested once per group, so up to seven coefficients land past the polynomial: callers leave
--- SAMPLE_SLACK bytes after it, which they overwrite or wipe later.
+-- tested once per group. Contiguous callers reserve SAMPLE_SLACK bytes. In signing, up to
+-- seven extra coefficient planes (7 * stride bytes) fit in sHat, overwritten before use.
 local SAMPLE_SLACK = 7 * 8
 local function rejNttPoly(f: buffer, base: number, s: number, r: number, stride: number)
 	local state, block = XOF_STATE, BLOCK128
@@ -3008,10 +3009,10 @@ end
 -- Algorithm 31, RejBoundedPoly, from SHAKE256(rho' || index), with rho' already in
 -- PRIVATE_SEEDED: 256 coefficients at f[base], and BitPack of them at out[at]. Fast path
 -- squeezes 2 blocks (272 bytes, 544 nibbles) for eta = 2 and 3 blocks (408 bytes, 816 nibbles)
--- for eta = 4. If fewer than 256 nibbles are accepted (exact binomial tails 2^-642.06 and
--- 2^-154.00 per polynomial), it re-forks from PRIVATE_SEEDED with the same index and retries
--- with the full 512-byte FIPS 204 Appendix C budget, so outputs are always identical to the
--- standard. Returns 1 only if the 512-byte fallback itself falls short, otherwise 0.
+-- for eta = 4. The retry branch depends on the private sample. If fewer than 256 nibbles
+-- are accepted (about 2^-642.06 and 2^-154.00 per polynomial under the uniform XOF model),
+-- it re-forks from PRIVATE_SEEDED with the same index and retries with Munire's 512-byte
+-- budget (Appendix C requires at least 481). Returns 1 only if that also falls short.
 local function rejBoundedPoly(f: buffer, base: number, out: buffer, at: number, index: number, eta: number): number
 	local bytes = SAMPLED
 	xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + index)

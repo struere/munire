@@ -216,7 +216,8 @@ and wins 54, ties 0 and loses 3 interpreted. The reference is faster natively on
 operations, AES-GCM from 1 KiB, Base64, its CSPRNG, and ML-DSA key generation and signing.
 Part of the curve gap is that Munire never looks up a table by a secret value and checks that
 public keys have prime order; see [side channels](docs/DESIGN.md#side-channels). Munire's
-private sampling in ML-DSA also does fixed work. Apple Silicon, measured on Luau 0.748.0 before
+ML-DSA key generation uses fixed scans with a [rare retry](docs/DESIGN.md#sampling-and-cleanup).
+Apple Silicon, measured on Luau 0.748.0 before
 the latest changes, gives different results. [Pass 15](benchmarks/PASS15.md) has every row,
 against v0.3.0 too.
 

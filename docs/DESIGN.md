@@ -474,6 +474,9 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
   enters that timing, and both kernels run the same steps for every state.
 - ML-KEM never divides, takes a remainder of, branches on or indexes by a secret value.
   Matrix sampling, which sees only public data, is the one loop whose length varies.
+- ML-DSA key generation branches on whether a private polynomial needs the
+  [512-byte retry](#sampling-and-cleanup). Each scan has fixed steps and addresses.
+  Signing time varies with the number of attempts.
 - In the interpreter, matrix sampling in ML-KEM and ML-DSA reads its SHAKE128 output through
   a lookup table indexed by that output. The output depends only on the public matrix seed.
   Every other squeeze and every absorb uses fixed shifts and masks.
@@ -774,20 +777,21 @@ Matrix rejection sampling uses public bytes, so in the interpreter it squeezes t
 the table described under [SHA-3](#sha-3). Each 24-byte group yields eight 23-bit
 candidates from six words. Every candidate is written, and the output advances only past
 one below q. The count is tested once per group, so up to seven values land past the
-polynomial. Each caller leaves 56 bytes there that it overwrites or wipes later. Signing
-samples the matrix before unpacking the secret vectors that follow it. For private sampling we use the bounded
+polynomial. Contiguous callers leave 56 extra bytes. Signing stores the matrix by
+coefficient, with a stride of 8kl bytes. Up to seven extra planes fit in the following
+secret vector space (7 · 8kl ≤ 2,048k), which signing overwrites before reading it.
+For private sampling we use the bounded
 option in [FIPS 204 Appendix C](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf#page=62).
-RejBoundedPoly takes the full 512-byte Appendix C budget as its fallback, and SampleInBall
-takes eight sign bytes and 256 candidates. As an unconditionally exact optimisation (not a
-departure from Appendix C), RejBoundedPoly first squeezes 2 SHAKE256 blocks (272 bytes, 544
-nibbles) for eta = 2 and 3 blocks (408 bytes, 816 nibbles) for eta = 4; if fewer than 256
-nibbles are accepted (exact binomial tail 2^-642.06, ~10^-193.3, for eta = 2 and 2^-154.00,
-~10^-46.4, for eta = 4 per polynomial), it re-forks the XOF from `PRIVATE_SEEDED` with the
-same index and retries that polynomial with all 512 bytes. Because the stream prefix is
-identical, a shortfall is a timing difference only, never a different key, and `keyPair`
-still fails with empty buffers if the 512-byte path itself falls short. The accepted ones
-have to end up next to each other without any step, offset or branch showing which they were.
-That takes two stages.
+Munire allows 512 bytes for RejBoundedPoly, above Appendix C's minimum limit of 481.
+SampleInBall takes eight sign bytes and 256 candidates. RejBoundedPoly first squeezes
+two SHAKE256 blocks (272 bytes) for eta = 2 or three blocks (408 bytes) for eta = 4.
+If fewer than 256 nibbles are accepted, it re-forks the XOF from `PRIVATE_SEEDED` with
+the same index and retries that polynomial with all 512 bytes. This branch can change
+timing. Under the uniform XOF model the per-polynomial probabilities are
+Pr[Binomial(544, 15/16) ≤ 255] ≈ 2^-642.06 and Pr[Binomial(816, 9/16) ≤ 255] ≈ 2^-154.00.
+Both reads have the same prefix, and both take the first 256 accepted nibbles in order.
+If even 512 bytes fall short, internal `keyPair` wipes its work and returns empty buffers.
+The public API raises an error. Each scan compacts the accepted nibbles in two stages.
 
 `gather` handles 32 bits of input at a time inside registers. It counts, in each nibble, the
 rejected nibbles below it, and moves the accepted ones down by that count, lowest bit first.
@@ -807,7 +811,7 @@ With n words and a needed prefix, the stage with stride d skips positions from
 `min(n - d, cap - 2d + needed)`, which can no longer reach it. The generator checks that no
 offset leaves the `cap` words and their flags.
 
-The network moves 128 words instead of the 1,024 candidates it moved before Pass 15, and
+The network moves at most 128 words instead of the 1,024 candidates it moved before Pass 15, and
 nothing but data goes through memory. On an i7-12700F the private sampler's own work, without
 Keccak, went from about 18 µs to 2.5 µs a polynomial in native code. The two values of eta have
 a gathering function each because a value set in two branches costs native code a trip through

@@ -712,8 +712,8 @@ def signing_rows():
 
 # Private sampling ---------------------------------------------------------------------------
 #
-# RejBoundedPoly and the private SampleInBall keep the accepted ones of a fixed number of
-# candidates without letting any step, address or branch depend on which those are.
+# Each scan of RejBoundedPoly and the private SampleInBall compacts a fixed number of
+# candidates. Only the caller's decision to retry a short scan depends on its count.
 #   1. `gather` turns each input word into its accepted fields, moved together inside the
 #      register, and appends them to a pending word. Every step writes one word, and one flag
 #      bit tells whether that word was completed.
@@ -746,7 +746,7 @@ GATHER_WORDS = {2: "two", 4: "four"}
 
 
 def gather_nibbles(eta: int):
-    yield f"-- The accepted nibbles of the first `length` bytes (multiple of {4 * GATHER_UNROLL}, up to 512), for eta = {eta}: those below {15 if eta == 2 else 9}."
+    yield f"-- The accepted nibbles of the first `length` bytes ({272 if eta == 2 else 408} or 512), for eta = {eta}: those below {15 if eta == 2 else 9}."
     yield "-- Writes `length / 4` words at f[base] and their flags at f[base + 512], zeroing unused trailing flag"
     yield "-- bits and word 3 when `length` is below 384. `gaps` counts, in each nibble, the rejected ones up"
     yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native"
