@@ -128,7 +128,14 @@ local function check(mode: string)
 		traversals += 1
 		return entropy
 	end)
-	system.nextBytes(POOL * 4096 + 1)
+	local straddling = system.nextBytes(POOL * 4096 + 1)
+	-- The draw started as zeros, so a batch split by the reseed that skipped a block would show.
+	for at = 0, buffer.len(straddling) - 33, 32 do
+		assert(
+			buffer.readstring(straddling, at, 32) ~= string.sub(ZERO_BLOCK, 1, 32),
+			`{mode}: unwritten output at {at}`
+		)
+	end
 	assert(errored == 2 and yielded == 2 and traversals == 2, `{mode}: expected initial and interval seeding`)
 	assert(not resumed, `{mode}: yielded provider resumed`)
 	clean("system draw across the reseed interval")
