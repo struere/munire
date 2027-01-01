@@ -27,6 +27,7 @@ local LABEL = "munire csprng v1"
 local KEY = 32
 local BLOCK = 1024
 local BLOCK_SIZE = 64
+local BLOCKS = BLOCK // BLOCK_SIZE
 local POOL = BLOCK - KEY
 local RESEED_INTERVAL = 4096
 -- Only advance writes here. It calls providers before touching this buffer and
@@ -1576,8 +1577,9 @@ local function timeRandomBlock(mix: typeof(randomBlocksNative), zeroKey: buffer,
 	return os.clock() - start
 end
 
-local randomBlocks: typeof(randomBlocksNative)
-local function pickRandomBlocks(key: buffer, first: buffer, output: buffer, offset: number, blocks: number)
+local kernelId = 0 -- 0 = unpicked, 1 = native, 2 = interpreted
+
+local function pickKernel(): number
 	-- Time only a public, zero-key block. The probe is independent of both the
 	-- generator's key and its scratch, and is cleared before the real refill.
 	local zeroKey = buffer.create(KEY)
@@ -1588,36 +1590,42 @@ local function pickRandomBlocks(key: buffer, first: buffer, output: buffer, offs
 		interpretedTime = math.min(interpretedTime, timeRandomBlock(randomBlocksInterpreted, zeroKey, probe))
 	end
 	buffer.fill(probe, 0, 0)
-	randomBlocks = if interpretedTime < nativeTime then randomBlocksInterpreted else randomBlocksNative
-	randomBlocks(key, first, output, offset, blocks)
+	local picked = if interpretedTime < nativeTime then 2 else 1
+	kernelId = picked
+	return picked
 end
-randomBlocks = pickRandomBlocks
 
-local function randomBlock(key: buffer, first: buffer, output: buffer, offset: number)
-	randomBlocks(key, first, output, offset, BLOCK // BLOCK_SIZE)
+local function clearFirstNative()
+	buffer.writef64(FIRST, 56, 0)
+	buffer.writef64(FIRST, 0, 0)
+	buffer.writef64(FIRST, 8, 0)
+	buffer.writef64(FIRST, 16, 0)
+	buffer.writef64(FIRST, 24, 0)
+	buffer.writef64(FIRST, 32, 0)
+	buffer.writef64(FIRST, 40, 0)
+	buffer.writef64(FIRST, 48, 0)
 end
 
 -- Only for the specs. The whole 1,024-byte refill for `key`, blocks 0 to 15 of RFC 8439
 -- ChaCha20 with a zero nonce, from the kernel in use, called exactly as a refill calls it.
 local function testStream(key: buffer): buffer
 	local out = buffer.create(BLOCK)
-	randomBlocks(key, out, out, KEY, BLOCK // BLOCK_SIZE)
+	local k = if kernelId == 0 then pickKernel() else kernelId
+	if k == 1 then
+		randomBlocksNative(key, out, out, KEY, BLOCKS)
+	else
+		randomBlocksInterpreted(key, out, out, KEY, BLOCKS)
+	end
 	return out
 end
 
 local function useKernel(name: string?)
 	assert(name == nil or name == "native" or name == "interpreted", "unknown CSPRNG kernel")
-	randomBlocks = if name == "native"
-		then randomBlocksNative
-		elseif name == "interpreted" then randomBlocksInterpreted
-		else pickRandomBlocks
+	kernelId = if name == "native" then 1 elseif name == "interpreted" then 2 else 0
 end
 
 local function kernel(): string?
-	return if randomBlocks == randomBlocksNative
-		then "native"
-		elseif randomBlocks == randomBlocksInterpreted then "interpreted"
-		else nil
+	return if kernelId == 1 then "native" elseif kernelId == 2 then "interpreted" else nil
 end
 
 -- Only for the internal specs. A reader captures the live buffers and cursor,
@@ -1761,9 +1769,52 @@ local function create(seed: buffer?): Random | SystemRandom
 			end
 			refills += 1
 		end
-		randomBlock(key, FIRST, out, offset)
-		buffer.copy(key, 0, FIRST, 0, KEY)
-		buffer.fill(FIRST, 0, 0)
+		local k = if kernelId == 0 then pickKernel() else kernelId
+		if k == 1 then
+			randomBlocksNative(key, FIRST, out, offset, BLOCKS)
+			buffer.copy(key, 0, FIRST, 0, KEY)
+			clearFirstNative()
+		else
+			randomBlocksInterpreted(key, FIRST, out, offset, BLOCKS)
+			buffer.copy(key, 0, FIRST, 0, KEY)
+			buffer.fill(FIRST, 0, 0)
+		end
+	end
+
+	-- Advances the key across `count` consecutive 992-byte pools directly into `out`,
+	-- wiping `FIRST` at the end of each batch and before any interval reseed.
+	local function advanceMany(out: buffer, offset: number, count: number)
+		local remaining = count
+		while remaining > 0 do
+			local batch = remaining
+			if providers then
+				if not seeded or refills == RESEED_INTERVAL then
+					reseedSystem(nil)
+				end
+				local untilReseed = RESEED_INTERVAL - refills
+				if batch > untilReseed then
+					batch = untilReseed
+				end
+				refills += batch
+			end
+			local k = if kernelId == 0 then pickKernel() else kernelId
+			if k == 1 then
+				for _ = 1, batch do
+					randomBlocksNative(key, FIRST, out, offset, BLOCKS)
+					buffer.copy(key, 0, FIRST, 0, KEY)
+					offset += POOL
+				end
+				clearFirstNative()
+			else
+				for _ = 1, batch do
+					randomBlocksInterpreted(key, FIRST, out, offset, BLOCKS)
+					buffer.copy(key, 0, FIRST, 0, KEY)
+					offset += POOL
+				end
+				buffer.fill(FIRST, 0, 0)
+			end
+			remaining -= batch
+		end
 	end
 
 	local function refill()
@@ -1800,10 +1851,12 @@ local function create(seed: buffer?): Random | SystemRandom
 			offset = rem
 			n -= rem
 		end
-		while n >= POOL do
-			advance(out, offset)
-			offset += POOL
-			n -= POOL
+		if n >= POOL then
+			local count = n // POOL
+			advanceMany(out, offset, count)
+			local taken = count * POOL
+			offset += taken
+			n -= taken
 		end
 		if n > 0 then
 			advance(pool, 0)
