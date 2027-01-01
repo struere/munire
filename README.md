@@ -75,7 +75,7 @@ print(Munire.encoding.hex(Munire.sha256("abc")))
 
 If you need only `encrypt` and `decrypt`, `equal`, SHA-256 and SHA-512 with their streaming
 constructors, HMAC and its verifiers, HKDF-SHA256, encoding and checksums, require the `Lite`
-child instead of the root. It loads 12 of the 33 modules, and it shares the same
+child instead of the root. It loads 12 of the 35 modules, and it shares the same
 functions, checks and error messages as the full import.
 
 In Roblox, with Rojo or Argon, or with a model built from `main` after Lite was added:

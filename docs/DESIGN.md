@@ -17,7 +17,8 @@ init ── Lite ── Envelope ── ChaCha20Poly1305
   ├── Csprng ── Blake3, Native, Input
   ├── MlKem, MlDsa ─── Sha3, Input (init passes Csprng in)
   │                     └── KeccakInterpreted
-  ├── AesGcm, Ascon, Blake2b, Blake2s, Blake3, Chaskey, Sha3, Sparkle, Xoodyak
+  ├── AesGcm ── AesGcmInterpreted
+  ├── Ascon, Blake2b, Blake2s, Blake3, Chaskey, Sha3, Sparkle, Xoodyak
   ├── Sha256, Sha512 (also through Lite, for SHA-224 and SHA-384)
   └── Native, Input
 ```
@@ -135,14 +136,14 @@ times as fast in native code and 23% and 43% slower in the interpreter. The one-
 of both use the engine in Roblox anyway. A second set of kernels for the interpreter would
 double the code to audit.
 
-Keccak, Base64 and the curve fixed-base path are the three with a separate interpreter-only
-companion (`src/KeccakInterpreted.luau`, `src/EncodingInterpreted.luau` and
-`src/Curve25519Interpreted.luau`, none marked `--!native` so they take none of Roblox's native
-code memory); the CSPRNG refill also keeps an interpreter
+Keccak, Base64, AES-GCM and the curve fixed-base path have a separate interpreter-only
+companion each (`src/KeccakInterpreted.luau`, `src/EncodingInterpreted.luau`,
+`src/AesGcmInterpreted.luau` and `src/Curve25519Interpreted.luau`, none marked `--!native` so
+they take none of Roblox's native code memory); the CSPRNG refill also keeps an interpreter
 kernel in `src/Csprng.luau`. ML-KEM and ML-DSA run on players' devices, most of which run Luau
 interpreted, and there Keccak takes over 80% of the time. Its second kernel comes from the same
-generator as the first, and SHA-3 measures which one to use. See [SHA-3](#sha-3). Base64 follows
-the same first-use measurement pattern; see the bullet below.
+generator as the first, and SHA-3 measures which one to use. See [SHA-3](#sha-3). Base64 and
+AES-GCM follow the same measurement pattern; see the bullets below.
 
 Other results worth keeping:
 
@@ -167,6 +168,24 @@ Other results worth keeping:
   byte instead of a shift and a mask, and it frees enough registers that x64 stops
   spilling (157 spills to 0). AES-GCM became 1.16–1.34× faster natively. Interpreted it is
   at most 8% slower, so it still wins there. See [Pass 12](../benchmarks/PASS12.md).
+- AES-GCM keeps two kernel sets from `tools/gen_aes.py` and `tools/gen_ghash.py`: nested
+  two-argument `bxor` kernels in `src/AesGcm.luau` for native code (which stay inline with
+  low register pressure on x64, holding the six page-context words in `W_SCRATCH[272..295]`)
+  and multi-argument `bxor` kernels in `src/AesGcmInterpreted.luau` (not marked `--!native`)
+  for the interpreter (which cut VM dispatches and hold page context in locals). All three
+  key sizes (128, 192 and 256 bits) share one unified CTR function per module because rounds
+  10, 12 and 14 are all even, so the state always sits in `W_SCRATCH[16..31]` entering the
+  tail; the native kernel tail-duplicates the final round per key size so every round-key
+  offset remains constant. GHASH stores its 8 KiB 32-group nibble table (`128..4,095 B`) and
+  its 32 KiB 8-group Half-Shoup byte table (`>= 4,096 B`) in wire byte order (interleaved LE
+  `u32` entries), reading bytes straight from a 16-byte `GHASH_ST` scratch without per-block
+  byteswaps. Half-Shoup cuts native GHASH table loads from 96 to 64 per block using a
+  zero-table `x^64` reduction in `GF(2^128)` between the two 8-byte halves, with the native
+  Half-Shoup loop peeled once to fold the next block's XOR into the last store. On load,
+  `AesGcm` times both Half-Shoup kernels on the all-zero `BYTE_SCRATCH` buffer (zero
+  allocations, no secrets) and keeps the faster. `tests/Spec/aesgcm-kernels.spec.luau` checks
+  both kernels against OpenSSL vectors and each other across all key sizes and tier
+  boundaries.
 - Keep table offsets in integers. `a + 4` on a `bit32` result goes through floating point
   in native code. `bit32.bor(a + 4, 0)` stays an integer and is cheaper in the interpreter
   than the one-argument `bit32.bor(a + 4)`.
@@ -481,16 +500,23 @@ Luau promises nothing about timing, so neither does Munire. Within that limit:
   a lookup table indexed by that output. The output depends only on the public matrix seed.
   Every other squeeze and every absorb uses fixed shifts and masks.
 - AES uses lookup tables indexed by secret data. Avoiding them would make it many times
-  slower. Use ChaCha20-Poly1305 instead. GHASH reads 8 KiB of nibble tables derived from
-  the hash key. Inputs under 128 bytes instead use four 128-byte product planes indexed by
-  nibbles. From 4 KiB of input, GHASH also builds a 32 KiB byte table for the first eight
-  bytes of each block. That table is built on every such call and wiped before return.
-  Its larger working set also widens the cache-timing surface. The AES rounds index four
-  1 KiB tables and a 256-byte S-box with 8-bit values, as before.
+  slower. Use ChaCha20-Poly1305 instead. GHASH reads an 8 KiB interleaved nibble table
+  derived from the hash key (`128..4,095` bytes). Inputs under 128 bytes instead use four
+  128-byte Shoup product planes indexed by nibbles. From 4 KiB of input, GHASH builds a
+  32 KiB 8-group Half-Shoup byte table (with a zero-table `x^64` reduction between the two
+  8-byte halves). Each GHASH table is built per call and wiped before return; the working-set
+  and index widths match v0.4.0, so the cache-timing surface is unchanged. The AES rounds
+  index four 1 KiB tables and a 256-byte S-box with 8-bit values, as before. Both `seal` and
+  `open` allocate their output buffer before staging any key material, so an out-of-memory
+  error leaves all scratch untouched; on tag rejection `open` drops its unwritten all-zero
+  buffer unreturned.
 - Buffers holding keys or values derived from them are overwritten before a function
   returns. This is best effort; see [Safe usage](SAFE_USAGE.md#side-channels-and-memory).
-  `tests/Spec/aesgcm-cleanup.spec.luau` checks AES-GCM's scratch after every seal and open,
-  and `tools/tests/aesgcm-cleanup.spec.luau` shows that it catches each omitted wipe.
+  `tests/Spec/aesgcm-cleanup.spec.luau` checks AES-GCM's 16 module buffers after every seal
+  and open under both kernels, verifies resilience to junk left in scratch after an
+  interrupted call, and fails each allocation of `seal` and `open` in turn to confirm OOM
+  cleanup; `tools/tests/aesgcm-cleanup.spec.luau` shows that it catches each of the 24
+  omitted wipes.
 
 ## ML-KEM
 

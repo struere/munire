@@ -67,7 +67,7 @@ The examples below assume `Munire` has been required as shown above.
 
 ### Smaller import
 
-`Munire.Lite` is a second public module with a subset of the API. It loads 12 of Munire's 33 modules and leaves out the curves, ML-KEM, ML-DSA, AES-GCM, SHA-3, BLAKE2s and BLAKE3, the CSPRNG and the lightweight ciphers.
+`Munire.Lite` is a second public module with a subset of the API. It loads 12 of Munire's 35 modules and leaves out the curves, ML-KEM, ML-DSA, AES-GCM, SHA-3, BLAKE2s and BLAKE3, the CSPRNG and the lightweight ciphers.
 
 In Roblox, with Rojo or Argon:
 
