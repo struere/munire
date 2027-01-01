@@ -594,12 +594,56 @@ do
 	assertErrPrefix("wiped nextInteger", function()
 		g2.nextInteger(0, 10)
 	end)
+	assertErrPrefix("wiped nextInteger min==max", function()
+		g2.nextInteger(5, 5)
+	end)
+	assertErrPrefix("wiped nextInteger bad args", function()
+		g2.nextInteger("bad" :: any, 1)
+	end)
+	assertErrPrefix("wiped nextBytes bad args", function()
+		g2.nextBytes(-1)
+	end)
+	do
+		local ok, err = pcall(g2.nextBytes, -1)
+		assert(
+			not ok and string.find(tostring(err), "generator has been wiped", 1, true),
+			`wiped error must take priority over bad n, got: {err}`
+		)
+		local ok2, err2 = pcall(g2.nextInteger :: any, "bad", 1)
+		assert(
+			not ok2 and string.find(tostring(err2), "generator has been wiped", 1, true),
+			`wiped error must take priority over bad int args, got: {err2}`
+		)
+	end
 	assertErrPrefix("wiped shuffle", function()
 		g2.shuffle({ 1, 2, 3 })
 	end)
 	assertErrPrefix("wiped reseed", function()
 		g2.reseed("try-again")
 	end)
+
+	-- Sweep small/medium nextBytes sizes across the native word-copy/wipe range (1..200)
+	-- under both kernels, confirming identical bytes and complete pool-prefix erasure.
+	for _, kName in { "native", "interpreted" } do
+		CsprngInternal.useKernel(kName)
+		local gSweep = csprng.fromSeed("copy-wipe-sweep")
+		local gWhole = csprng.fromSeed("copy-wipe-sweep")
+		local chunks = {}
+		local total = 0
+		for n = 1, 200 do
+			local piece = gSweep.nextBytes(n)
+			assertPoolPrefixZero(gSweep, `{kName} sweep n={n}`)
+			table.insert(chunks, buffer.tostring(piece))
+			total += n
+		end
+		assert(
+			table.concat(chunks) == buffer.tostring(gWhole.nextBytes(total)),
+			`{kName}: copy-wipe sweep stream mismatch`
+		)
+		gSweep.wipe()
+		gWhole.wipe()
+	end
+	CsprngInternal.useKernel(nil)
 end
 
 -- 7. Argument validation --------------------------------------------------------------------
@@ -736,7 +780,16 @@ do
 					csprng.nextBytes(1)
 				end,
 				function()
+					csprng.nextBytes(32)
+				end,
+				function()
+					csprng.nextNumber()
+				end,
+				function()
 					csprng.nextInteger(1, 6)
+				end,
+				function()
+					csprng.nextInteger(1, 1)
 				end,
 				function()
 					csprng.reseed()
@@ -748,7 +801,7 @@ do
 		end
 		return "recursive-provider"
 	end)
-	assert(#inner == 3, "recursive provider runs on immediate reseed")
+	assert(#inner == 6, "recursive provider runs on immediate reseed")
 	for i, message in inner do
 		assert(
 			string.find(message, "cannot call the system generator", 1, true),
