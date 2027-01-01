@@ -10,9 +10,10 @@ local scratch = require("../../tests/Harness/MlDsaScratch")
 local NAMES = {
 	"ntt",
 	"inttFirst",
-	"inttSecondSplit",
-	"inttSecondSubtract",
-	"inttSecondHint",
+	"inttSecond",
+	"splitRow",
+	"subtractRow",
+	"hintRow",
 	"pack",
 	"unpack",
 	"decompose",
@@ -168,13 +169,11 @@ for _, set in { dsa.ML_DSA_44, dsa.ML_DSA_65, dsa.ML_DSA_87 } do
 			writef64(f, 8 + 3 * 2048 + i * 8, 4 * (r0 + cs2) - (if high ~= 0 then 1 else 0))
 		end
 		local flag
-		dsa.ntt(f, 8)
-		dsa.inttFirst(f, 8)
 		if withFirst then
-			flag = dsa.inttSecondSplit(f, 8, 8 + 2048, 8 + 2 * 2048, 8 + 3 * 2048, zTop, wTop)
+			flag = dsa.splitRow(f, 8, 8 + 2048, 8 + 2 * 2048, 8 + 3 * 2048, zTop, wTop)
 			assert(negative(flag) == (over == 1 or over == 2), `split row flag, trial {trial}`)
 		else
-			flag = dsa.inttSecondSubtract(f, 8, 8 + 3 * 2048, wTop)
+			flag = dsa.subtractRow(f, 8, 8 + 3 * 2048, wTop)
 			assert(negative(flag) == (over == 2), `row flag, trial {trial}`)
 		end
 		for i = 0, 255 do
@@ -182,9 +181,7 @@ for _, set in { dsa.ML_DSA_44, dsa.ML_DSA_65, dsa.ML_DSA_87 } do
 			assert(readf64(f, 8 + 3 * 2048 + i * 8) == 4 * want[i].r0 - (if want[i].high ~= 0 then 1 else 0))
 			writef64(f, 8 + i * 8, want[i].ct0)
 		end
-		dsa.ntt(f, 8)
-		dsa.inttFirst(f, 8)
-		flag = dsa.inttSecondHint(f, 8, 8 + 3 * 2048, 8 + 4 * 2048, gamma2)
+		flag = dsa.hintRow(f, 8, 8 + 3 * 2048, 8 + 4 * 2048, gamma2)
 		assert(negative(flag) == (over == 3), `hint row flag, trial {trial}`)
 		local count = 0
 		for i = 0, 255 do

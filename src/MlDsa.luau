@@ -32,7 +32,7 @@ local INV32 = (1 - 2 ^ -30) / 523776
 local POLY = 2048
 
 local spongeInto, xofSeed, xofFork, xofInto = Sha3.spongeInto, Sha3.xofSeed, Sha3.xofFork, Sha3.xofInto
-local sha3Ready, sha3Kernel = Sha3.ready, Sha3.kernel
+local sha3Ready = Sha3.ready
 local xofStart, xofSqueezePublic, xofWipe = Sha3.xofStart, Sha3.xofSqueezePublic, Sha3.xofWipe
 
 -- Scratch for sampling and hashing. No operation yields, and each is cleared before the call
@@ -734,520 +734,6 @@ local function inttSecond(f: buffer, base: number)
 			writef64(f, p + 1920, o3)
 		end
 	end
-end
-
--- Fuses `inttSecond` with `splitRow` for v = c * (s1 + 1024 s2) at f[base]: z = y + c * s1 at f[z],
--- and f[w] minus 4 c * s2, without writing or re-reading `product`. Returns a negative 32-bit flag
--- when any |z| > zTop or |w| > wTop.
-local function inttSecondSplit(
-	f: buffer,
-	base: number,
-	y: number,
-	z: number,
-	w: number,
-	zTop: number,
-	wTop: number
-): number
-	local flag = 0
-	for pos = 0, 15 do
-		local j = pos * 8
-		local p = base + j
-		local a0 = readf64(f, p)
-		local a1 = readf64(f, p + 128)
-		local a2 = readf64(f, p + 256)
-		local a3 = readf64(f, p + 384)
-		local a4 = readf64(f, p + 512)
-		local a5 = readf64(f, p + 640)
-		local a6 = readf64(f, p + 768)
-		local a7 = readf64(f, p + 896)
-		local a8 = readf64(f, p + 1024)
-		local a9 = readf64(f, p + 1152)
-		local a10 = readf64(f, p + 1280)
-		local a11 = readf64(f, p + 1408)
-		local a12 = readf64(f, p + 1536)
-		local a13 = readf64(f, p + 1664)
-		local a14 = readf64(f, p + 1792)
-		local a15 = readf64(f, p + 1920)
-		local s00, d00, s01, d01 = a0 + a1, a0 - a1, a2 + a3, a2 - a3
-		local c0 = s00 + s01
-		local c1 = d00 * 1221177 + d01 * -557458
-		c1 -= (c1 * QINV + ROUND - ROUND) * Q
-		local c2 = (s00 - s01) * 3201430
-		c2 -= (c2 * QINV + ROUND - ROUND) * Q
-		local c3 = d00 * -2129892 - d01 * -2682288
-		c3 -= (c3 * QINV + ROUND - ROUND) * Q
-		local s10, d10, s11, d11 = a4 + a5, a4 - a5, a6 + a7, a6 - a7
-		local c4 = s10 + s11
-		local c5 = d10 * 1005239 + d11 * -3764867
-		c5 -= (c5 * QINV + ROUND - ROUND) * Q
-		local c6 = (s10 - s11) * 3145678
-		c6 -= (c6 * QINV + ROUND - ROUND) * Q
-		local c7 = d10 * 601683 - d11 * 3542485
-		c7 -= (c7 * QINV + ROUND - ROUND) * Q
-		local s20, d20, s21, d21 = a8 + a9, a8 - a9, a10 + a11, a10 - a11
-		local c8 = s20 + s21
-		local c9 = d20 * -2129892 + d21 * -2682288
-		c9 -= (c9 * QINV + ROUND - ROUND) * Q
-		local c10 = (s20 - s21) * 2883726
-		c10 -= (c10 * QINV + ROUND - ROUND) * Q
-		local c11 = d20 * -557458 - d21 * -1221177
-		c11 -= (c11 * QINV + ROUND - ROUND) * Q
-		local s30, d30, s31, d31 = a12 + a13, a12 - a13, a14 + a15, a14 - a15
-		local c12 = s30 + s31
-		local c13 = d30 * -3542485 + d31 * 601683
-		c13 -= (c13 * QINV + ROUND - ROUND) * Q
-		local c14 = (s30 - s31) * 3201494
-		c14 -= (c14 * QINV + ROUND - ROUND) * Q
-		local c15 = d30 * -1005239 - d31 * 3764867
-		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		do
-			local s0, d0, s1, d1 = c0 + c4, c0 - c4, c8 + c12, c8 - c12
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local h0 = o0 * 0.00390625 + ROUND4 - ROUND4
-			local f0 = readf64(f, y + j) + (o0 - h0 * 256)
-			local r0 = readf64(f, w + j) - h0
-			writef64(f, z + j, f0)
-			writef64(f, w + j, r0)
-			flag = bor(flag, zTop - math.abs(f0), wTop - math.abs(r0))
-			local h4 = o1 * 0.00390625 + ROUND4 - ROUND4
-			local f4 = readf64(f, y + j + 512) + (o1 - h4 * 256)
-			local r4 = readf64(f, w + j + 512) - h4
-			writef64(f, z + j + 512, f4)
-			writef64(f, w + j + 512, r4)
-			flag = bor(flag, zTop - math.abs(f4), wTop - math.abs(r4))
-			local h8 = o2 * 0.00390625 + ROUND4 - ROUND4
-			local f8 = readf64(f, y + j + 1024) + (o2 - h8 * 256)
-			local r8 = readf64(f, w + j + 1024) - h8
-			writef64(f, z + j + 1024, f8)
-			writef64(f, w + j + 1024, r8)
-			flag = bor(flag, zTop - math.abs(f8), wTop - math.abs(r8))
-			local h12 = o3 * 0.00390625 + ROUND4 - ROUND4
-			local f12 = readf64(f, y + j + 1536) + (o3 - h12 * 256)
-			local r12 = readf64(f, w + j + 1536) - h12
-			writef64(f, z + j + 1536, f12)
-			writef64(f, w + j + 1536, r12)
-			flag = bor(flag, zTop - math.abs(f12), wTop - math.abs(r12))
-		end
-		do
-			local s0, d0, s1, d1 = c1 + c5, c1 - c5, c9 + c13, c9 - c13
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local h1 = o0 * 0.00390625 + ROUND4 - ROUND4
-			local f1 = readf64(f, y + j + 128) + (o0 - h1 * 256)
-			local r1 = readf64(f, w + j + 128) - h1
-			writef64(f, z + j + 128, f1)
-			writef64(f, w + j + 128, r1)
-			flag = bor(flag, zTop - math.abs(f1), wTop - math.abs(r1))
-			local h5 = o1 * 0.00390625 + ROUND4 - ROUND4
-			local f5 = readf64(f, y + j + 640) + (o1 - h5 * 256)
-			local r5 = readf64(f, w + j + 640) - h5
-			writef64(f, z + j + 640, f5)
-			writef64(f, w + j + 640, r5)
-			flag = bor(flag, zTop - math.abs(f5), wTop - math.abs(r5))
-			local h9 = o2 * 0.00390625 + ROUND4 - ROUND4
-			local f9 = readf64(f, y + j + 1152) + (o2 - h9 * 256)
-			local r9 = readf64(f, w + j + 1152) - h9
-			writef64(f, z + j + 1152, f9)
-			writef64(f, w + j + 1152, r9)
-			flag = bor(flag, zTop - math.abs(f9), wTop - math.abs(r9))
-			local h13 = o3 * 0.00390625 + ROUND4 - ROUND4
-			local f13 = readf64(f, y + j + 1664) + (o3 - h13 * 256)
-			local r13 = readf64(f, w + j + 1664) - h13
-			writef64(f, z + j + 1664, f13)
-			writef64(f, w + j + 1664, r13)
-			flag = bor(flag, zTop - math.abs(f13), wTop - math.abs(r13))
-		end
-		do
-			local s0, d0, s1, d1 = c2 + c6, c2 - c6, c10 + c14, c10 - c14
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local h2 = o0 * 0.00390625 + ROUND4 - ROUND4
-			local f2 = readf64(f, y + j + 256) + (o0 - h2 * 256)
-			local r2 = readf64(f, w + j + 256) - h2
-			writef64(f, z + j + 256, f2)
-			writef64(f, w + j + 256, r2)
-			flag = bor(flag, zTop - math.abs(f2), wTop - math.abs(r2))
-			local h6 = o1 * 0.00390625 + ROUND4 - ROUND4
-			local f6 = readf64(f, y + j + 768) + (o1 - h6 * 256)
-			local r6 = readf64(f, w + j + 768) - h6
-			writef64(f, z + j + 768, f6)
-			writef64(f, w + j + 768, r6)
-			flag = bor(flag, zTop - math.abs(f6), wTop - math.abs(r6))
-			local h10 = o2 * 0.00390625 + ROUND4 - ROUND4
-			local f10 = readf64(f, y + j + 1280) + (o2 - h10 * 256)
-			local r10 = readf64(f, w + j + 1280) - h10
-			writef64(f, z + j + 1280, f10)
-			writef64(f, w + j + 1280, r10)
-			flag = bor(flag, zTop - math.abs(f10), wTop - math.abs(r10))
-			local h14 = o3 * 0.00390625 + ROUND4 - ROUND4
-			local f14 = readf64(f, y + j + 1792) + (o3 - h14 * 256)
-			local r14 = readf64(f, w + j + 1792) - h14
-			writef64(f, z + j + 1792, f14)
-			writef64(f, w + j + 1792, r14)
-			flag = bor(flag, zTop - math.abs(f14), wTop - math.abs(r14))
-		end
-		do
-			local s0, d0, s1, d1 = c3 + c7, c3 - c7, c11 + c15, c11 - c15
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local h3 = o0 * 0.00390625 + ROUND4 - ROUND4
-			local f3 = readf64(f, y + j + 384) + (o0 - h3 * 256)
-			local r3 = readf64(f, w + j + 384) - h3
-			writef64(f, z + j + 384, f3)
-			writef64(f, w + j + 384, r3)
-			flag = bor(flag, zTop - math.abs(f3), wTop - math.abs(r3))
-			local h7 = o1 * 0.00390625 + ROUND4 - ROUND4
-			local f7 = readf64(f, y + j + 896) + (o1 - h7 * 256)
-			local r7 = readf64(f, w + j + 896) - h7
-			writef64(f, z + j + 896, f7)
-			writef64(f, w + j + 896, r7)
-			flag = bor(flag, zTop - math.abs(f7), wTop - math.abs(r7))
-			local h11 = o2 * 0.00390625 + ROUND4 - ROUND4
-			local f11 = readf64(f, y + j + 1408) + (o2 - h11 * 256)
-			local r11 = readf64(f, w + j + 1408) - h11
-			writef64(f, z + j + 1408, f11)
-			writef64(f, w + j + 1408, r11)
-			flag = bor(flag, zTop - math.abs(f11), wTop - math.abs(r11))
-			local h15 = o3 * 0.00390625 + ROUND4 - ROUND4
-			local f15 = readf64(f, y + j + 1920) + (o3 - h15 * 256)
-			local r15 = readf64(f, w + j + 1920) - h15
-			writef64(f, z + j + 1920, f15)
-			writef64(f, w + j + 1920, r15)
-			flag = bor(flag, zTop - math.abs(f15), wTop - math.abs(r15))
-		end
-	end
-	return flag
-end
-
--- Fuses `inttSecond` with `subtractRow` for a row without s1 (v = c * s2 at f[base]).
-local function inttSecondSubtract(f: buffer, base: number, w: number, wTop: number): number
-	local flag = 0
-	for pos = 0, 15 do
-		local j = pos * 8
-		local p = base + j
-		local a0 = readf64(f, p)
-		local a1 = readf64(f, p + 128)
-		local a2 = readf64(f, p + 256)
-		local a3 = readf64(f, p + 384)
-		local a4 = readf64(f, p + 512)
-		local a5 = readf64(f, p + 640)
-		local a6 = readf64(f, p + 768)
-		local a7 = readf64(f, p + 896)
-		local a8 = readf64(f, p + 1024)
-		local a9 = readf64(f, p + 1152)
-		local a10 = readf64(f, p + 1280)
-		local a11 = readf64(f, p + 1408)
-		local a12 = readf64(f, p + 1536)
-		local a13 = readf64(f, p + 1664)
-		local a14 = readf64(f, p + 1792)
-		local a15 = readf64(f, p + 1920)
-		local s00, d00, s01, d01 = a0 + a1, a0 - a1, a2 + a3, a2 - a3
-		local c0 = s00 + s01
-		local c1 = d00 * 1221177 + d01 * -557458
-		c1 -= (c1 * QINV + ROUND - ROUND) * Q
-		local c2 = (s00 - s01) * 3201430
-		c2 -= (c2 * QINV + ROUND - ROUND) * Q
-		local c3 = d00 * -2129892 - d01 * -2682288
-		c3 -= (c3 * QINV + ROUND - ROUND) * Q
-		local s10, d10, s11, d11 = a4 + a5, a4 - a5, a6 + a7, a6 - a7
-		local c4 = s10 + s11
-		local c5 = d10 * 1005239 + d11 * -3764867
-		c5 -= (c5 * QINV + ROUND - ROUND) * Q
-		local c6 = (s10 - s11) * 3145678
-		c6 -= (c6 * QINV + ROUND - ROUND) * Q
-		local c7 = d10 * 601683 - d11 * 3542485
-		c7 -= (c7 * QINV + ROUND - ROUND) * Q
-		local s20, d20, s21, d21 = a8 + a9, a8 - a9, a10 + a11, a10 - a11
-		local c8 = s20 + s21
-		local c9 = d20 * -2129892 + d21 * -2682288
-		c9 -= (c9 * QINV + ROUND - ROUND) * Q
-		local c10 = (s20 - s21) * 2883726
-		c10 -= (c10 * QINV + ROUND - ROUND) * Q
-		local c11 = d20 * -557458 - d21 * -1221177
-		c11 -= (c11 * QINV + ROUND - ROUND) * Q
-		local s30, d30, s31, d31 = a12 + a13, a12 - a13, a14 + a15, a14 - a15
-		local c12 = s30 + s31
-		local c13 = d30 * -3542485 + d31 * 601683
-		c13 -= (c13 * QINV + ROUND - ROUND) * Q
-		local c14 = (s30 - s31) * 3201494
-		c14 -= (c14 * QINV + ROUND - ROUND) * Q
-		local c15 = d30 * -1005239 - d31 * 3764867
-		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		do
-			local s0, d0, s1, d1 = c0 + c4, c0 - c4, c8 + c12, c8 - c12
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local r0 = readf64(f, w + j) - 4 * o0
-			writef64(f, w + j, r0)
-			flag = bor(flag, wTop - math.abs(r0))
-			local r4 = readf64(f, w + j + 512) - 4 * o1
-			writef64(f, w + j + 512, r4)
-			flag = bor(flag, wTop - math.abs(r4))
-			local r8 = readf64(f, w + j + 1024) - 4 * o2
-			writef64(f, w + j + 1024, r8)
-			flag = bor(flag, wTop - math.abs(r8))
-			local r12 = readf64(f, w + j + 1536) - 4 * o3
-			writef64(f, w + j + 1536, r12)
-			flag = bor(flag, wTop - math.abs(r12))
-		end
-		do
-			local s0, d0, s1, d1 = c1 + c5, c1 - c5, c9 + c13, c9 - c13
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local r1 = readf64(f, w + j + 128) - 4 * o0
-			writef64(f, w + j + 128, r1)
-			flag = bor(flag, wTop - math.abs(r1))
-			local r5 = readf64(f, w + j + 640) - 4 * o1
-			writef64(f, w + j + 640, r5)
-			flag = bor(flag, wTop - math.abs(r5))
-			local r9 = readf64(f, w + j + 1152) - 4 * o2
-			writef64(f, w + j + 1152, r9)
-			flag = bor(flag, wTop - math.abs(r9))
-			local r13 = readf64(f, w + j + 1664) - 4 * o3
-			writef64(f, w + j + 1664, r13)
-			flag = bor(flag, wTop - math.abs(r13))
-		end
-		do
-			local s0, d0, s1, d1 = c2 + c6, c2 - c6, c10 + c14, c10 - c14
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local r2 = readf64(f, w + j + 256) - 4 * o0
-			writef64(f, w + j + 256, r2)
-			flag = bor(flag, wTop - math.abs(r2))
-			local r6 = readf64(f, w + j + 768) - 4 * o1
-			writef64(f, w + j + 768, r6)
-			flag = bor(flag, wTop - math.abs(r6))
-			local r10 = readf64(f, w + j + 1280) - 4 * o2
-			writef64(f, w + j + 1280, r10)
-			flag = bor(flag, wTop - math.abs(r10))
-			local r14 = readf64(f, w + j + 1792) - 4 * o3
-			writef64(f, w + j + 1792, r14)
-			flag = bor(flag, wTop - math.abs(r14))
-		end
-		do
-			local s0, d0, s1, d1 = c3 + c7, c3 - c7, c11 + c15, c11 - c15
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			local r3 = readf64(f, w + j + 384) - 4 * o0
-			writef64(f, w + j + 384, r3)
-			flag = bor(flag, wTop - math.abs(r3))
-			local r7 = readf64(f, w + j + 896) - 4 * o1
-			writef64(f, w + j + 896, r7)
-			flag = bor(flag, wTop - math.abs(r7))
-			local r11 = readf64(f, w + j + 1408) - 4 * o2
-			writef64(f, w + j + 1408, r11)
-			flag = bor(flag, wTop - math.abs(r11))
-			local r15 = readf64(f, w + j + 1920) - 4 * o3
-			writef64(f, w + j + 1920, r15)
-			flag = bor(flag, wTop - math.abs(r15))
-		end
-	end
-	return flag
-end
-
--- Fuses `inttSecond` with `hintRow` (MakeHint) for v = c * t0 at f[base] and the values left at f[w].
--- Writes a bit a coefficient to f[at], 32 bytes. Returns a negative 32-bit flag when any |c t0| >= gamma2.
-local function inttSecondHint(f: buffer, base: number, w: number, at: number, gamma2: number): number
-	local flag, htop, hlimit = 0, gamma2 - 1, 4 * gamma2
-	local h0, h1, h2, h3, h4, h5, h6, h7 = 0, 0, 0, 0, 0, 0, 0, 0
-	for pos = 0, 15 do
-		local j = pos * 8
-		local p = base + j
-		local a0 = readf64(f, p)
-		local a1 = readf64(f, p + 128)
-		local a2 = readf64(f, p + 256)
-		local a3 = readf64(f, p + 384)
-		local a4 = readf64(f, p + 512)
-		local a5 = readf64(f, p + 640)
-		local a6 = readf64(f, p + 768)
-		local a7 = readf64(f, p + 896)
-		local a8 = readf64(f, p + 1024)
-		local a9 = readf64(f, p + 1152)
-		local a10 = readf64(f, p + 1280)
-		local a11 = readf64(f, p + 1408)
-		local a12 = readf64(f, p + 1536)
-		local a13 = readf64(f, p + 1664)
-		local a14 = readf64(f, p + 1792)
-		local a15 = readf64(f, p + 1920)
-		local s00, d00, s01, d01 = a0 + a1, a0 - a1, a2 + a3, a2 - a3
-		local c0 = s00 + s01
-		local c1 = d00 * 1221177 + d01 * -557458
-		c1 -= (c1 * QINV + ROUND - ROUND) * Q
-		local c2 = (s00 - s01) * 3201430
-		c2 -= (c2 * QINV + ROUND - ROUND) * Q
-		local c3 = d00 * -2129892 - d01 * -2682288
-		c3 -= (c3 * QINV + ROUND - ROUND) * Q
-		local s10, d10, s11, d11 = a4 + a5, a4 - a5, a6 + a7, a6 - a7
-		local c4 = s10 + s11
-		local c5 = d10 * 1005239 + d11 * -3764867
-		c5 -= (c5 * QINV + ROUND - ROUND) * Q
-		local c6 = (s10 - s11) * 3145678
-		c6 -= (c6 * QINV + ROUND - ROUND) * Q
-		local c7 = d10 * 601683 - d11 * 3542485
-		c7 -= (c7 * QINV + ROUND - ROUND) * Q
-		local s20, d20, s21, d21 = a8 + a9, a8 - a9, a10 + a11, a10 - a11
-		local c8 = s20 + s21
-		local c9 = d20 * -2129892 + d21 * -2682288
-		c9 -= (c9 * QINV + ROUND - ROUND) * Q
-		local c10 = (s20 - s21) * 2883726
-		c10 -= (c10 * QINV + ROUND - ROUND) * Q
-		local c11 = d20 * -557458 - d21 * -1221177
-		c11 -= (c11 * QINV + ROUND - ROUND) * Q
-		local s30, d30, s31, d31 = a12 + a13, a12 - a13, a14 + a15, a14 - a15
-		local c12 = s30 + s31
-		local c13 = d30 * -3542485 + d31 * 601683
-		c13 -= (c13 * QINV + ROUND - ROUND) * Q
-		local c14 = (s30 - s31) * 3201494
-		c14 -= (c14 * QINV + ROUND - ROUND) * Q
-		local c15 = d30 * -1005239 - d31 * 3764867
-		c15 -= (c15 * QINV + ROUND - ROUND) * Q
-		do
-			local s0, d0, s1, d1 = c0 + c4, c0 - c4, c8 + c12, c8 - c12
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			h0 = bor(h0, lshift(rshift(hlimit - math.abs(readf64(f, w + j) + 4 * o0), 31), pos))
-			flag = bor(flag, htop - math.abs(o0))
-			h2 = bor(h2, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 512) + 4 * o1), 31), pos))
-			flag = bor(flag, htop - math.abs(o1))
-			h4 = bor(h4, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1024) + 4 * o2), 31), pos))
-			flag = bor(flag, htop - math.abs(o2))
-			h6 = bor(h6, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1536) + 4 * o3), 31), pos))
-			flag = bor(flag, htop - math.abs(o3))
-		end
-		do
-			local s0, d0, s1, d1 = c1 + c5, c1 - c5, c9 + c13, c9 - c13
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			h0 = bor(h0, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 128) + 4 * o0), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o0))
-			h2 = bor(h2, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 640) + 4 * o1), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o1))
-			h4 = bor(h4, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1152) + 4 * o2), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o2))
-			h6 = bor(h6, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1664) + 4 * o3), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o3))
-		end
-		do
-			local s0, d0, s1, d1 = c2 + c6, c2 - c6, c10 + c14, c10 - c14
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			h1 = bor(h1, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 256) + 4 * o0), 31), pos))
-			flag = bor(flag, htop - math.abs(o0))
-			h3 = bor(h3, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 768) + 4 * o1), 31), pos))
-			flag = bor(flag, htop - math.abs(o1))
-			h5 = bor(h5, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1280) + 4 * o2), 31), pos))
-			flag = bor(flag, htop - math.abs(o2))
-			h7 = bor(h7, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1792) + 4 * o3), 31), pos))
-			flag = bor(flag, htop - math.abs(o3))
-		end
-		do
-			local s0, d0, s1, d1 = c3 + c7, c3 - c7, c11 + c15, c11 - c15
-			local k1, k2 = (d0 + d1) * 3389843, (d0 - d1) * 32744
-			local o0 = (s0 + s1) * -32736
-			o0 -= (o0 * QINV + ROUND - ROUND) * Q
-			local o1 = k1 + k2
-			o1 -= (o1 * QINV + ROUND - ROUND) * Q
-			local o2 = (s0 - s1) * 46690
-			o2 -= (o2 * QINV + ROUND - ROUND) * Q
-			local o3 = k1 - k2
-			o3 -= (o3 * QINV + ROUND - ROUND) * Q
-			h1 = bor(h1, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 384) + 4 * o0), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o0))
-			h3 = bor(h3, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 896) + 4 * o1), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o1))
-			h5 = bor(h5, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1408) + 4 * o2), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o2))
-			h7 = bor(h7, lshift(rshift(hlimit - math.abs(readf64(f, w + j + 1920) + 4 * o3), 31), pos + 16))
-			flag = bor(flag, htop - math.abs(o3))
-		end
-	end
-	writeu32(f, at, h0)
-	writeu32(f, at + 4, h1)
-	writeu32(f, at + 8, h2)
-	writeu32(f, at + 12, h3)
-	writeu32(f, at + 16, h4)
-	writeu32(f, at + 20, h5)
-	writeu32(f, at + 24, h6)
-	writeu32(f, at + 28, h7)
-	return flag
 end
 
 -- Inputs below 2^49 in magnitude, outputs reduced to [-4190208, 4190208].
@@ -2574,6 +2060,194 @@ local function power2Round(f: buffer, a: number, b: number, pk: buffer, p: numbe
 	end
 end
 
+-- With v = c * (s1 + 1024 s2) at f[product]: z = y + c * s1 at f[z], and the low parts at f[w],
+-- as `decompose` left them, minus 4 c * s2. Both products have magnitude at most beta, below
+-- 512, so rounding v / 256 to a multiple of 4 gives 4 c * s2 exactly. Returns a flag that is
+-- negative as a 32-bit integer when a |z| is above zTop or a result at f[w] above wTop.
+local function splitRow(f: buffer, product: number, y: number, z: number, w: number, zTop: number, wTop: number): number
+	local flag = 0
+	for o = 0, 1984, 64 do
+		local a, b, d, e = product + o, y + o, z + o, w + o
+		do
+			local v = readf64(f, a)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b) + (v - high * 256)
+			local second = readf64(f, e) - high
+			writef64(f, d, first)
+			writef64(f, e, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 8)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 8) + (v - high * 256)
+			local second = readf64(f, e + 8) - high
+			writef64(f, d + 8, first)
+			writef64(f, e + 8, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 16)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 16) + (v - high * 256)
+			local second = readf64(f, e + 16) - high
+			writef64(f, d + 16, first)
+			writef64(f, e + 16, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 24)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 24) + (v - high * 256)
+			local second = readf64(f, e + 24) - high
+			writef64(f, d + 24, first)
+			writef64(f, e + 24, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 32)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 32) + (v - high * 256)
+			local second = readf64(f, e + 32) - high
+			writef64(f, d + 32, first)
+			writef64(f, e + 32, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 40)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 40) + (v - high * 256)
+			local second = readf64(f, e + 40) - high
+			writef64(f, d + 40, first)
+			writef64(f, e + 40, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 48)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 48) + (v - high * 256)
+			local second = readf64(f, e + 48) - high
+			writef64(f, d + 48, first)
+			writef64(f, e + 48, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+		do
+			local v = readf64(f, a + 56)
+			local high = v * 0.00390625 + ROUND4 - ROUND4
+			local first = readf64(f, b + 56) + (v - high * 256)
+			local second = readf64(f, e + 56) - high
+			writef64(f, d + 56, first)
+			writef64(f, e + 56, second)
+			flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))
+		end
+	end
+	return flag
+end
+
+-- The same for a row that has no s1, so v = c * s2.
+local function subtractRow(f: buffer, product: number, w: number, wTop: number): number
+	local flag = 0
+	for o = 0, 1984, 64 do
+		local a, e = product + o, w + o
+		do
+			local second = readf64(f, e) - 4 * readf64(f, a)
+			writef64(f, e, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 8) - 4 * readf64(f, a + 8)
+			writef64(f, e + 8, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 16) - 4 * readf64(f, a + 16)
+			writef64(f, e + 16, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 24) - 4 * readf64(f, a + 24)
+			writef64(f, e + 24, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 32) - 4 * readf64(f, a + 32)
+			writef64(f, e + 32, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 40) - 4 * readf64(f, a + 40)
+			writef64(f, e + 40, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 48) - 4 * readf64(f, a + 48)
+			writef64(f, e + 48, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+		do
+			local second = readf64(f, e + 56) - 4 * readf64(f, a + 56)
+			writef64(f, e + 56, second)
+			flag = bor(flag, wTop - math.abs(second))
+		end
+	end
+	return flag
+end
+
+-- MakeHint for one row, from c * t0 at f[product] and the values `splitRow` left at f[w]. For an
+-- accepted attempt those are 4 r0 - (r1 ~= 0) with r0 = LowBits(w - c s2) and r1 its high part.
+-- Adding c t0 changes the high part exactly when the sum leaves (-gamma2, gamma2], or, for high
+-- part 0, [-gamma2, gamma2]: when |4 (r0 + c t0) - (r1 ~= 0)| is above 4 gamma2. Writes a bit a
+-- coefficient to f[at], 32 bytes. Returns a flag that is negative as a 32-bit integer when a
+-- |c t0| is gamma2 or more.
+local function hintRow(f: buffer, product: number, w: number, at: number, gamma2: number): number
+	local flag, top, limit = 0, gamma2 - 1, 4 * gamma2
+	for g = 0, 31 do
+		local a, e = product + g * 64, w + g * 64
+		local t0 = readf64(f, a)
+		local h0 = rshift(limit - math.abs(readf64(f, e) + 4 * t0), 31)
+		local t1 = readf64(f, a + 8)
+		local h1 = rshift(limit - math.abs(readf64(f, e + 8) + 4 * t1), 31)
+		local t2 = readf64(f, a + 16)
+		local h2 = rshift(limit - math.abs(readf64(f, e + 16) + 4 * t2), 31)
+		local t3 = readf64(f, a + 24)
+		local h3 = rshift(limit - math.abs(readf64(f, e + 24) + 4 * t3), 31)
+		local t4 = readf64(f, a + 32)
+		local h4 = rshift(limit - math.abs(readf64(f, e + 32) + 4 * t4), 31)
+		local t5 = readf64(f, a + 40)
+		local h5 = rshift(limit - math.abs(readf64(f, e + 40) + 4 * t5), 31)
+		local t6 = readf64(f, a + 48)
+		local h6 = rshift(limit - math.abs(readf64(f, e + 48) + 4 * t6), 31)
+		local t7 = readf64(f, a + 56)
+		local h7 = rshift(limit - math.abs(readf64(f, e + 56) + 4 * t7), 31)
+		flag = bor(
+			flag,
+			top - math.abs(t0),
+			top - math.abs(t1),
+			top - math.abs(t2),
+			top - math.abs(t3),
+			top - math.abs(t4),
+			top - math.abs(t5),
+			top - math.abs(t6),
+			top - math.abs(t7)
+		)
+		writeu8(
+			f,
+			at + g,
+			bor(
+				h0,
+				lshift(h1, 1),
+				lshift(h2, 2),
+				lshift(h3, 3),
+				lshift(h4, 4),
+				lshift(h5, 5),
+				lshift(h6, 6),
+				lshift(h7, 7)
+			)
+		)
+	end
+	return flag
+end
+
 -- The accepted nibbles of the 512 bytes, for eta = 2: those below 15. Writes 128 words
 -- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
@@ -2843,13 +2517,18 @@ end
 -- The swaps of Algorithm 29 for the positions at f[positions], a byte each, into the polynomial at
 -- f[base], which they may overlap. 256 coefficients of 0, 1 and -1 are held as a bit that says a
 -- coefficient is set, in n0 to n7, and one that says it is negative, in s0 to s7. Step i moves c_j
--- to c_i and puts the new sign at c_j. Split into three ranges (0..tau-33, tau-32..31, 32..tau-1)
--- so neither the sign-word switch nor the destination word (n6 vs n7) branches inside the loops.
+-- to c_i and puts the new sign at c_j. Every step reads and writes all 16 words, with a mask that
+-- is empty in all but the pair holding c_j. c_i is still zero then, so what c_j held is just
+-- added to it, and nothing is when i = j. Its word follows from i, which is the loop counter:
+-- the seventh or eighth, as i is at least 196.
 local function place(f: buffer, base: number, positions: number, tau: number, low: number, high: number)
 	local n0, n1, n2, n3, n4, n5, n6, n7 = 0, 0, 0, 0, 0, 0, 0, 0
 	local s0, s1, s2, s3, s4, s5, s6, s7 = 0, 0, 0, 0, 0, 0, 0, 0
 	local signs = low
-	for step = 0, tau - 33 do
+	for step = 0, tau - 1 do
+		if step == 32 then
+			signs = high
+		end
 		local negative = arshift(lshift(signs, 31), 31)
 		signs = rshift(signs, 1)
 		local j = readu8(f, positions + step)
@@ -2895,113 +2574,15 @@ local function place(f: buffer, base: number, positions: number, tau: number, lo
 		minus = bor(minus, band(s7, m))
 		n7 = bor(n7, m)
 		s7 = bxor(s7, band(bxor(s7, negative), m))
-		local slot = band(256 - tau + step, 31)
+		local i = 256 - tau + step
+		local slot = band(i, 31)
 		held = lshift(rshift(held, band(j, 31)), slot)
 		minus = lshift(rshift(minus, band(j, 31)), slot)
-		n6, s6 = bor(n6, held), bor(s6, minus)
-	end
-	for step = tau - 32, 31 do
-		local negative = arshift(lshift(signs, 31), 31)
-		signs = rshift(signs, 1)
-		local j = readu8(f, positions + step)
-		local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))
-		local m, held, minus = 0, 0, 0
-		m = band(arshift(lshift(sel, 31), 31), spot)
-		held = bor(held, band(n0, m))
-		minus = bor(minus, band(s0, m))
-		n0 = bor(n0, m)
-		s0 = bxor(s0, band(bxor(s0, negative), m))
-		m = band(arshift(lshift(sel, 30), 31), spot)
-		held = bor(held, band(n1, m))
-		minus = bor(minus, band(s1, m))
-		n1 = bor(n1, m)
-		s1 = bxor(s1, band(bxor(s1, negative), m))
-		m = band(arshift(lshift(sel, 29), 31), spot)
-		held = bor(held, band(n2, m))
-		minus = bor(minus, band(s2, m))
-		n2 = bor(n2, m)
-		s2 = bxor(s2, band(bxor(s2, negative), m))
-		m = band(arshift(lshift(sel, 28), 31), spot)
-		held = bor(held, band(n3, m))
-		minus = bor(minus, band(s3, m))
-		n3 = bor(n3, m)
-		s3 = bxor(s3, band(bxor(s3, negative), m))
-		m = band(arshift(lshift(sel, 27), 31), spot)
-		held = bor(held, band(n4, m))
-		minus = bor(minus, band(s4, m))
-		n4 = bor(n4, m)
-		s4 = bxor(s4, band(bxor(s4, negative), m))
-		m = band(arshift(lshift(sel, 26), 31), spot)
-		held = bor(held, band(n5, m))
-		minus = bor(minus, band(s5, m))
-		n5 = bor(n5, m)
-		s5 = bxor(s5, band(bxor(s5, negative), m))
-		m = band(arshift(lshift(sel, 25), 31), spot)
-		held = bor(held, band(n6, m))
-		minus = bor(minus, band(s6, m))
-		n6 = bor(n6, m)
-		s6 = bxor(s6, band(bxor(s6, negative), m))
-		m = band(arshift(lshift(sel, 24), 31), spot)
-		held = bor(held, band(n7, m))
-		minus = bor(minus, band(s7, m))
-		n7 = bor(n7, m)
-		s7 = bxor(s7, band(bxor(s7, negative), m))
-		local slot = band(256 - tau + step, 31)
-		held = lshift(rshift(held, band(j, 31)), slot)
-		minus = lshift(rshift(minus, band(j, 31)), slot)
-		n7, s7 = bor(n7, held), bor(s7, minus)
-	end
-	signs = high
-	for step = 32, tau - 1 do
-		local negative = arshift(lshift(signs, 31), 31)
-		signs = rshift(signs, 1)
-		local j = readu8(f, positions + step)
-		local spot, sel = lshift(1, band(j, 31)), lshift(1, rshift(j, 5))
-		local m, held, minus = 0, 0, 0
-		m = band(arshift(lshift(sel, 31), 31), spot)
-		held = bor(held, band(n0, m))
-		minus = bor(minus, band(s0, m))
-		n0 = bor(n0, m)
-		s0 = bxor(s0, band(bxor(s0, negative), m))
-		m = band(arshift(lshift(sel, 30), 31), spot)
-		held = bor(held, band(n1, m))
-		minus = bor(minus, band(s1, m))
-		n1 = bor(n1, m)
-		s1 = bxor(s1, band(bxor(s1, negative), m))
-		m = band(arshift(lshift(sel, 29), 31), spot)
-		held = bor(held, band(n2, m))
-		minus = bor(minus, band(s2, m))
-		n2 = bor(n2, m)
-		s2 = bxor(s2, band(bxor(s2, negative), m))
-		m = band(arshift(lshift(sel, 28), 31), spot)
-		held = bor(held, band(n3, m))
-		minus = bor(minus, band(s3, m))
-		n3 = bor(n3, m)
-		s3 = bxor(s3, band(bxor(s3, negative), m))
-		m = band(arshift(lshift(sel, 27), 31), spot)
-		held = bor(held, band(n4, m))
-		minus = bor(minus, band(s4, m))
-		n4 = bor(n4, m)
-		s4 = bxor(s4, band(bxor(s4, negative), m))
-		m = band(arshift(lshift(sel, 26), 31), spot)
-		held = bor(held, band(n5, m))
-		minus = bor(minus, band(s5, m))
-		n5 = bor(n5, m)
-		s5 = bxor(s5, band(bxor(s5, negative), m))
-		m = band(arshift(lshift(sel, 25), 31), spot)
-		held = bor(held, band(n6, m))
-		minus = bor(minus, band(s6, m))
-		n6 = bor(n6, m)
-		s6 = bxor(s6, band(bxor(s6, negative), m))
-		m = band(arshift(lshift(sel, 24), 31), spot)
-		held = bor(held, band(n7, m))
-		minus = bor(minus, band(s7, m))
-		n7 = bor(n7, m)
-		s7 = bxor(s7, band(bxor(s7, negative), m))
-		local slot = band(256 - tau + step, 31)
-		held = lshift(rshift(held, band(j, 31)), slot)
-		minus = lshift(rshift(minus, band(j, 31)), slot)
-		n7, s7 = bor(n7, held), bor(s7, minus)
+		if i < 224 then
+			n6, s6 = bor(n6, held), bor(s6, minus)
+		else
+			n7, s7 = bor(n7, held), bor(s7, minus)
+		end
 	end
 	writeu32(f, base, n0)
 	writeu32(f, base + 4, s0)
@@ -3043,701 +2624,124 @@ local function place(f: buffer, base: number, positions: number, tau: number, lo
 	end
 end
 
--- Moves the first 32 flagged words among the 128 at f[base] to the front, in order.
--- Fuses stages 1, 2 and 4 in one backward pass over 8-word chunks with 7 carry words,
--- runs stages 8 and 16 inline, and fuses stages 32 and 64 into one 32-word pass.
--- Returns the first 32 flags of the result.
-local function settle128(f: buffer, base: number): number
-	local flagsAt = base + 512
+-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64
+-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are
+-- complete, so each stage skips the words that can no longer reach them. Returns the first 32
+-- flags of the result: bit i tells whether more than i words were flagged.
+local function settle(f: buffer, base: number, count: number, needed: number): number
+	local flagsAt = base + 4 * count
 	local m0 = readu32(f, flagsAt)
 	local m1 = readu32(f, flagsAt + 4)
 	local m2 = readu32(f, flagsAt + 8)
 	local m3 = readu32(f, flagsAt + 12)
+	-- Bit i of k: whether flag i - 1 is clear.
 	local k0 = lshift(bnot(m0), 1)
 	local k1 = bor(lshift(bnot(m1), 1), rshift(bnot(m0), 31))
 	local k2 = bor(lshift(bnot(m2), 1), rshift(bnot(m1), 31))
 	local k3 = bor(lshift(bnot(m3), 1), rshift(bnot(m2), 31))
-	local p0, p1, p2, p3, v0, v1, v2, v3 = 0, 0, 0, 0, 0, 0, 0, 0
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d1_0, d1_1, d1_2, d1_3 =
-		bor(rshift(v0, 1), lshift(v1, 31)),
-		bor(rshift(v1, 1), lshift(v2, 31)),
-		bor(rshift(v2, 1), lshift(v3, 31)),
-		rshift(v3, 1)
-	m0 = bor(bxor(m0, v0), d1_0)
-	m1 = bor(bxor(m1, v1), d1_1)
-	m2 = bor(bxor(m2, v2), d1_2)
-	m3 = bor(bxor(m3, v3), d1_3)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	k2 = band(k2, bnot(p2))
-	k3 = band(k3, bnot(p3))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d2_0, d2_1, d2_2, d2_3 =
-		bor(rshift(v0, 2), lshift(v1, 30)),
-		bor(rshift(v1, 2), lshift(v2, 30)),
-		bor(rshift(v2, 2), lshift(v3, 30)),
-		rshift(v3, 2)
-	m0 = bor(bxor(m0, v0), d2_0)
-	m1 = bor(bxor(m1, v1), d2_1)
-	m2 = bor(bxor(m2, v2), d2_2)
-	m3 = bor(bxor(m3, v3), d2_3)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	k2 = band(k2, bnot(p2))
-	k3 = band(k3, bnot(p3))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d4_0, d4_1, d4_2, d4_3 =
-		bor(rshift(v0, 4), lshift(v1, 28)),
-		bor(rshift(v1, 4), lshift(v2, 28)),
-		bor(rshift(v2, 4), lshift(v3, 28)),
-		rshift(v3, 4)
-	m0 = bor(bxor(m0, v0), d4_0)
-	m1 = bor(bxor(m1, v1), d4_1)
-	m2 = bor(bxor(m2, v2), d4_2)
-	m3 = bor(bxor(m3, v3), d4_3)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	k2 = band(k2, bnot(p2))
-	k3 = band(k3, bnot(p3))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d8_0, d8_1, d8_2, d8_3 =
-		bor(rshift(v0, 8), lshift(v1, 24)),
-		bor(rshift(v1, 8), lshift(v2, 24)),
-		bor(rshift(v2, 8), lshift(v3, 24)),
-		rshift(v3, 8)
-	m0 = bor(bxor(m0, v0), d8_0)
-	m1 = bor(bxor(m1, v1), d8_1)
-	m2 = bor(bxor(m2, v2), d8_2)
-	m3 = bor(bxor(m3, v3), d8_3)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	k2 = band(k2, bnot(p2))
-	k3 = band(k3, bnot(p3))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d16_0, d16_1, d16_2, d16_3 =
-		bor(rshift(v0, 16), lshift(v1, 16)),
-		bor(rshift(v1, 16), lshift(v2, 16)),
-		bor(rshift(v2, 16), lshift(v3, 16)),
-		rshift(v3, 16)
-	m0 = bor(bxor(m0, v0), d16_0)
-	m1 = bor(bxor(m1, v1), d16_1)
-	m2 = bor(bxor(m2, v2), d16_2)
-	m3 = bor(bxor(m3, v3), d16_3)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	k2 = band(k2, bnot(p2))
-	k3 = band(k3, bnot(p3))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d32_0, d32_2 = v1, v3
-	m0, m1, m2, m3 = bor(bxor(m0, v0), v1), bor(bxor(m1, v1), v2), bor(bxor(m2, v2), v3), bxor(m3, v3)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	k2 = band(k2, bnot(p2))
-	k3 = band(k3, bnot(p3))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	p2 = bxor(k2, lshift(k2, 1))
-	p2 = bxor(p2, lshift(p2, 2))
-	p2 = bxor(p2, lshift(p2, 4))
-	p2 = bxor(p2, lshift(p2, 8))
-	p2 = bxor(p2, lshift(p2, 16))
-	p2 = bxor(p2, arshift(p1, 31))
-	p3 = bxor(k3, lshift(k3, 1))
-	p3 = bxor(p3, lshift(p3, 2))
-	p3 = bxor(p3, lshift(p3, 4))
-	p3 = bxor(p3, lshift(p3, 8))
-	p3 = bxor(p3, lshift(p3, 16))
-	p3 = bxor(p3, arshift(p2, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	v2 = band(p2, m2)
-	v3 = band(p3, m3)
-	local d64_0 = v2
-	m0 = bor(bxor(m0, v0), v2)
-	local c1_0, c2_0, c2_1, c4_0, c4_1, c4_2, c4_3 = 0, 0, 0, 0, 0, 0, 0
-	for chunk = 3, 0, -1 do
-		local m1w = if chunk == 3 then d1_3 elseif chunk == 2 then d1_2 elseif chunk == 1 then d1_1 else d1_0
-		local m2w = if chunk == 3 then d2_3 elseif chunk == 2 then d2_2 elseif chunk == 1 then d2_1 else d2_0
-		local m4w = if chunk == 3 then d4_3 elseif chunk == 2 then d4_2 elseif chunk == 1 then d4_1 else d4_0
-		for sub = 3, 0, -1 do
-			local s = sub * 8
-			local b1, b2, b4 = rshift(m1w, s), rshift(m2w, s), rshift(m4w, s)
-			local at = base + (chunk * 32 + s) * 4
-			local w0, w1, w2, w3 = readu32(f, at), readu32(f, at + 4), readu32(f, at + 8), readu32(f, at + 12)
-			local w4, w5, w6, w7 = readu32(f, at + 16), readu32(f, at + 20), readu32(f, at + 24), readu32(f, at + 28)
-			local n1_0 = w0
-			w0 = bxor(w0, band(bxor(w0, w1), arshift(lshift(b1, 31), 31)))
-			w1 = bxor(w1, band(bxor(w1, w2), arshift(lshift(b1, 30), 31)))
-			w2 = bxor(w2, band(bxor(w2, w3), arshift(lshift(b1, 29), 31)))
-			w3 = bxor(w3, band(bxor(w3, w4), arshift(lshift(b1, 28), 31)))
-			w4 = bxor(w4, band(bxor(w4, w5), arshift(lshift(b1, 27), 31)))
-			w5 = bxor(w5, band(bxor(w5, w6), arshift(lshift(b1, 26), 31)))
-			w6 = bxor(w6, band(bxor(w6, w7), arshift(lshift(b1, 25), 31)))
-			w7 = bxor(w7, band(bxor(w7, c1_0), arshift(lshift(b1, 24), 31)))
-			c1_0 = n1_0
-			local n2_0, n2_1 = w0, w1
-			w0 = bxor(w0, band(bxor(w0, w2), arshift(lshift(b2, 31), 31)))
-			w1 = bxor(w1, band(bxor(w1, w3), arshift(lshift(b2, 30), 31)))
-			w2 = bxor(w2, band(bxor(w2, w4), arshift(lshift(b2, 29), 31)))
-			w3 = bxor(w3, band(bxor(w3, w5), arshift(lshift(b2, 28), 31)))
-			w4 = bxor(w4, band(bxor(w4, w6), arshift(lshift(b2, 27), 31)))
-			w5 = bxor(w5, band(bxor(w5, w7), arshift(lshift(b2, 26), 31)))
-			w6 = bxor(w6, band(bxor(w6, c2_0), arshift(lshift(b2, 25), 31)))
-			w7 = bxor(w7, band(bxor(w7, c2_1), arshift(lshift(b2, 24), 31)))
-			c2_0, c2_1 = n2_0, n2_1
-			local n4_0, n4_1, n4_2, n4_3 = w0, w1, w2, w3
-			w0 = bxor(w0, band(bxor(w0, w4), arshift(lshift(b4, 31), 31)))
-			w1 = bxor(w1, band(bxor(w1, w5), arshift(lshift(b4, 30), 31)))
-			w2 = bxor(w2, band(bxor(w2, w6), arshift(lshift(b4, 29), 31)))
-			w3 = bxor(w3, band(bxor(w3, w7), arshift(lshift(b4, 28), 31)))
-			w4 = bxor(w4, band(bxor(w4, c4_0), arshift(lshift(b4, 27), 31)))
-			w5 = bxor(w5, band(bxor(w5, c4_1), arshift(lshift(b4, 26), 31)))
-			w6 = bxor(w6, band(bxor(w6, c4_2), arshift(lshift(b4, 25), 31)))
-			w7 = bxor(w7, band(bxor(w7, c4_3), arshift(lshift(b4, 24), 31)))
-			c4_0, c4_1, c4_2, c4_3 = n4_0, n4_1, n4_2, n4_3
-			writeu32(f, at, w0)
-			writeu32(f, at + 4, w1)
-			writeu32(f, at + 8, w2)
-			writeu32(f, at + 12, w3)
-			writeu32(f, at + 16, w4)
-			writeu32(f, at + 20, w5)
-			writeu32(f, at + 24, w6)
-			writeu32(f, at + 28, w7)
+	local step = 1
+	while step < count do
+		-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i.
+		local p0 = bxor(k0, lshift(k0, 1))
+		p0 = bxor(p0, lshift(p0, 2))
+		p0 = bxor(p0, lshift(p0, 4))
+		p0 = bxor(p0, lshift(p0, 8))
+		p0 = bxor(p0, lshift(p0, 16))
+		local p1 = bxor(k1, lshift(k1, 1))
+		p1 = bxor(p1, lshift(p1, 2))
+		p1 = bxor(p1, lshift(p1, 4))
+		p1 = bxor(p1, lshift(p1, 8))
+		p1 = bxor(p1, lshift(p1, 16))
+		p1 = bxor(p1, arshift(p0, 31))
+		local p2 = bxor(k2, lshift(k2, 1))
+		p2 = bxor(p2, lshift(p2, 2))
+		p2 = bxor(p2, lshift(p2, 4))
+		p2 = bxor(p2, lshift(p2, 8))
+		p2 = bxor(p2, lshift(p2, 16))
+		p2 = bxor(p2, arshift(p1, 31))
+		local p3 = bxor(k3, lshift(k3, 1))
+		p3 = bxor(p3, lshift(p3, 2))
+		p3 = bxor(p3, lshift(p3, 4))
+		p3 = bxor(p3, lshift(p3, 8))
+		p3 = bxor(p3, lshift(p3, 16))
+		p3 = bxor(p3, arshift(p2, 31))
+		local v0 = band(p0, m0)
+		local v1 = band(p1, m1)
+		local v2 = band(p2, m2)
+		local v3 = band(p3, m3)
+		-- Bit i of d: whether word i takes word i + step.
+		local d0, d1, d2, d3
+		if step < 32 then
+			local back = 32 - step
+			d0 = bor(rshift(v0, step), lshift(v1, back))
+			d1 = bor(rshift(v1, step), lshift(v2, back))
+			d2 = bor(rshift(v2, step), lshift(v3, back))
+			d3 = rshift(v3, step)
+		elseif step == 32 then
+			d0, d1, d2, d3 = v1, v2, v3, 0
+		else
+			d0, d1, d2, d3 = v2, v3, 0, 0
 		end
-	end
-	writeu32(f, flagsAt, d8_0)
-	writeu32(f, flagsAt + 4, d8_1)
-	writeu32(f, flagsAt + 8, d8_2)
-	writeu32(f, flagsAt + 12, d8_3)
-	for at = 0, 476, 32 do
-		local to = base + at
-		local d = readu8(f, flagsAt + rshift(at, 5))
-		do
-			local here = readu32(f, to)
-			local take = arshift(lshift(d, 31), 31)
-			writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 32)), take)))
+		m0 = bor(bxor(m0, v0), d0)
+		m1 = bor(bxor(m1, v1), d1)
+		m2 = bor(bxor(m2, v2), d2)
+		m3 = bor(bxor(m3, v3), d3)
+		k0 = band(k0, bnot(p0))
+		k1 = band(k1, bnot(p1))
+		k2 = band(k2, bnot(p2))
+		k3 = band(k3, bnot(p3))
+		writeu32(f, flagsAt, d0)
+		writeu32(f, flagsAt + 4, d1)
+		writeu32(f, flagsAt + 8, d2)
+		writeu32(f, flagsAt + 12, d3)
+		local ahead = 4 * step
+		local stop = 4 * math.min(count - step, count - 2 * step + needed)
+		for at = 0, stop - 1, 32 do
+			local to = base + at
+			local from = to + ahead
+			local d = readu8(f, flagsAt + rshift(at, 5))
+			do
+				local here = readu32(f, to)
+				local take = arshift(lshift(d, 31), 31)
+				writeu32(f, to, bxor(here, band(bxor(here, readu32(f, from)), take)))
+			end
+			do
+				local here = readu32(f, to + 4)
+				local take = arshift(lshift(d, 30), 31)
+				writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, from + 4)), take)))
+			end
+			do
+				local here = readu32(f, to + 8)
+				local take = arshift(lshift(d, 29), 31)
+				writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, from + 8)), take)))
+			end
+			do
+				local here = readu32(f, to + 12)
+				local take = arshift(lshift(d, 28), 31)
+				writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, from + 12)), take)))
+			end
+			do
+				local here = readu32(f, to + 16)
+				local take = arshift(lshift(d, 27), 31)
+				writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, from + 16)), take)))
+			end
+			do
+				local here = readu32(f, to + 20)
+				local take = arshift(lshift(d, 26), 31)
+				writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, from + 20)), take)))
+			end
+			do
+				local here = readu32(f, to + 24)
+				local take = arshift(lshift(d, 25), 31)
+				writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, from + 24)), take)))
+			end
+			do
+				local here = readu32(f, to + 28)
+				local take = arshift(lshift(d, 24), 31)
+				writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, from + 28)), take)))
+			end
 		end
-		do
-			local here = readu32(f, to + 4)
-			local take = arshift(lshift(d, 30), 31)
-			writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, to + 36)), take)))
-		end
-		do
-			local here = readu32(f, to + 8)
-			local take = arshift(lshift(d, 29), 31)
-			writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, to + 40)), take)))
-		end
-		do
-			local here = readu32(f, to + 12)
-			local take = arshift(lshift(d, 28), 31)
-			writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, to + 44)), take)))
-		end
-		do
-			local here = readu32(f, to + 16)
-			local take = arshift(lshift(d, 27), 31)
-			writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, to + 48)), take)))
-		end
-		do
-			local here = readu32(f, to + 20)
-			local take = arshift(lshift(d, 26), 31)
-			writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, to + 52)), take)))
-		end
-		do
-			local here = readu32(f, to + 24)
-			local take = arshift(lshift(d, 25), 31)
-			writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, to + 56)), take)))
-		end
-		do
-			local here = readu32(f, to + 28)
-			local take = arshift(lshift(d, 24), 31)
-			writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, to + 60)), take)))
-		end
-	end
-	writeu32(f, flagsAt, d16_0)
-	writeu32(f, flagsAt + 4, d16_1)
-	writeu32(f, flagsAt + 8, d16_2)
-	writeu32(f, flagsAt + 12, d16_3)
-	for at = 0, 444, 32 do
-		local to = base + at
-		local d = readu8(f, flagsAt + rshift(at, 5))
-		do
-			local here = readu32(f, to)
-			local take = arshift(lshift(d, 31), 31)
-			writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 64)), take)))
-		end
-		do
-			local here = readu32(f, to + 4)
-			local take = arshift(lshift(d, 30), 31)
-			writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, to + 68)), take)))
-		end
-		do
-			local here = readu32(f, to + 8)
-			local take = arshift(lshift(d, 29), 31)
-			writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, to + 72)), take)))
-		end
-		do
-			local here = readu32(f, to + 12)
-			local take = arshift(lshift(d, 28), 31)
-			writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, to + 76)), take)))
-		end
-		do
-			local here = readu32(f, to + 16)
-			local take = arshift(lshift(d, 27), 31)
-			writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, to + 80)), take)))
-		end
-		do
-			local here = readu32(f, to + 20)
-			local take = arshift(lshift(d, 26), 31)
-			writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, to + 84)), take)))
-		end
-		do
-			local here = readu32(f, to + 24)
-			local take = arshift(lshift(d, 25), 31)
-			writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, to + 88)), take)))
-		end
-		do
-			local here = readu32(f, to + 28)
-			local take = arshift(lshift(d, 24), 31)
-			writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, to + 92)), take)))
-		end
-	end
-	for i = 0, 31 do
-		local to = base + i * 4
-		local a0, a1, a2, a3 = readu32(f, to), readu32(f, to + 128), readu32(f, to + 256), readu32(f, to + 384)
-		a0 = bxor(a0, band(bxor(a0, a1), arshift(lshift(d32_0, 31 - i), 31)))
-		a2 = bxor(a2, band(bxor(a2, a3), arshift(lshift(d32_2, 31 - i), 31)))
-		writeu32(f, to, bxor(a0, band(bxor(a0, a2), arshift(lshift(d64_0, 31 - i), 31))))
-	end
-	return m0
-end
-
--- Moves the first `needed` flagged words among the 64 at f[base] to the front, in order,
--- using two flag words. Returns the first 32 flags of the result.
-local function settle64(f: buffer, base: number, needed: number): number
-	local flagsAt = base + 256
-	local m0, m1 = readu32(f, flagsAt), readu32(f, flagsAt + 4)
-	local k0 = lshift(bnot(m0), 1)
-	local k1 = bor(lshift(bnot(m1), 1), rshift(bnot(m0), 31))
-	local p0, p1, v0, v1 = 0, 0, 0, 0
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	local d1_0, d1_1 = bor(rshift(v0, 1), lshift(v1, 31)), rshift(v1, 1)
-	m0 = bor(bxor(m0, v0), d1_0)
-	m1 = bor(bxor(m1, v1), d1_1)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	local d2_0, d2_1 = bor(rshift(v0, 2), lshift(v1, 30)), rshift(v1, 2)
-	m0 = bor(bxor(m0, v0), d2_0)
-	m1 = bor(bxor(m1, v1), d2_1)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	local d4_0, d4_1 = bor(rshift(v0, 4), lshift(v1, 28)), rshift(v1, 4)
-	m0 = bor(bxor(m0, v0), d4_0)
-	m1 = bor(bxor(m1, v1), d4_1)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	local d8_0, d8_1 = bor(rshift(v0, 8), lshift(v1, 24)), rshift(v1, 8)
-	m0 = bor(bxor(m0, v0), d8_0)
-	m1 = bor(bxor(m1, v1), d8_1)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	local d16_0, d16_1 = bor(rshift(v0, 16), lshift(v1, 16)), rshift(v1, 16)
-	m0 = bor(bxor(m0, v0), d16_0)
-	m1 = bor(bxor(m1, v1), d16_1)
-	k0 = band(k0, bnot(p0))
-	k1 = band(k1, bnot(p1))
-	p0 = bxor(k0, lshift(k0, 1))
-	p0 = bxor(p0, lshift(p0, 2))
-	p0 = bxor(p0, lshift(p0, 4))
-	p0 = bxor(p0, lshift(p0, 8))
-	p0 = bxor(p0, lshift(p0, 16))
-	p1 = bxor(k1, lshift(k1, 1))
-	p1 = bxor(p1, lshift(p1, 2))
-	p1 = bxor(p1, lshift(p1, 4))
-	p1 = bxor(p1, lshift(p1, 8))
-	p1 = bxor(p1, lshift(p1, 16))
-	p1 = bxor(p1, arshift(p0, 31))
-	v0 = band(p0, m0)
-	v1 = band(p1, m1)
-	local d32_0 = v1
-	m0, m1 = bor(bxor(m0, v0), v1), bxor(m1, v1)
-	local c1_0, c2_0, c2_1, c4_0, c4_1, c4_2, c4_3 = 0, 0, 0, 0, 0, 0, 0
-	for chunk = 1, 0, -1 do
-		local m1w = if chunk == 1 then d1_1 else d1_0
-		local m2w = if chunk == 1 then d2_1 else d2_0
-		local m4w = if chunk == 1 then d4_1 else d4_0
-		for sub = 3, 0, -1 do
-			local s = sub * 8
-			local b1, b2, b4 = rshift(m1w, s), rshift(m2w, s), rshift(m4w, s)
-			local at = base + (chunk * 32 + s) * 4
-			local w0, w1, w2, w3 = readu32(f, at), readu32(f, at + 4), readu32(f, at + 8), readu32(f, at + 12)
-			local w4, w5, w6, w7 = readu32(f, at + 16), readu32(f, at + 20), readu32(f, at + 24), readu32(f, at + 28)
-			local n1_0 = w0
-			w0 = bxor(w0, band(bxor(w0, w1), arshift(lshift(b1, 31), 31)))
-			w1 = bxor(w1, band(bxor(w1, w2), arshift(lshift(b1, 30), 31)))
-			w2 = bxor(w2, band(bxor(w2, w3), arshift(lshift(b1, 29), 31)))
-			w3 = bxor(w3, band(bxor(w3, w4), arshift(lshift(b1, 28), 31)))
-			w4 = bxor(w4, band(bxor(w4, w5), arshift(lshift(b1, 27), 31)))
-			w5 = bxor(w5, band(bxor(w5, w6), arshift(lshift(b1, 26), 31)))
-			w6 = bxor(w6, band(bxor(w6, w7), arshift(lshift(b1, 25), 31)))
-			w7 = bxor(w7, band(bxor(w7, c1_0), arshift(lshift(b1, 24), 31)))
-			c1_0 = n1_0
-			local n2_0, n2_1 = w0, w1
-			w0 = bxor(w0, band(bxor(w0, w2), arshift(lshift(b2, 31), 31)))
-			w1 = bxor(w1, band(bxor(w1, w3), arshift(lshift(b2, 30), 31)))
-			w2 = bxor(w2, band(bxor(w2, w4), arshift(lshift(b2, 29), 31)))
-			w3 = bxor(w3, band(bxor(w3, w5), arshift(lshift(b2, 28), 31)))
-			w4 = bxor(w4, band(bxor(w4, w6), arshift(lshift(b2, 27), 31)))
-			w5 = bxor(w5, band(bxor(w5, w7), arshift(lshift(b2, 26), 31)))
-			w6 = bxor(w6, band(bxor(w6, c2_0), arshift(lshift(b2, 25), 31)))
-			w7 = bxor(w7, band(bxor(w7, c2_1), arshift(lshift(b2, 24), 31)))
-			c2_0, c2_1 = n2_0, n2_1
-			local n4_0, n4_1, n4_2, n4_3 = w0, w1, w2, w3
-			w0 = bxor(w0, band(bxor(w0, w4), arshift(lshift(b4, 31), 31)))
-			w1 = bxor(w1, band(bxor(w1, w5), arshift(lshift(b4, 30), 31)))
-			w2 = bxor(w2, band(bxor(w2, w6), arshift(lshift(b4, 29), 31)))
-			w3 = bxor(w3, band(bxor(w3, w7), arshift(lshift(b4, 28), 31)))
-			w4 = bxor(w4, band(bxor(w4, c4_0), arshift(lshift(b4, 27), 31)))
-			w5 = bxor(w5, band(bxor(w5, c4_1), arshift(lshift(b4, 26), 31)))
-			w6 = bxor(w6, band(bxor(w6, c4_2), arshift(lshift(b4, 25), 31)))
-			w7 = bxor(w7, band(bxor(w7, c4_3), arshift(lshift(b4, 24), 31)))
-			c4_0, c4_1, c4_2, c4_3 = n4_0, n4_1, n4_2, n4_3
-			writeu32(f, at, w0)
-			writeu32(f, at + 4, w1)
-			writeu32(f, at + 8, w2)
-			writeu32(f, at + 12, w3)
-			writeu32(f, at + 16, w4)
-			writeu32(f, at + 20, w5)
-			writeu32(f, at + 24, w6)
-			writeu32(f, at + 28, w7)
-		end
-	end
-	writeu32(f, flagsAt, d8_0)
-	writeu32(f, flagsAt + 4, d8_1)
-	for at = 0, 220, 32 do
-		local to = base + at
-		local d = readu8(f, flagsAt + rshift(at, 5))
-		do
-			local here = readu32(f, to)
-			local take = arshift(lshift(d, 31), 31)
-			writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 32)), take)))
-		end
-		do
-			local here = readu32(f, to + 4)
-			local take = arshift(lshift(d, 30), 31)
-			writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, to + 36)), take)))
-		end
-		do
-			local here = readu32(f, to + 8)
-			local take = arshift(lshift(d, 29), 31)
-			writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, to + 40)), take)))
-		end
-		do
-			local here = readu32(f, to + 12)
-			local take = arshift(lshift(d, 28), 31)
-			writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, to + 44)), take)))
-		end
-		do
-			local here = readu32(f, to + 16)
-			local take = arshift(lshift(d, 27), 31)
-			writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, to + 48)), take)))
-		end
-		do
-			local here = readu32(f, to + 20)
-			local take = arshift(lshift(d, 26), 31)
-			writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, to + 52)), take)))
-		end
-		do
-			local here = readu32(f, to + 24)
-			local take = arshift(lshift(d, 25), 31)
-			writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, to + 56)), take)))
-		end
-		do
-			local here = readu32(f, to + 28)
-			local take = arshift(lshift(d, 24), 31)
-			writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, to + 60)), take)))
-		end
-	end
-	writeu32(f, flagsAt, d16_0)
-	writeu32(f, flagsAt + 4, d16_1)
-	for at = 0, 188, 32 do
-		local to = base + at
-		local d = readu8(f, flagsAt + rshift(at, 5))
-		do
-			local here = readu32(f, to)
-			local take = arshift(lshift(d, 31), 31)
-			writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 64)), take)))
-		end
-		do
-			local here = readu32(f, to + 4)
-			local take = arshift(lshift(d, 30), 31)
-			writeu32(f, to + 4, bxor(here, band(bxor(here, readu32(f, to + 68)), take)))
-		end
-		do
-			local here = readu32(f, to + 8)
-			local take = arshift(lshift(d, 29), 31)
-			writeu32(f, to + 8, bxor(here, band(bxor(here, readu32(f, to + 72)), take)))
-		end
-		do
-			local here = readu32(f, to + 12)
-			local take = arshift(lshift(d, 28), 31)
-			writeu32(f, to + 12, bxor(here, band(bxor(here, readu32(f, to + 76)), take)))
-		end
-		do
-			local here = readu32(f, to + 16)
-			local take = arshift(lshift(d, 27), 31)
-			writeu32(f, to + 16, bxor(here, band(bxor(here, readu32(f, to + 80)), take)))
-		end
-		do
-			local here = readu32(f, to + 20)
-			local take = arshift(lshift(d, 26), 31)
-			writeu32(f, to + 20, bxor(here, band(bxor(here, readu32(f, to + 84)), take)))
-		end
-		do
-			local here = readu32(f, to + 24)
-			local take = arshift(lshift(d, 25), 31)
-			writeu32(f, to + 24, bxor(here, band(bxor(here, readu32(f, to + 88)), take)))
-		end
-		do
-			local here = readu32(f, to + 28)
-			local take = arshift(lshift(d, 24), 31)
-			writeu32(f, to + 28, bxor(here, band(bxor(here, readu32(f, to + 92)), take)))
-		end
-	end
-	for i = 0, needed - 1 do
-		local to = base + i * 4
-		local here = readu32(f, to)
-		local take = arshift(lshift(d32_0, 31 - i), 31)
-		writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 128)), take)))
+		step *= 2
 	end
 	return m0
 end
@@ -3928,192 +2932,41 @@ end
 -- tested once per group, so up to seven coefficients land past the polynomial: callers leave
 -- SAMPLE_SLACK bytes after it, which they overwrite or wipe later.
 local SAMPLE_SLACK = 7 * 8
-local function rejNttPoly(f: buffer, base: number, s: number, r: number)
+local function rejNttPoly(f: buffer, base: number, s: number, r: number, stride: number)
 	local state, block = XOF_STATE, BLOCK128
 	xofFork(state, MATRIX_SEEDED, 32, 0x1f0000 + r * 256 + s)
-	local last = base + 255 * 8
+	local p, step, last = bor(base, 0), bor(stride, 0), base + 255 * stride
 	local first = true
-	if sha3Kernel and sha3Kernel() == "locals" then
-		local at = base
-		while at <= last do
-			xofSqueezePublic(state, block, first)
-			first = false
-			for o = 0, 144, 24 do
-				local v = band(readu32(block, o), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(readu32(block, o + 3), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(readu32(block, o + 6), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(readu32(block, o + 9), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(readu32(block, o + 12), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(readu32(block, o + 15), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(readu32(block, o + 18), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				v = band(rshift(readu32(block, o + 20), 8), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += 8
-				end
-				if at > last then
-					break
-				end
-			end
-		end
-	else
-		local p = bor(base, 0)
-		while p <= last do
-			xofSqueezePublic(state, block, first)
-			first = false
-			for o = 0, 144, 24 do
-				local v = band(readu32(block, o), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(readu32(block, o + 3), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(readu32(block, o + 6), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(readu32(block, o + 9), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(readu32(block, o + 12), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(readu32(block, o + 15), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(readu32(block, o + 18), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				v = band(rshift(readu32(block, o + 20), 8), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), 8), 0)
-				if p > last then
-					break
-				end
-			end
-		end
-	end
-end
-
--- Same as `rejNttPoly`, writing coefficients `stride` bytes apart into the transposed matrix
--- layout `[coeff][i][j]` used by `sign`. The trailing slack sits inside `sHat`, written next.
-local function rejNttPolyStrided(f: buffer, base: number, s: number, r: number, stride: number)
-	local state, block = XOF_STATE, BLOCK128
-	xofFork(state, MATRIX_SEEDED, 32, 0x1f0000 + r * 256 + s)
-	local last = base + 255 * stride
-	local first = true
-	if sha3Kernel and sha3Kernel() == "locals" then
-		local at = base
-		while at <= last do
-			xofSqueezePublic(state, block, first)
-			first = false
-			for o = 0, 144, 24 do
-				local v = band(readu32(block, o), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(readu32(block, o + 3), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(readu32(block, o + 6), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(readu32(block, o + 9), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(readu32(block, o + 12), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(readu32(block, o + 15), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(readu32(block, o + 18), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				v = band(rshift(readu32(block, o + 20), 8), 0x7fffff)
-				if v < Q then
-					writef64(f, at, v)
-					at += stride
-				end
-				if at > last then
-					break
-				end
-			end
-		end
-	else
-		local p = bor(base, 0)
-		local step = bor(stride, 0)
-		while p <= last do
-			xofSqueezePublic(state, block, first)
-			first = false
-			for o = 0, 144, 24 do
-				local v = band(readu32(block, o), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(readu32(block, o + 3), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(readu32(block, o + 6), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(readu32(block, o + 9), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(readu32(block, o + 12), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(readu32(block, o + 15), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(readu32(block, o + 18), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				v = band(rshift(readu32(block, o + 20), 8), 0x7fffff)
-				writef64(f, p, v)
-				p = bor(p + band(arshift(v - Q, 31), step), 0)
-				if p > last then
-					break
-				end
+	while p <= last do
+		xofSqueezePublic(state, block, first)
+		first = false
+		for o = 0, 144, 24 do
+			local v = band(readu32(block, o), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(readu32(block, o + 3), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(readu32(block, o + 6), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(readu32(block, o + 9), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(readu32(block, o + 12), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(readu32(block, o + 15), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(readu32(block, o + 18), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			v = band(rshift(readu32(block, o + 20), 8), 0x7fffff)
+			writef64(f, p, v)
+			p = bor(p + band(arshift(v - Q, 31), step), 0)
+			if p > last then
+				break
 			end
 		end
 	end
@@ -4139,11 +2992,11 @@ local function rejBoundedPoly(f: buffer, base: number, out: buffer, at: number, 
 	local first
 	if eta == 2 then
 		gatherEta2(f, base, bytes)
-		first = settle128(f, base)
+		first = settle(f, base, 128, 32)
 		spreadEta2(f, base, out, at)
 	else
 		gatherEta4(f, base, bytes)
-		first = settle128(f, base)
+		first = settle(f, base, 128, 32)
 		spreadEta4(f, base, out, at)
 	end
 	-- 32 full words of eight nibbles, or not.
@@ -4172,7 +3025,7 @@ local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: numb
 		shake256(bytes, 0, 264, challenge, buffer.len(challenge))
 		local low, high = readu32(bytes, 0), readu32(bytes, 4)
 		local limit = gatherPositions(c, cAt, bytes, tau)
-		settle64(c, cAt, rshift(tau + 3, 2))
+		settle(c, cAt, 64, rshift(tau + 3, 2))
 		place(c, cAt, cAt + band(-tau, 3), tau, low, high)
 		return limit > 256
 	end
@@ -4340,7 +3193,7 @@ local function keyPair(set: Set, seed: buffer): (buffer, buffer)
 	-- t = NTT^-1(A s1) + s2, one row at a time, then Power2Round into t1 and t0.
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPoly(work, entry + j * POLY, j, i)
+			rejNttPoly(work, entry + j * POLY, j, i, 8)
 		end
 		matrixRow(work, acc, entry, s1Hat, l)
 		intt(work, acc)
@@ -4425,7 +3278,7 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 	xofSeed(MATRIX_SEEDED, sk, 0, 32, 168)
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPolyStrided(work, matrix + (i * l + j) * 8, j, i, matrixStride)
+			rejNttPoly(work, matrix + (i * l + j) * 8, j, i, matrixStride)
 		end
 	end
 	-- Row r of sHat is NTT(s1[r] + 1024 s2[r]), or NTT(s2[r]) when s1 has no such row.
@@ -4471,14 +3324,14 @@ local function sign(set: Set, sk: buffer, message: buffer, context: buffer?, rnd
 		local flag = 0
 		for r = 0, k - 1 do
 			local row = w + r * POLY
-			inttFirstProduct(work, product, c, sHat + r * POLY)
+			inttProduct(work, product, c, sHat + r * POLY)
 			if r < l then
-				flag = bor(flag, inttSecondSplit(work, product, y + r * POLY, z + r * POLY, row, zTop, wTop))
+				flag = bor(flag, splitRow(work, product, y + r * POLY, z + r * POLY, row, zTop, wTop))
 			else
-				flag = bor(flag, inttSecondSubtract(work, product, row, wTop))
+				flag = bor(flag, subtractRow(work, product, row, wTop))
 			end
-			inttFirstProduct(work, product, c, t0Hat + r * POLY)
-			flag = bor(flag, inttSecondHint(work, product, row, hints + r * 32, gamma2))
+			inttProduct(work, product, c, t0Hat + r * POLY)
+			flag = bor(flag, hintRow(work, product, row, hints + r * 32, gamma2))
 		end
 		flag = bor(flag, set.omega - countBits(work, hints, k * 8))
 		local accepted = false
@@ -4565,10 +3418,10 @@ local function verify(
 				if prepared then
 					preparedRow(work, acc, z, c, prepared, i * l * 1024, (k * l + i) * 1024, l)
 				else
-					rejNttPoly(work, entry, 0, i)
+					rejNttPoly(work, entry, 0, i, 8)
 					multiply(work, acc, entry, z)
 					for j = 1, l - 1 do
-						rejNttPoly(work, entry, j, i)
+						rejNttPoly(work, entry, j, i, 8)
 						multiplyAdd(work, acc, entry, z + j * POLY)
 					end
 					unpack(10, work, t1, pk, 32 + i * 320, 0, 8192)
@@ -4628,7 +3481,7 @@ local function prepare(set: Set, pk: buffer): buffer
 	end
 	for i = 0, k - 1 do
 		for j = 0, l - 1 do
-			rejNttPoly(work, 0, j, i)
+			rejNttPoly(work, 0, j, i, 8)
 			store((i * l + j) * 1024)
 		end
 	end

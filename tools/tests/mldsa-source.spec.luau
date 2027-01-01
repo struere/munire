@@ -73,13 +73,10 @@ local LANES: Lanes = {
 		"x = bor(x, lshift(band(j, live), fill))",
 		"fill = bor(fill + band(live, 8), 0)",
 	},
-	settle128 = {
+	settle = {
 		"local here = readu32(f, to{+4i})",
 		"local take = arshift(lshift(d, {31-i}), 31)",
-	},
-	settle64 = {
-		"local here = readu32(f, to{+4i})",
-		"local take = arshift(lshift(d, {31-i}), 31)",
+		"writeu32(f, to{+4i}, bxor(here, band(bxor(here, readu32(f, from{+4i})), take)))",
 	},
 	place = {
 		"m = band(arshift(lshift(sel, {31-i}), 31), spot)",
@@ -88,10 +85,29 @@ local LANES: Lanes = {
 		"n{i} = bor(n{i}, m)",
 		"s{i} = bxor(s{i}, band(bxor(s{i}, negative), m))",
 	},
+	splitRow = {
+		"local v = readf64(f, a{+8i})",
+		"local high = v * 0.00390625 + ROUND4 - ROUND4",
+		"local first = readf64(f, b{+8i}) + (v - high * 256)",
+		"local second = readf64(f, e{+8i}) - high",
+		"writef64(f, d{+8i}, first)",
+		"writef64(f, e{+8i}, second)",
+		"flag = bor(flag, zTop - math.abs(first), wTop - math.abs(second))",
+	},
+	subtractRow = {
+		"local second = readf64(f, e{+8i}) - 4 * readf64(f, a{+8i})",
+		"writef64(f, e{+8i}, second)",
+		"flag = bor(flag, wTop - math.abs(second))",
+	},
+	hintRow = {
+		"local t{i} = readf64(f, a{+8i})",
+		"local h{i} = rshift(limit - math.abs(readf64(f, e{+8i}) + 4 * t{i}), 31)",
+		"top - math.abs(t{i}){,}",
+	},
 }
 -- Lines a kernel must hold exactly once (or a fixed lane count).
 local ONCE: Lanes = {
-	inttSecondHint = { "local flag, htop, hlimit = 0, gamma2 - 1, 4 * gamma2" },
+	hintRow = { "local flag, top, limit = 0, gamma2 - 1, 4 * gamma2" },
 	gatherPositions = { "local limit = 257 - tau" },
 	spreadEta2 = {
 		"even -= band(rshift(even * 13, 6), 0x03030303) * 5",
@@ -152,7 +168,6 @@ local function count(kernel: string, line: string, times: number)
 	pinned += times
 end
 for kernel, templates in LANES do
-	local repeats = if kernel == "place" then 3 elseif kernel == "settle128" or kernel == "settle64" then 2 else 1
 	for _, template in templates do
 		local expected: { [string]: number } = {}
 		for i = 0, 7 do
@@ -173,8 +188,7 @@ for kernel, templates in LANES do
 			do
 				line = string.gsub(line, (string.gsub(token, "%p", "%%%0")), value)
 			end
-			expected[line] = (expected[line] or 0)
-				+ (if kernel == "settle64" and line == "local here = readu32(f, to)" then 3 else repeats)
+			expected[line] = (expected[line] or 0) + 1
 		end
 		for line, times in expected do
 			count(kernel, line, times)
@@ -186,49 +200,6 @@ for kernel, required in ONCE do
 		count(kernel, line, 1)
 	end
 end
-count("place", "local negative = arshift(lshift(signs, 31), 31)", 3)
-count("place", "held = lshift(rshift(held, band(j, 31)), slot)", 3)
-count("place", "minus = lshift(rshift(minus, band(j, 31)), slot)", 3)
-count("place", "n7, s7 = bor(n7, held), bor(s7, minus)", 2)
--- Pin all 16 output lanes of the fused inverse-NTT signing rows.
-for idx = 0, 15 do
-	local off = if idx == 0 then "" else ` + {128 * idx}`
-	local ovar = `o{idx // 4}`
-	local word = idx // 2
-	local shift = if idx % 2 == 0 then "pos" else "pos + 16"
-	count("inttSecondSplit", `local h{idx} = {ovar} * 0.00390625 + ROUND4 - ROUND4`, 1)
-	count("inttSecondSplit", `local f{idx} = readf64(f, y + j{off}) + ({ovar} - h{idx} * 256)`, 1)
-	count("inttSecondSplit", `local r{idx} = readf64(f, w + j{off}) - h{idx}`, 1)
-	count("inttSecondSplit", `writef64(f, z + j{off}, f{idx})`, 1)
-	count("inttSecondSplit", `writef64(f, w + j{off}, r{idx})`, 1)
-	count("inttSecondSplit", `flag = bor(flag, zTop - math.abs(f{idx}), wTop - math.abs(r{idx}))`, 1)
-	count("inttSecondSubtract", `local r{idx} = readf64(f, w + j{off}) - 4 * {ovar}`, 1)
-	count("inttSecondSubtract", `writef64(f, w + j{off}, r{idx})`, 1)
-	count("inttSecondSubtract", `flag = bor(flag, wTop - math.abs(r{idx}))`, 1)
-	count(
-		"inttSecondHint",
-		`h{word} = bor(h{word}, lshift(rshift(hlimit - math.abs(readf64(f, w + j{off}) + 4 * {ovar}), 31), {shift}))`,
-		1
-	)
-end
-count("inttSecondHint", "flag = bor(flag, htop - math.abs(o0))", 4)
-count("inttSecondHint", "flag = bor(flag, htop - math.abs(o1))", 4)
-count("inttSecondHint", "flag = bor(flag, htop - math.abs(o2))", 4)
-count("inttSecondHint", "flag = bor(flag, htop - math.abs(o3))", 4)
-for _, fn in { "settle128", "settle64" } do
-	for i = 0, 7 do
-		local s1 = if i < 7 then `w{i + 1}` else "c1_0"
-		local s2 = if i < 6 then `w{i + 2}` else `c2_{i - 6}`
-		local s4 = if i < 4 then `w{i + 4}` else `c4_{i - 4}`
-		count(fn, `w{i} = bxor(w{i}, band(bxor(w{i}, {s1}), arshift(lshift(b1, {31 - i}), 31)))`, 1)
-		count(fn, `w{i} = bxor(w{i}, band(bxor(w{i}, {s2}), arshift(lshift(b2, {31 - i}), 31)))`, 1)
-		count(fn, `w{i} = bxor(w{i}, band(bxor(w{i}, {s4}), arshift(lshift(b4, {31 - i}), 31)))`, 1)
-	end
-end
-count("settle128", "a0 = bxor(a0, band(bxor(a0, a1), arshift(lshift(d32_0, 31 - i), 31)))", 1)
-count("settle128", "a2 = bxor(a2, band(bxor(a2, a3), arshift(lshift(d32_2, 31 - i), 31)))", 1)
-count("settle128", "writeu32(f, to, bxor(a0, band(bxor(a0, a2), arshift(lshift(d64_0, 31 - i), 31))))", 1)
-count("settle64", "writeu32(f, to, bxor(here, band(bxor(here, readu32(f, to + 128)), take)))", 1)
 
 local foundAllowed: { [string]: boolean } = {}
 local reductions = 0
@@ -262,7 +233,7 @@ end
 for line, seen in REQUIRED_EXACT do
 	assert(seen, `{PATH} no longer has the exact expression "{line}"`)
 end
-assert(reductions >= 170, `found only {reductions} reductions`)
+assert(reductions >= 156, `found only {reductions} reductions`)
 print(
 	`mldsa source spec passed ({reductions} reductions, {pinned} kernel lines pinned in every lane, no division of a variable)`
 )
