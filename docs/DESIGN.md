@@ -3,17 +3,18 @@
 `src/init.luau` and `src/Lite.luau` are the public modules. They check arguments before
 calling the implementations. Generators and hashers check their own arguments. `Lite` holds
 the wrappers for its subset, and `init` re-exports those same functions, so the two entries
-cannot drift apart. `Lite` loads only the 12 modules on its branch below.
+cannot drift apart. The full entry loads 35 modules including itself. `Lite` loads only
+the 12 modules on its branch below.
 
 ```text
 init ── Lite ── Envelope ── ChaCha20Poly1305
   │      │         └─────── Hmac ── Sha256, Sha512
   │      ├── Encoding ── EncodingInterpreted
   │      └── Checksum, Native, NativeSha256, Input
-  ├── Ed25519 ───── Edwards25519 ── Field25519 ── Invert25519 ── Curve25519Interpreted
-  │                       └──────── Quartic25519 (Edwards25519 also loads Invert25519
-  │                                 and Curve25519Interpreted directly)
-  ├── X25519 ──────── ┘
+  ├── Ed25519 ──┬── Sha512, Split25519
+  │             └── Edwards25519 ── Field25519 ── Invert25519 ── Curve25519Interpreted
+  │                    └── Encoding, Quartic25519, Invert25519, Curve25519Interpreted
+  ├── X25519 ── Edwards25519, Field25519
   ├── Csprng ── Blake3, Native, Input
   ├── MlKem, MlDsa ─── Sha3, Input (init passes Csprng in)
   │                     └── KeccakInterpreted
@@ -143,7 +144,11 @@ they take none of Roblox's native code memory); the CSPRNG refill also keeps an 
 kernel in `src/Csprng.luau`. ML-KEM and ML-DSA run on players' devices, most of which run Luau
 interpreted, and there Keccak takes over 80% of the time. Its second kernel comes from the same
 generator as the first, and SHA-3 measures which one to use. See [SHA-3](#sha-3). Base64 and
-AES-GCM follow the same measurement pattern; see the bullets below.
+AES-GCM follow the same measurement pattern. The curves time a field inversion and
+the CSPRNG times a refill block. Each choice uses only public data. A tie keeps the
+buffer kernel for Keccak and the native kernel for the other four. A backwards clock
+or jitter can change the choice without changing any result. A provider may trigger
+these choices through other operations before the system generator starts its refill.
 
 Other results worth keeping:
 
@@ -655,7 +660,7 @@ G, H and J write their output where it is used, so key material makes no extra c
 checks both after every operation, on every parameter set, interleaved, with each Keccak
 kernel. It also makes each allocation of an operation fail in turn, after which nothing may be
 left either, and runs each operation with junk in all scratch, as a script timeout could leave
-it, after which the results must be right. Its mutation check blanks each of the 33 wipes in
+it, after which the results must be right. Its mutation check blanks each of the 35 wipes in
 turn and requires the check to fail. `tools/tests/sha3-cleanup.spec.luau` does the same for the
 64 wipes inside `Sha3`.
 
@@ -898,8 +903,8 @@ uses the same terms as the unprepared path, which adds the products one at a tim
 subtracts. Each matrix product is below 2^23 · 2^22 = 2^45, so seven of them and the
 challenge term stay below 2^48. Every partial sum is an exact integer below 2^53, so the
 order of the additions cannot change the result. The row then goes to `intt` unchanged.
-Verification with a prepared key samples nothing, transforms no t1 row and hashes no public
-key. On an Apple M1 that made ML-DSA-65 verification about six times as fast interpreted and
+Verification with a prepared key still samples the challenge, but skips matrix sampling,
+t1 transforms and the public key hash. On an Apple M1 that made ML-DSA-65 verification about six times as fast interpreted and
 four times native, and on the i7-12700F 6.5 and 4.2 times. Signing has no prepared form, since its object would hold the secret key.
 Every value in the buffer comes from the public key, so it is kept, not wiped.
 
