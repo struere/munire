@@ -2248,14 +2248,15 @@ local function hintRow(f: buffer, product: number, w: number, at: number, gamma2
 	return flag
 end
 
--- The accepted nibbles of the 512 bytes, for eta = 2: those below 15. Writes 128 words
--- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
+-- The accepted nibbles of the first `length` bytes (multiple of 8, up to 512), for eta = 2: those below 15.
+-- Writes `length / 4` words at f[base] and their flags at f[base + 512], zeroing unused trailing flag
+-- bits and word 3 when `length` is below 384. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
 -- code stores what one pass hands to the next as doubles, so a pass takes two words. For the
 -- same reason the two values of eta have a function each: a branch would do the same to `bad`.
-local function gatherEta2(f: buffer, base: number, bytes: buffer)
+local function gatherEta2(f: buffer, base: number, bytes: buffer, length: number)
 	local pending, used, flags = 0, 0, 0
-	for at = 0, 511, 8 do
+	for at = 0, length - 1, 8 do
 		local to = base + at
 		do
 			local x = readu32(bytes, at)
@@ -2329,18 +2330,28 @@ local function gatherEta2(f: buffer, base: number, bytes: buffer)
 		end
 		if band(at, 127) == 120 then
 			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
+			flags = 0
+		end
+	end
+	local tail = band(length, 127)
+	if tail ~= 0 then
+		local slot = rshift(length, 7)
+		writeu32(f, base + 512 + slot * 4, rshift(flags, 32 - rshift(tail, 2)))
+		if slot == 2 then
+			writeu32(f, base + 524, 0)
 		end
 	end
 end
 
--- The accepted nibbles of the 512 bytes, for eta = 4: those below 9. Writes 128 words
--- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up
+-- The accepted nibbles of the first `length` bytes (multiple of 8, up to 512), for eta = 4: those below 9.
+-- Writes `length / 4` words at f[base] and their flags at f[base + 512], zeroing unused trailing flag
+-- bits and word 3 when `length` is below 384. `gaps` counts, in each nibble, the rejected ones up
 -- to and including it. An accepted nibble moves down by its count, lowest bit first. Native
 -- code stores what one pass hands to the next as doubles, so a pass takes two words. For the
 -- same reason the two values of eta have a function each: a branch would do the same to `bad`.
-local function gatherEta4(f: buffer, base: number, bytes: buffer)
+local function gatherEta4(f: buffer, base: number, bytes: buffer, length: number)
 	local pending, used, flags = 0, 0, 0
-	for at = 0, 511, 8 do
+	for at = 0, length - 1, 8 do
 		local to = base + at
 		do
 			local x = readu32(bytes, at)
@@ -2414,6 +2425,15 @@ local function gatherEta4(f: buffer, base: number, bytes: buffer)
 		end
 		if band(at, 127) == 120 then
 			writeu32(f, base + 512 + rshift(at, 5) - 3, flags)
+			flags = 0
+		end
+	end
+	local tail = band(length, 127)
+	if tail ~= 0 then
+		local slot = rshift(length, 7)
+		writeu32(f, base + 512 + slot * 4, rshift(flags, 32 - rshift(tail, 2)))
+		if slot == 2 then
+			writeu32(f, base + 524, 0)
 		end
 	end
 end
@@ -2624,12 +2644,13 @@ local function place(f: buffer, base: number, positions: number, tau: number, lo
 	end
 end
 
--- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64
--- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are
--- complete, so each stage skips the words that can no longer reach them. Returns the first 32
--- flags of the result: bit i tells whether more than i words were flagged.
-local function settle(f: buffer, base: number, count: number, needed: number): number
-	local flagsAt = base + 4 * count
+-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (up to
+-- `cap`, which is 64 or 128) with 16 bytes of flags at f[base + flagsOff]. Unused flag bits at
+-- `count` and above must be zero. Only the first `needed` words of the result are complete, so
+-- each stage skips positions that can no longer reach them. Returns the first 32 flags of the
+-- result: bit i tells whether more than i words were flagged.
+local function settle(f: buffer, base: number, count: number, needed: number, flagsOff: number, cap: number): number
+	local flagsAt = base + flagsOff
 	local m0 = readu32(f, flagsAt)
 	local m1 = readu32(f, flagsAt + 4)
 	local m2 = readu32(f, flagsAt + 8)
@@ -2640,7 +2661,7 @@ local function settle(f: buffer, base: number, count: number, needed: number): n
 	local k2 = bor(lshift(bnot(m2), 1), rshift(bnot(m1), 31))
 	local k3 = bor(lshift(bnot(m3), 1), rshift(bnot(m2), 31))
 	local step = 1
-	while step < count do
+	while step < cap do
 		-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i.
 		local p0 = bxor(k0, lshift(k0, 1))
 		p0 = bxor(p0, lshift(p0, 2))
@@ -2695,7 +2716,7 @@ local function settle(f: buffer, base: number, count: number, needed: number): n
 		writeu32(f, flagsAt + 8, d2)
 		writeu32(f, flagsAt + 12, d3)
 		local ahead = 4 * step
-		local stop = 4 * math.min(count - step, count - 2 * step + needed)
+		local stop = 4 * math.min(count - step, cap - 2 * step + needed)
 		for at = 0, stop - 1, 32 do
 			local to = base + at
 			local from = to + ahead
@@ -2982,21 +3003,37 @@ local function wipeSampling()
 end
 
 -- Algorithm 31, RejBoundedPoly, from SHAKE256(rho' || index), with rho' already in
--- PRIVATE_SEEDED: 256 coefficients at f[base], and BitPack of them at out[at]. Takes 512 bytes
--- (Appendix C requires at least 481) and returns 1 if fewer than 256 of their nibbles were
--- accepted, otherwise 0. The steps and offsets are the same whatever they hold.
+-- PRIVATE_SEEDED: 256 coefficients at f[base], and BitPack of them at out[at]. Fast path
+-- squeezes 2 blocks (272 bytes, 544 nibbles) for eta = 2 and 3 blocks (408 bytes, 816 nibbles)
+-- for eta = 4. If fewer than 256 nibbles are accepted (exact binomial tails 2^-642.06 and
+-- 2^-154.00 per polynomial), it re-forks from PRIVATE_SEEDED with the same index and retries
+-- with the full 512-byte FIPS 204 Appendix C budget, so outputs are always identical to the
+-- standard. Returns 1 only if the 512-byte fallback itself falls short, otherwise 0.
 local function rejBoundedPoly(f: buffer, base: number, out: buffer, at: number, index: number, eta: number): number
 	local bytes = SAMPLED
 	xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + index)
-	xofInto(XOF_STATE, bytes, 0, 512, 136)
 	local first
 	if eta == 2 then
-		gatherEta2(f, base, bytes)
-		first = settle(f, base, 128, 32)
+		xofInto(XOF_STATE, bytes, 0, 272, 136)
+		gatherEta2(f, base, bytes, 272)
+		first = settle(f, base, 68, 32, 512, 128)
+		if first ~= 0xffffffff then
+			xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + index)
+			xofInto(XOF_STATE, bytes, 0, 512, 136)
+			gatherEta2(f, base, bytes, 512)
+			first = settle(f, base, 128, 32, 512, 128)
+		end
 		spreadEta2(f, base, out, at)
 	else
-		gatherEta4(f, base, bytes)
-		first = settle(f, base, 128, 32)
+		xofInto(XOF_STATE, bytes, 0, 408, 136)
+		gatherEta4(f, base, bytes, 408)
+		first = settle(f, base, 102, 32, 512, 128)
+		if first ~= 0xffffffff then
+			xofFork(XOF_STATE, PRIVATE_SEEDED, 64, 0x1f0000 + index)
+			xofInto(XOF_STATE, bytes, 0, 512, 136)
+			gatherEta4(f, base, bytes, 512)
+			first = settle(f, base, 128, 32, 512, 128)
+		end
 		spreadEta4(f, base, out, at)
 	end
 	-- 32 full words of eight nibbles, or not.
@@ -3025,7 +3062,7 @@ local function sampleInBall(c: buffer, cAt: number, challenge: buffer, tau: numb
 		shake256(bytes, 0, 264, challenge, buffer.len(challenge))
 		local low, high = readu32(bytes, 0), readu32(bytes, 4)
 		local limit = gatherPositions(c, cAt, bytes, tau)
-		settle(c, cAt, 64, rshift(tau + 3, 2))
+		settle(c, cAt, 64, rshift(tau + 3, 2), 256, 64)
 		place(c, cAt, cAt + band(-tau, 3), tau, low, high)
 		return limit > 256
 	end

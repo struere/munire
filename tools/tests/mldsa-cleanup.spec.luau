@@ -77,7 +77,6 @@ local function exhaustion(src: { [string]: string }, kernel: string?): { string 
 	code, n = string.gsub(code, "if j <= i then", "if false then")
 	assert(n == 1)
 	local load = MlDsaScratch.load("src", { MlDsa = code, Sha3 = src.Sha3 }, kernel)
-	local dsa = load.dsas.mldsa65
 	local pk, sk = MlDsa.keyPair(MlDsa.ML_DSA_65, buffer.create(32))
 	local sig = MlDsa.sign(MlDsa.ML_DSA_65, sk, buffer.create(0), buffer.create(0), buffer.create(32))
 	local issues = {}
@@ -92,17 +91,51 @@ local function exhaustion(src: { [string]: string }, kernel: string?): { string 
 			table.insert(issues, problem)
 		end
 	end
-	check("random key exhaustion", dsa.generateKeyPair)
-	check("seed exhaustion", function()
-		return dsa.keyPairFromSeed(string.rep("s", 32))
-	end)
+	for _, name in { "mldsa44", "mldsa65" } do
+		local dsa = load.dsas[name]
+		check(`{name} random key exhaustion`, dsa.generateKeyPair)
+		check(`{name} seed exhaustion`, function()
+			return dsa.keyPairFromSeed(string.rep("s", 32))
+		end)
+	end
 	check("challenge exhaustion", function()
-		return dsa.sign(buffer.tostring(sk), "message")
+		return load.dsas.mldsa65.sign(buffer.tostring(sk), "message")
 	end)
-	assert(not dsa.verify(pk, "", sig))
+	assert(not load.dsas.mldsa65.verify(pk, "", sig))
+	return issues
+end
+
+-- Force the 512-byte fallback for every polynomial (succeeding) and verify cleanup and exact keys.
+local function forcedFallback(src: { [string]: string }, kernel: string?): { string }
+	local code, n = string.gsub(src.MlDsa, "if first ~= 0xffffffff then", "if true then")
+	assert(n == 2)
+	local load = MlDsaScratch.load("src", { MlDsa = code, Sha3 = src.Sha3 }, kernel)
+	local seed = string.rep("s", 32)
+	local seedBuf = buffer.fromstring(seed)
+	local issues = {}
+	for _, pair in
+		{
+			{ "mldsa44", MlDsa.ML_DSA_44 },
+			{ "mldsa65", MlDsa.ML_DSA_65 },
+			{ "mldsa87", MlDsa.ML_DSA_87 },
+		} :: { { any } }
+	do
+		local name: string, set: any = pair[1], pair[2]
+		local wantPk, wantSk = MlDsa.keyPair(set, seedBuf)
+		local problems = load.check(`{name} forced fallback`, function()
+			local gotPk, gotSk = load.dsas[name].keyPairFromSeed(seed)
+			assert(buffer.tostring(gotPk) == buffer.tostring(wantPk), `{name} fallback pk mismatch`)
+			assert(buffer.tostring(gotSk) == buffer.tostring(wantSk), `{name} fallback sk mismatch`)
+			return gotPk, gotSk
+		end)
+		for _, problem in problems do
+			table.insert(issues, problem)
+		end
+	end
 	return issues
 end
 assert(#exhaustion(texts(), "buffer") == 0)
+assert(#forcedFallback(texts(), "buffer") == 0)
 
 for _, site in list do
 	local lines = table.clone(sources[site.module])
@@ -111,7 +144,10 @@ for _, site in list do
 	local ok, failures = pcall(function()
 		local src = texts(site.module, lines)
 		local issues = MlDsaScratch.run(MlDsaScratch.load("src", src, site.kernel), MlDsa, true)
-		return if #issues == 0 then exhaustion(src, site.kernel) else issues
+		if #issues == 0 then
+			issues = exhaustion(src, site.kernel)
+		end
+		return if #issues == 0 then forcedFallback(src, site.kernel) else issues
 	end)
 	assert(not ok or #failures > 0, `removing "{text}" (src/{site.module}.luau:{site.index}) went unnoticed`)
 end

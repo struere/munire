@@ -14,42 +14,59 @@ local cases = 0
 
 -- `settle` on every possible leading gap, then mixed gaps, for the sizes its callers use. The
 -- flagged words must come first, in order, with nothing written outside the words and flags.
-for _, config in { { 128, 32 }, { 64, 10 }, { 64, 13 }, { 64, 15 } } do
-	local n, needed = config[1], config[2]
+-- Trailing words between `n` and `cap` hold garbage and stay unflagged.
+for _, config in
+	{
+		{ 128, 32, 512, 128 },
+		{ 102, 32, 512, 128 },
+		{ 68, 32, 512, 128 },
+		{ 64, 10, 256, 64 },
+		{ 64, 13, 256, 64 },
+		{ 64, 15, 256, 64 },
+	}
+do
+	local n, needed, flagsOff, cap = config[1], config[2], config[3], config[4]
 	for trial = 0, n + 255 do
-		local data = buffer.create(8 + 4 * n + 16 + 8)
+		local data = buffer.create(8 + flagsOff + 16 + 8)
+		buffer.fill(data, 8 + 4 * n, 0xdd, 4 * (cap - n))
 		buffer.writef64(data, 0, 1 / 3)
-		buffer.writef64(data, 8 + 4 * n + 16, 1 / 3)
+		buffer.writef64(data, 8 + flagsOff + 16, 1 / 3)
 		local expected = {}
 		for i = 0, n - 1 do
 			local value = bit32.bxor((i + 1) * 0x01000193, trial * 7919)
 			buffer.writeu32(data, 8 + 4 * i, value)
 			if if trial < n then i >= trial else (i * 73 + trial * 137 + i * i) % 257 < trial - n + 1 then
 				table.insert(expected, value)
-				buffer.writebits(data, (8 + 4 * n) * 8 + i, 1, 1)
+				buffer.writebits(data, (8 + flagsOff) * 8 + i, 1, 1)
 			end
 		end
-		local first = dsa.settle(data, 8, n, needed)
+		local first = dsa.settle(data, 8, n, needed, flagsOff, cap)
 		for i = 0, 31 do
 			assert(bit32.extract(first, i) == (if i < #expected then 1 else 0), `settle {n} trial {trial} flag {i}`)
 		end
 		for i = 0, math.min(needed, #expected) - 1 do
 			assert(buffer.readu32(data, 8 + 4 * i) == expected[i + 1], `settle {n} trial {trial} word {i}`)
 		end
-		assert(buffer.readf64(data, 0) == 1 / 3 and buffer.readf64(data, 8 + 4 * n + 16) == 1 / 3)
+		assert(buffer.readf64(data, 0) == 1 / 3 and buffer.readf64(data, 8 + flagsOff + 16) == 1 / 3)
 		cases += 1
 	end
 end
 
--- The whole of RejBoundedPoly's private scan against the definition, for both values of eta:
--- every possible leading gap, then mixed gaps spanning both halves of each byte, including
--- inputs with fewer than 256 accepted nibbles. Checks the coefficients and their BitPack.
-for _, eta in { 2, 4 } do
-	local bound, bits = if eta == 2 then 15 else 9, if eta == 2 then 3 else 4
-	for trial = 0, 1024 + 63 do
+-- The whole of RejBoundedPoly's private scan against the definition, for both values of eta and
+-- both the short squeeze length and the 512-byte fallback: every possible leading gap, then mixed
+-- gaps spanning both halves of each byte, including inputs with fewer than 256 accepted nibbles.
+-- Bytes past `length` are poisoned to prove they are never read. Checks coefficients and BitPack.
+for _, config in { { 2, 272 }, { 2, 512 }, { 4, 408 }, { 4, 512 } } do
+	local eta, length = config[1], config[2]
+	local bound, bits, nibbles = if eta == 2 then 15 else 9, if eta == 2 then 3 else 4, length * 2
+	local words = length // 4
+	for trial = 0, nibbles + 63 do
 		local bytes, expected = buffer.create(512), {}
-		for i = 0, 1023 do
-			local live = if trial < 1024 then i >= trial else (i * 73 + trial * 137 + i * i) % 127 < 2 * (trial - 1023)
+		buffer.fill(bytes, length, 0xff)
+		for i = 0, nibbles - 1 do
+			local live = if trial < nibbles
+				then i >= trial
+				else (i * 73 + trial * 137 + i * i) % 127 < 2 * (trial - nibbles)
 			local z = if live then (i * 17 + trial) % bound else bound + (i * 5 + trial) % (16 - bound)
 			buffer.writebits(bytes, 4 * i, 4, z)
 			if live then
@@ -59,19 +76,62 @@ for _, eta in { 2, 4 } do
 		local f, packed = buffer.create(8 + 2048 + 8), buffer.create(1 + 32 * bits + 1)
 		buffer.writef64(f, 0, 1 / 3)
 		buffer.writef64(f, 2056, 1 / 3)
-		dsa[`gatherEta{eta}`](f, 8, bytes)
-		local first = dsa.settle(f, 8, 128, 32)
+		dsa[`gatherEta{eta}`](f, 8, bytes, length)
+		local first = dsa.settle(f, 8, words, 32, 512, 128)
 		dsa[`spreadEta{eta}`](f, 8, packed, 1)
-		assert((first == 0xffffffff) == (#expected >= 256), `eta {eta} trial {trial} count`)
+		assert((first == 0xffffffff) == (#expected >= 256), `eta {eta} len {length} trial {trial} count`)
 		if #expected >= 256 then
 			for i = 0, 255 do
-				assert(buffer.readf64(f, 8 + 8 * i) == expected[i + 1], `eta {eta} trial {trial} at {i}`)
+				assert(buffer.readf64(f, 8 + 8 * i) == expected[i + 1], `eta {eta} len {length} trial {trial} at {i}`)
 				assert(buffer.readbits(packed, 8 + bits * i, bits) == eta - expected[i + 1])
 			end
 		end
 		assert(buffer.readf64(f, 0) == 1 / 3 and buffer.readf64(f, 2056) == 1 / 3)
 		assert(buffer.readu8(packed, 0) == 0 and buffer.readu8(packed, 1 + 32 * bits) == 0)
 		cases += 1
+	end
+end
+
+-- Force the 512-byte fallback for every polynomial via a test-only source rewrite, and verify
+-- byte-identical keys for all three parameter sets across multiple seeds, plus fallback counts.
+do
+	local fallbacks = 0
+	local raw = fs.readFile("src/MlDsa.luau")
+	local patched, n = string.gsub(raw, "if first ~= 0xffffffff then", function()
+		return "if true then _fallback()"
+	end)
+	assert(n == 2, `expected 2 fallback guards, found {n}`)
+	patched = string.gsub(patched, "%-%- Only for the specs%.\n", "")
+	local luau = require("@lune/luau")
+	local fallbackDsa = luau.load(patched, {
+		environment = {
+			require = function(name: string)
+				return if name == "./Input" then require("../../src/Input") else require("../../src/Sha3")
+			end,
+			_fallback = function()
+				fallbacks += 1
+			end,
+		},
+	})()
+	for _, setName in { "ML_DSA_44", "ML_DSA_65", "ML_DSA_87" } do
+		local fastSet, slowSet = dsa[setName], fallbackDsa[setName]
+		local expectedPolys = fastSet.l + fastSet.k
+		for s = 0, 7 do
+			local seed = buffer.create(32)
+			for i = 0, 31 do
+				buffer.writeu8(seed, i, (i * 29 + s * 17 + expectedPolys * 7) % 256)
+			end
+			fallbacks = 0
+			local pk1, sk1 = dsa.keyPair(fastSet, seed)
+			local pk2, sk2 = fallbackDsa.keyPair(slowSet, seed)
+			assert(
+				fallbacks == expectedPolys,
+				`{setName} seed {s}: hit fallback {fallbacks} times, not {expectedPolys}`
+			)
+			assert(buffer.tostring(pk1) == buffer.tostring(pk2), `{setName} seed {s}: pk mismatch`)
+			assert(buffer.tostring(sk1) == buffer.tostring(sk2), `{setName} seed {s}: sk mismatch`)
+			cases += 1
+		end
 	end
 end
 
@@ -135,7 +195,7 @@ local function checkPositions(candidates: { number }, tau: number, label: string
 	assert(if found then at >= pad + tau else at == (pad + #expected) // 4 * 4, `{label}: {at} bytes flagged`)
 
 	if found then
-		dsa.settle(f, 8, 64, bit32.rshift(tau + 3, 2))
+		dsa.settle(f, 8, 64, bit32.rshift(tau + 3, 2), 256, 64)
 		for k = 1, tau do
 			assert(buffer.readu8(f, 8 + pad + k - 1) == expected[k], `{label}: settled position {k}`)
 		end

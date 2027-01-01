@@ -735,14 +735,15 @@ GATHER_WORDS = {2: "two", 4: "four"}
 
 
 def gather_nibbles(eta: int):
-    yield f"-- The accepted nibbles of the 512 bytes, for eta = {eta}: those below {15 if eta == 2 else 9}. Writes 128 words"
-    yield "-- at f[base] and their flags after them. `gaps` counts, in each nibble, the rejected ones up"
+    yield f"-- The accepted nibbles of the first `length` bytes (multiple of {4 * GATHER_UNROLL}, up to 512), for eta = {eta}: those below {15 if eta == 2 else 9}."
+    yield "-- Writes `length / 4` words at f[base] and their flags at f[base + 512], zeroing unused trailing flag"
+    yield "-- bits and word 3 when `length` is below 384. `gaps` counts, in each nibble, the rejected ones up"
     yield "-- to and including it. An accepted nibble moves down by its count, lowest bit first. Native"
     yield f"-- code stores what one pass hands to the next as doubles, so a pass takes {GATHER_WORDS[GATHER_UNROLL]} words. For the"
     yield "-- same reason the two values of eta have a function each: a branch would do the same to `bad`."
-    yield f"local function gatherEta{eta}(f: buffer, base: number, bytes: buffer)"
+    yield f"local function gatherEta{eta}(f: buffer, base: number, bytes: buffer, length: number)"
     yield "local pending, used, flags = 0, 0, 0"
-    yield f"for at = 0, 511, {4 * GATHER_UNROLL} do"
+    yield f"for at = 0, length - 1, {4 * GATHER_UNROLL} do"
     yield "local to = base + at"
     for word in range(0, 4 * GATHER_UNROLL, 4):
         yield "do"
@@ -772,6 +773,15 @@ def gather_nibbles(eta: int):
         yield "end"
     yield f"if band(at, 127) == {128 - 4 * GATHER_UNROLL} then"
     yield "writeu32(f, base + 512 + rshift(at, 5) - 3, flags)"
+    yield "flags = 0"
+    yield "end"
+    yield "end"
+    yield "local tail = band(length, 127)"
+    yield "if tail ~= 0 then"
+    yield "local slot = rshift(length, 7)"
+    yield "writeu32(f, base + 512 + slot * 4, rshift(flags, 32 - rshift(tail, 2)))"
+    yield "if slot == 2 then"
+    yield "writeu32(f, base + 524, 0)"
     yield "end"
     yield "end"
     yield "end"
@@ -866,12 +876,13 @@ SETTLE_UNROLL = 8
 
 def settle():
     words = range(4)
-    yield "-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (64"
-    yield "-- or 128) with 16 bytes of flags after them. Only the first `needed` words of the result are"
-    yield "-- complete, so each stage skips the words that can no longer reach them. Returns the first 32"
-    yield "-- flags of the result: bit i tells whether more than i words were flagged."
-    yield "local function settle(f: buffer, base: number, count: number, needed: number): number"
-    yield "local flagsAt = base + 4 * count"
+    yield "-- Moves the words at f[base] whose flags are set to the front, in order, for `count` words (up to"
+    yield "-- `cap`, which is 64 or 128) with 16 bytes of flags at f[base + flagsOff]. Unused flag bits at"
+    yield "-- `count` and above must be zero. Only the first `needed` words of the result are complete, so"
+    yield "-- each stage skips positions that can no longer reach them. Returns the first 32 flags of the"
+    yield "-- result: bit i tells whether more than i words were flagged."
+    yield "local function settle(f: buffer, base: number, count: number, needed: number, flagsOff: number, cap: number): number"
+    yield "local flagsAt = base + flagsOff"
     for i in words:
         yield f"local m{i} = readu32(f, flagsAt + {4 * i})"
     yield "-- Bit i of k: whether flag i - 1 is clear."
@@ -879,7 +890,7 @@ def settle():
     for i in words[1:]:
         yield f"local k{i} = bor(lshift(bnot(m{i}), 1), rshift(bnot(m{i - 1}), 31))"
     yield "local step = 1"
-    yield "while step < count do"
+    yield "while step < cap do"
     yield "-- Bit i of p: the parity of bits 0 to i of k, so of the gaps below word i."
     for i in words:
         yield f"local p{i} = bxor(k{i}, lshift(k{i}, 1))"
@@ -908,7 +919,7 @@ def settle():
     for i in words:
         yield f"writeu32(f, flagsAt + {4 * i}, d{i})"
     yield "local ahead = 4 * step"
-    yield "local stop = 4 * math.min(count - step, count - 2 * step + needed)"
+    yield "local stop = 4 * math.min(count - step, cap - 2 * step + needed)"
     yield f"for at = 0, stop - 1, {4 * SETTLE_UNROLL} do"
     yield "local to = base + at"
     yield "local from = to + ahead"
@@ -927,14 +938,22 @@ def settle():
 
 
 def check_settle_bounds():
-    """Every offset `settle` reads or writes stays inside its words and their 16 bytes of flags."""
-    for count, needed in ((128, 32), (64, 10), (64, 13), (64, 15)):
+    """Every offset `settle` reads or writes stays inside its `cap` words and their 16 bytes of flags."""
+    for count, needed, flags_off, cap in (
+        (128, 32, 512, 128),
+        (102, 32, 512, 128),
+        (68, 32, 512, 128),
+        (64, 10, 256, 64),
+        (64, 13, 256, 64),
+        (64, 15, 256, 64),
+    ):
+        assert 4 * cap <= flags_off
         step = 1
-        while step < count:
-            stop = 4 * min(count - step, count - 2 * step + needed)
+        while step < cap:
+            stop = 4 * min(count - step, cap - 2 * step + needed)
             last = (stop - 1) // (4 * SETTLE_UNROLL) * 4 * SETTLE_UNROLL + 4 * (SETTLE_UNROLL - 1)
-            assert last + 4 <= 4 * count, "settle writes over its flags"
-            assert last + 4 * step + 4 <= 4 * count + 16, "settle reads past its flags"
+            assert last + 4 <= flags_off, "settle writes over its flags"
+            assert last + 4 * step + 4 <= flags_off + 16, "settle reads past its flags"
             step *= 2
 
 

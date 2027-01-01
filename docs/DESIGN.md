@@ -773,25 +773,35 @@ one below q. The count is tested once per group, so up to seven values land past
 polynomial. Each caller leaves 56 bytes there that it overwrites or wipes later. Signing
 samples the matrix before unpacking the secret vectors that follow it. For private sampling we use the bounded
 option in [FIPS 204 Appendix C](https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.204.pdf#page=62).
-RejBoundedPoly examines 512 bytes and SampleInBall takes eight sign bytes and 256
-candidates. The accepted ones have to end up next to each other without any step, offset or
-branch showing which they were. That takes two stages.
+RejBoundedPoly takes the full 512-byte Appendix C budget as its fallback, and SampleInBall
+takes eight sign bytes and 256 candidates. As an unconditionally exact optimisation (not a
+departure from Appendix C), RejBoundedPoly first squeezes 2 SHAKE256 blocks (272 bytes, 544
+nibbles) for eta = 2 and 3 blocks (408 bytes, 816 nibbles) for eta = 4; if fewer than 256
+nibbles are accepted (exact binomial tail 2^-642.06, ~10^-193.3, for eta = 2 and 2^-154.00,
+~10^-46.4, for eta = 4 per polynomial), it re-forks the XOF from `PRIVATE_SEEDED` with the
+same index and retries that polynomial with all 512 bytes. Because the stream prefix is
+identical, a shortfall is a timing difference only, never a different key, and `keyPair`
+still fails with empty buffers if the 512-byte path itself falls short. The accepted ones
+have to end up next to each other without any step, offset or branch showing which they were.
+That takes two stages.
 
 `gather` handles 32 bits of input at a time inside registers. It counts, in each nibble, the
 rejected nibbles below it, and moves the accepted ones down by that count, lowest bit first.
 It appends the result to a pending word with shifts, and writes one word per input word
-whether or not the pending one filled up. A flag bit records that. Challenge positions are
+whether or not the pending one filled up. A flag bit records that, written at `base + 512`
+with any partial final word shifted down and unused words zeroed. Challenge positions are
 bytes and go through the same append. Their pending word starts part full, so that the last of
 the tau positions completes a word.
 
-`settle` then moves the filled words, 128 of them or 64, to the front. The flags fit in four
-words, so the control of the network is worked out on whole words of bits: a parallel suffix
-parity gives the words whose number of gaps below is odd, those move by the current stride,
-and the stride doubles. This is the `compress` of Hacker's Delight, section 7-4, on 128 bits.
+`settle` then moves the filled words (68, 102 or 128 for RejBoundedPoly, or 64 for
+SampleInBall) to the front. The flags fit in four words at `base + flagsOff`, so the control
+of the network is worked out on whole words of bits: a parallel suffix parity gives the words
+whose number of gaps below is odd, those move by the current stride, and the stride doubles.
+This is the `compress` of Hacker's Delight, section 7-4, on up to `cap` bits (128 or 64).
 Each stage reads two words at public offsets and picks one with a mask made from one flag bit.
 With n words and a needed prefix, the stage with stride d skips positions from
-n - 2d + that prefix, which can no longer reach it. The generator checks that no offset leaves the
-words and their flags.
+`min(n - d, cap - 2d + needed)`, which can no longer reach it. The generator checks that no
+offset leaves the `cap` words and their flags.
 
 The network moves 128 words instead of the 1,024 candidates it moved before Pass 15, and
 nothing but data goes through memory. On an i7-12700F the private sampler's own work, without
