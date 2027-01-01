@@ -17,6 +17,13 @@ local ZERO_BLOCK = string.rep("\0", 64)
 local function check(mode: string)
 	local buffers: { buffer } = {}
 	local recorded = table.clone(buffer)
+	local stopAtKey: buffer? = nil
+	recorded.copy = function(dst: buffer, offset: number, src: buffer, start: number?, count: number?)
+		buffer.copy(dst, offset, src, start, count)
+		if dst == stopAtKey then
+			error("stopped after rekey", 0)
+		end
+	end
 	recorded.create = function(size: number): buffer
 		local made = buffer.create(size)
 		table.insert(buffers, made)
@@ -125,6 +132,15 @@ local function check(mode: string)
 	assert(errored == 2 and yielded == 2 and traversals == 2, `{mode}: expected initial and interval seeding`)
 	assert(not resumed, `{mode}: yielded provider resumed`)
 	clean("system draw across the reseed interval")
+	-- A stop immediately after the atomic key switch leaves a second copy in FIRST.
+	stopAtKey = instrumented.inspect(generator)
+	local ok, err = pcall(generator.nextBytes, POOL * 2)
+	stopAtKey = nil
+	assert(not ok and err == "stopped after rekey", "missed rekey interruption")
+	local activeKey = instrumented.inspect(generator)
+	assert(buffer.readstring(first, 0, 32) == buffer.tostring(activeKey), "missing staged key")
+	generator.wipe()
+	assert(buffer.tostring(first) == ZERO_BLOCK, `{mode}: wipe left a copy of the retired key in FIRST`)
 	for _, current in generators do
 		current.wipe()
 		clean("wipe")

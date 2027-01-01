@@ -166,7 +166,7 @@ end
 -- However little of a wipe ran, a seeded generator refuses every later call, and the system
 -- generator reseeds before it returns anything.
 function cases.wipe()
-	for at = 1, 2 do
+	for at = 1, 3 do
 		for _, after in { false, true } do
 			local probe, system, gen = fixture()
 			stop(probe, at, after, gen.wipe)

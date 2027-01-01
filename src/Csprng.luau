@@ -1471,6 +1471,8 @@ local function create(seed: buffer?): Random | SystemRandom
 		-- An interrupted erase can leave bytes behind the cursor.
 		buffer.fill(pool, 0, 0)
 		buffer.fill(key, 0, 0)
+		-- A stopped refill may have left a copy of the key here.
+		buffer.fill(FIRST, 0, 0)
 	end
 
 	if seed then
