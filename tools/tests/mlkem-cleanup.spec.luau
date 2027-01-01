@@ -2,8 +2,8 @@
 -- Shows that tests/Spec/mlkem-cleanup.spec.luau would catch a missing wipe. Every line of
 -- src/MlKem.luau that calls `buffer.fill` or `xofWipe`, and every line of `xofWipe` in
 -- src/Sha3.luau, is blanked in turn in a disposable copy held in memory, and the cleanup
--- check must then fail. These run with SHA-3's buffer kernel, the only one that uses its
--- OTHER buffer and the scratch in RC. The wipe of the probe in Sha3's `pick` runs with the
+-- check must then fail. These run with SHA-3's buffer kernel, the only one that uses the
+-- first 240 bytes of RC as scratch. The wipe of the probe in Sha3's `choose` runs with the
 -- kernel picked on first use, as it is only reached then. The fills that clear an
 -- accumulator before use are included: without them the results are wrong, which the check
 -- also reports.

@@ -3,8 +3,8 @@
 -- src/MlDsa.luau that calls `buffer.fill` or `xofWipe`, and every line of `xofWipe` in
 -- src/Sha3.luau, is blanked in turn in a disposable copy held in memory, and the cleanup
 -- check must then fail. So is the check in `sign` that raises on short `rnd` before any secret
--- is written. These run with SHA-3's buffer kernel, the only one that uses its
--- OTHER buffer and the scratch in RC. The wipe of the probe in Sha3's `pick` runs with the
+-- is written. These run with SHA-3's buffer kernel, the only one that uses the
+-- first 240 bytes of RC as scratch. The wipe of the probe in Sha3's `choose` runs with the
 -- kernel picked on first use, as it is only reached then.
 
 local fs = require("@lune/fs")

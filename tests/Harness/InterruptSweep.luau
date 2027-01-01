@@ -279,6 +279,12 @@ local sha3 = plan("Sha3", function()
 			return m.sponge(message(v), rate, 6, 100 - rate // 2)
 		end)
 	end
+	-- Variant 2 normally spans several blocks. Stop the short path too, with both
+	-- padding bits in the last byte, then recover with an empty message.
+	local single = filled(135, 0x93)
+	call(ops, "sponge/single", function(m, v)
+		return m.sponge(if v == 2 then single else empty, 136, 6, 32)
+	end)
 	for _, rate in { 168, 136 } do
 		call(ops, "sponge/shake " .. rate, function(m, v)
 			return m.sponge(message(v), rate, 31, if v == 2 then rate + 7 else 10 + v)
@@ -298,7 +304,7 @@ local sha3 = plan("Sha3", function()
 		return out
 	end)
 	local function squeezed(m: any, state: buffer): buffer
-		-- The kernels keep the lanes differently, so compare output instead of states.
+		-- Compare the bytes a sampler sees, including the conversion out of the two planes.
 		local out = buffer.create(168)
 		m.xofSqueeze(state, out, true)
 		return out
@@ -367,6 +373,12 @@ plan("Blake3", function()
 	end)
 	call(ops, "keyed", function(m, v)
 		return m.keyed(key, message(v), 32)
+	end)
+	-- Pushing the fourth chunk fills all three slots just before the pairwise merges.
+	-- The last chunk needs an intermediate chaining value and a block reused by root.
+	local keyedTree = filled(4 * 1024 + 65, 0x5c)
+	call(ops, "keyed/tree", function(m, v)
+		return m.keyed(key, if v == 2 then keyedTree else message(v), 31)
 	end)
 	call(ops, "deriveKey", function(m, v)
 		return m.deriveKey(aad(v), message(v), 32)

@@ -98,7 +98,9 @@ add("mlkem768-encaps", function()
 	MlKem.encapsulate(MlKem.ML_KEM_768, mlkemPublic, mlkemMessage)
 end)
 -- Prepared keys have a matrix kernel of their own for each set.
-for name, set in { ["512"] = MlKem.ML_KEM_512, ["768"] = MlKem.ML_KEM_768, ["1024"] = MlKem.ML_KEM_1024 } do
+local kemSets: { [string]: MlKem.Set } =
+	{ ["512"] = MlKem.ML_KEM_512, ["768"] = MlKem.ML_KEM_768, ["1024"] = MlKem.ML_KEM_1024 }
+for name, set in kemSets do
 	local prepared = MlKem.prepare(set, (MlKem.keyPair(set, mlkemSeed)))
 	add(`mlkem{name}-encaps-prepared`, function()
 		MlKem.encapsulatePrepared(set, prepared, mlkemMessage)
@@ -129,7 +131,14 @@ end)
 add("mldsa65-verify", function()
 	MlDsa.verify(MlDsa.ML_DSA_65, mldsaPublic, empty, empty, mldsaSignature)
 end)
-for name, set in { ["44"] = MlDsa.ML_DSA_44, ["65"] = MlDsa.ML_DSA_65, ["87"] = MlDsa.ML_DSA_87 } do
+-- Only preparation samples directly into the packed matrix. The prepared verifier
+-- reads that matrix without invoking the sampler.
+add("mldsa65-prepare", function()
+	MlDsa.prepare(MlDsa.ML_DSA_65, mldsaPublic)
+end)
+local dsaSets: { [string]: MlDsa.Set } =
+	{ ["44"] = MlDsa.ML_DSA_44, ["65"] = MlDsa.ML_DSA_65, ["87"] = MlDsa.ML_DSA_87 }
+for name, set in dsaSets do
 	local public, secret = MlDsa.keyPair(set, mldsaSeed)
 	local signed = MlDsa.sign(set, secret, empty, empty, mldsaRandom)
 	local prepared = MlDsa.prepare(set, public)
