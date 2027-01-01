@@ -16,6 +16,8 @@ local NAMES = {
 	"hintRow",
 	"pack",
 	"unpack",
+	"unpackS12Eta2",
+	"unpackS12Eta4",
 	"decompose",
 	"power2Round",
 	"exceeds",
@@ -111,6 +113,25 @@ for _, bits in { 3, 4, 6, 10, 13, 18, 20 } do
 		intact(f, out, back)
 		cases += 1
 	end
+end
+
+-- The last group ends at the key buffer's boundary. Every pair of legal
+-- encoded coefficients occurs, including opposite extremes in both orders.
+for _, eta in { 2, 4 } do
+	local bits = if eta == 2 then 3 else 4
+	local size, radix = 32 * bits, 2 * eta + 1
+	local sk, f = buffer.create(2 * size), guarded(2048)
+	for i = 0, 255 do
+		buffer.writebits(sk, bits * i, bits, i % radix)
+		buffer.writebits(sk, 8 * size + bits * i, bits, (i // radix) % radix)
+	end
+	dsa[`unpackS12Eta{eta}`](f, 8, sk, 0, size)
+	for i = 0, 255 do
+		local s1, s2 = eta - i % radix, eta - (i // radix) % radix
+		assert(readf64(f, 8 + i * 8) == s1 + 1024 * s2, `unpack eta {eta} at {i}`)
+	end
+	intact(f)
+	cases += 1
 end
 
 local function definition(x: number, gamma2: number): (number, number)
@@ -316,11 +337,11 @@ for _, dims in { { 4, 4 }, { 6, 5 }, { 8, 7 } } do
 	local out, a, vec = 8, 8 + k * 2048, 8 + (k + k * l) * 2048
 	for o = 0, 2040, 8 do
 		for j = 0, l - 1 do
-			writef64(f, vec + j * 2048 + o, between(-HALF, HALF))
+			writef64(f, vec + j * 2048 + o, if o == 0 then HALF elseif o == 8 then -HALF else between(-HALF, HALF))
 		end
 		for i = 0, k - 1 do
 			for j = 0, l - 1 do
-				writef64(f, a + o * k * l + (i * l + j) * 8, random(Q))
+				writef64(f, a + o * k * l + (i * l + j) * 8, if o <= 8 then Q - 1 else random(Q))
 			end
 		end
 	end

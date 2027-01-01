@@ -1,6 +1,7 @@
 --!strict
 -- Exercise the actual packed kernels without exposing test hooks in either public API.
 local fs = require("@lune/fs")
+local luau = require("@lune/luau")
 local scratch = require("../../tests/Harness/MlDsaScratch")
 local src, changes = string.gsub(
 	fs.readFile("src/MlDsa.luau"),
@@ -11,6 +12,52 @@ local src, changes = string.gsub(
 assert(changes == 1)
 local dsa = scratch.load("src", { MlDsa = src }).module
 local cases = 0
+
+-- A final group can write seven extra values, one stride apart. Force all
+-- eight stopping positions and make room for exactly that many extra planes.
+do
+	local consumed, skip = 0, 0
+	local fake = {
+		xofFork = function(_: buffer, _: buffer, at: number, tail: number)
+			assert(at == 32 and tail == 0x1f0201)
+			consumed = 0
+		end,
+		xofSqueezePublic = function(_: buffer, block: buffer, first: boolean)
+			assert(first == (consumed == 0))
+			for i = 0, 55 do
+				local value = if consumed < skip then 8380417 else consumed - skip
+				buffer.writebits(block, 24 * i, 24, value)
+				consumed += 1
+			end
+		end,
+	}
+	local exposed = string.gsub(src, "settle = settle,", "rejNttPoly = rejNttPoly,")
+	local kernel = luau.load(exposed, {
+		environment = {
+			require = function(name: string): any
+				return if name == "./Input" then require("../../src/Input") else fake
+			end,
+		},
+	})()
+	for _, stride in { 8, 128, 240, 448 } do
+		for tail = 0, 7 do
+			skip = 56 + tail
+			local f = buffer.create(8 + 263 * stride + 8)
+			buffer.fill(f, 0, 0xa5)
+			kernel.rejNttPoly(f, stride, 1, 2, stride)
+			assert(consumed == 336)
+			for i = 0, 255 do
+				assert(buffer.readf64(f, stride * (1 + i)) == i)
+			end
+			for at = 0, buffer.len(f) - 8, 8 do
+				if at == 0 or at % stride ~= 0 or at > 263 * stride then
+					assert(buffer.readu32(f, at) == 0xa5a5a5a5 and buffer.readu32(f, at + 4) == 0xa5a5a5a5)
+				end
+			end
+			cases += 1
+		end
+	end
+end
 
 -- `settle` on every possible leading gap, then mixed gaps, for the sizes its callers use. The
 -- flagged words must come first, in order, with nothing written outside the words and flags.
@@ -55,14 +102,14 @@ end
 -- The whole of RejBoundedPoly's private scan against the definition, for both values of eta and
 -- both the short squeeze length and the 512-byte fallback: every possible leading gap, then mixed
 -- gaps spanning both halves of each byte, including inputs with fewer than 256 accepted nibbles.
--- Bytes past `length` are poisoned to prove they are never read. Checks coefficients and BitPack.
+-- The input ends at `length`. Poison the workspace, including unused flag bits, before each call.
 for _, config in { { 2, 272 }, { 2, 512 }, { 4, 408 }, { 4, 512 } } do
 	local eta, length = config[1], config[2]
 	local bound, bits, nibbles = if eta == 2 then 15 else 9, if eta == 2 then 3 else 4, length * 2
 	local words = length // 4
 	for trial = 0, nibbles + 63 do
-		local bytes, expected = buffer.create(512), {}
-		buffer.fill(bytes, length, 0xff)
+		local bytes, expected = buffer.create(length), {}
+		local flags = buffer.create(16)
 		for i = 0, nibbles - 1 do
 			local live = if trial < nibbles
 				then i >= trial
@@ -71,12 +118,19 @@ for _, config in { { 2, 272 }, { 2, 512 }, { 4, 408 }, { 4, 512 } } do
 			buffer.writebits(bytes, 4 * i, 4, z)
 			if live then
 				table.insert(expected, if eta == 2 then 2 - z % 5 else 4 - z)
+				if #expected % 8 == 0 then
+					buffer.writebits(flags, i // 8, 1, 1)
+				end
 			end
 		end
 		local f, packed = buffer.create(8 + 2048 + 8), buffer.create(1 + 32 * bits + 1)
 		buffer.writef64(f, 0, 1 / 3)
 		buffer.writef64(f, 2056, 1 / 3)
+		buffer.fill(f, 8, 0xff, 2048)
 		dsa[`gatherEta{eta}`](f, 8, bytes, length)
+		for slot = 0, 12, 4 do
+			assert(buffer.readu32(f, 8 + 512 + slot) == buffer.readu32(flags, slot), `eta {eta} flag {slot}`)
+		end
 		local first = dsa.settle(f, 8, words, 32, 512, 128)
 		dsa[`spreadEta{eta}`](f, 8, packed, 1)
 		assert((first == 0xffffffff) == (#expected >= 256), `eta {eta} len {length} trial {trial} count`)
@@ -102,7 +156,6 @@ do
 	end)
 	assert(n == 2, `expected 2 fallback guards, found {n}`)
 	patched = string.gsub(patched, "%-%- Only for the specs%.\n", "")
-	local luau = require("@lune/luau")
 	local fallbackDsa = luau.load(patched, {
 		environment = {
 			require = function(name: string)
@@ -130,6 +183,67 @@ do
 			)
 			assert(buffer.tostring(pk1) == buffer.tostring(pk2), `{setName} seed {s}: pk mismatch`)
 			assert(buffer.tostring(sk1) == buffer.tostring(sk2), `{setName} seed {s}: sk mismatch`)
+			cases += 1
+		end
+	end
+end
+
+-- Keep the real fork and squeeze. Check the retry's prefix, then substitute
+-- the same crafted stream on both reads. Use the actual branch in keyPair.
+do
+	local sha3 = require("../../src/Sha3")
+	local proxy = table.clone(sha3)
+	local stream, prefix = buffer.create(512), ""
+	local short, reads, retries = 0, 0, 0
+	proxy.xofInto = function(state: buffer, out: buffer, at: number, length: number, rate: number)
+		sha3.xofInto(state, out, at, length, rate)
+		assert(at == 0 and rate == 136)
+		local actual = buffer.readstring(out, 0, short)
+		if length == short then
+			reads += 1
+			prefix = actual
+		else
+			assert(length == 512 and actual == prefix, "retry changed the stream prefix")
+			retries += 1
+		end
+		buffer.copy(out, 0, stream, 0, length)
+	end
+	local sampler = luau.load(fs.readFile("src/MlDsa.luau"), {
+		environment = {
+			require = function(name: string): any
+				return if name == "./Input" then require("../../src/Input") else proxy
+			end,
+		},
+	})()
+	for _, set in { sampler.ML_DSA_44, sampler.ML_DSA_65, sampler.ML_DSA_87 } do
+		short = if set.eta == 2 then 272 else 408
+		local bits, polys = set.etaBits, set.l + set.k
+		local bound = if set.eta == 2 then 15 else 9
+		for _, accepted in { 255, 256, 257, 254 } do
+			buffer.fill(stream, 0, 0xff)
+			-- The last accepted nibble is in the partial flag word. With 255,
+			-- the last nibble of the retry completes the polynomial. With 254,
+			-- even the full budget falls short.
+			for i = 0, accepted - 1 do
+				local pos = short * 2 - 1 - 2 * (accepted - 1 - i)
+				buffer.writebits(stream, pos * 4, 4, i % bound)
+			end
+			buffer.writebits(stream, 4092, 4, 8)
+			reads, retries = 0, 0
+			local pk, sk = sampler.keyPair(set, buffer.create(32))
+			assert(reads == polys and retries == (if accepted < 256 then polys else 0), `{set.name} {accepted} reads`)
+			if accepted == 254 then
+				assert(buffer.len(pk) == 0 and buffer.len(sk) == 0)
+			else
+				assert(buffer.len(pk) == set.publicKeySize and buffer.len(sk) == set.secretKeySize)
+				for poly = 0, polys - 1 do
+					for i = 0, 255 do
+						local nibble = if i == accepted then 8 else i % bound
+						local want = if set.eta == 2 then nibble % 5 else nibble
+						assert(buffer.readbits(sk, 1024 + (poly * 256 + i) * bits, bits) == want)
+					end
+				end
+			end
 			cases += 1
 		end
 	end

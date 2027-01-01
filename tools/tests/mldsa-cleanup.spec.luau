@@ -122,13 +122,24 @@ local function forcedFallback(src: { [string]: string }, kernel: string?): { str
 	do
 		local name: string, set: any = pair[1], pair[2]
 		local wantPk, wantSk = MlDsa.keyPair(set, seedBuf)
+		local matched = false
 		local problems = load.check(`{name} forced fallback`, function()
 			local gotPk, gotSk = load.dsas[name].keyPairFromSeed(seed)
 			assert(buffer.tostring(gotPk) == buffer.tostring(wantPk), `{name} fallback pk mismatch`)
 			assert(buffer.tostring(gotSk) == buffer.tostring(wantSk), `{name} fallback sk mismatch`)
+			matched = true
 			return gotPk, gotSk
 		end)
+		-- check catches errors to inspect scratch on failure. Require success here too.
+		assert(matched, `{name} forced fallback did not return the expected keys`)
 		for _, problem in problems do
+			table.insert(issues, problem)
+		end
+		for _, problem in
+			load.starved(`{name} forced fallback`, function()
+				return load.module.keyPair(set, seedBuf)
+			end)
+		do
 			table.insert(issues, problem)
 		end
 	end
@@ -136,6 +147,7 @@ local function forcedFallback(src: { [string]: string }, kernel: string?): { str
 end
 assert(#exhaustion(texts(), "buffer") == 0)
 assert(#forcedFallback(texts(), "buffer") == 0)
+assert(#forcedFallback(texts(), "locals") == 0)
 
 for _, site in list do
 	local lines = table.clone(sources[site.module])

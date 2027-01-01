@@ -115,6 +115,10 @@ local ONCE: Lanes = {
 	},
 	place = {
 		"signs = high",
+		"local negative = arshift(lshift(signs, 31), 31)",
+		"held = lshift(rshift(held, band(j, 31)), slot)",
+		"minus = lshift(rshift(minus, band(j, 31)), slot)",
+		"if i < 224 then",
 		"n6, s6 = bor(n6, held), bor(s6, minus)",
 	},
 }
