@@ -924,21 +924,14 @@ local function defaults(): buffer
 	return blob
 end
 
--- A provider that yields must not suspend a draw. Take a snapshot before calling
--- the next provider, which might reuse the same buffer.
-local function sample(provider: Provider): buffer?
-	local thread = coroutine.create(provider)
-	local ok, value = coroutine.resume(thread)
-	if coroutine.status(thread) ~= "dead" then
-		coroutine.close(thread)
-	elseif ok then
-		if type(value) == "string" then
-			return buffer.fromstring(value)
-		elseif type(value) == "buffer" then
-			local copy = buffer.create(buffer.len(value))
-			buffer.copy(copy, 0, value)
-			return copy
-		end
+-- Take a snapshot before calling the next provider, which might reuse the same buffer.
+local function snapshot(value: any): buffer?
+	if type(value) == "string" then
+		return buffer.fromstring(value)
+	elseif type(value) == "buffer" then
+		local copy = buffer.create(buffer.len(value))
+		buffer.copy(copy, 0, value)
+		return copy
 	end
 	return nil
 end
@@ -947,18 +940,35 @@ local function create(seed: buffer?): Random | SystemRandom
 	local key = buffer.create(KEY)
 	local pool = buffer.create(POOL)
 	local position = POOL
-	local blocked: string? = nil
+	-- True once a seeded generator is wiped, or the coroutine of the provider being run.
+	local blocked: (thread | boolean)? = nil
 	local providers: { Provider }? = if seed then nil else {}
 	local seeded = false
 	local refills = 0
+
+	-- Why the generator refuses a call, or nil. Each caller raises for itself, since -O2 inlines
+	-- local functions, which makes a deeper error level unreliable.
+	local function refusal(): string?
+		if blocked == true then
+			return "generator has been wiped"
+		end
+		local status = coroutine.status(blocked :: thread)
+		if status == "running" or status == "normal" then
+			return "an entropy provider cannot call the system generator"
+		end
+		-- Left by a reseed that was stopped. That provider is not running any more.
+		blocked = nil
+		return nil
+	end
 
 	local function read(): (buffer, buffer, number)
 		return key, pool, position
 	end
 
 	local function discard()
-		buffer.fill(pool, position, 0)
+		local offset = position
 		position = POOL
+		buffer.fill(pool, offset, 0)
 	end
 
 	local function reseed(parts: { buffer })
@@ -970,14 +980,22 @@ local function create(seed: buffer?): Random | SystemRandom
 
 	local function reseedSystem(extra: buffer?)
 		local parts = { defaults() }
-		blocked = "an entropy provider cannot call the system generator"
 		for _, provider in providers :: { Provider } do
-			local part = sample(provider)
-			if part then
-				table.insert(parts, part)
+			local thread = coroutine.create(provider)
+			-- Blocks calls only while this coroutine is active, so a reseed that is stopped
+			-- here cannot block the generator for good.
+			blocked = thread
+			local ok, value = coroutine.resume(thread)
+			blocked = nil
+			if coroutine.status(thread) ~= "dead" then
+				coroutine.close(thread)
+			elseif ok then
+				local part = snapshot(value)
+				if part then
+					table.insert(parts, part)
+				end
 			end
 		end
-		blocked = nil
 		local owned = #parts
 		if extra then
 			table.insert(parts, extra)
@@ -1009,7 +1027,10 @@ local function create(seed: buffer?): Random | SystemRandom
 
 	local function nextBytes(n: number): buffer
 		if blocked then
-			error(`Munire.csprng.nextBytes: {blocked}`, 2)
+			local reason = refusal()
+			if reason then
+				error(`Munire.csprng.nextBytes: {reason}`, 2)
+			end
 		end
 		if type(n) ~= "number" or not (n >= 0 and n <= 2 ^ 30 and math.floor(n) == n) then
 			error(`Munire.csprng.nextBytes: n must be an integer from 0 to 2^30, got {n}`, 2)
@@ -1018,9 +1039,11 @@ local function create(seed: buffer?): Random | SystemRandom
 		local rem = POOL - position
 		if n <= rem then
 			if n > 0 then
-				buffer.copy(out, 0, pool, position, n)
-				buffer.fill(pool, position, 0, n)
-				position += n
+				local offset = position
+				buffer.copy(out, 0, pool, offset, n)
+				-- Retire bytes before wiping them so an interrupted wipe cannot expose zeros.
+				position = offset + n
+				buffer.fill(pool, offset, 0, n)
 			end
 			return out
 		end
@@ -1053,19 +1076,23 @@ local function create(seed: buffer?): Random | SystemRandom
 		end
 		local offset = position
 		local lo = buffer.readu32(pool, offset)
-		buffer.writeu32(pool, offset, 0)
-		local hi = 0
 		if width == 8 then
-			hi = buffer.readu32(pool, offset + 4)
-			buffer.writeu32(pool, offset + 4, 0)
+			local hi = buffer.readu32(pool, offset + 4)
+			position = offset + 8
+			buffer.writef64(pool, offset, 0)
+			return lo, hi
 		end
-		position = offset + width
-		return lo, hi
+		position = offset + 4
+		buffer.writeu32(pool, offset, 0)
+		return lo, 0
 	end
 
 	local function nextNumber(): number
 		if blocked then
-			error(`Munire.csprng.nextNumber: {blocked}`, 2)
+			local reason = refusal()
+			if reason then
+				error(`Munire.csprng.nextNumber: {reason}`, 2)
+			end
 		end
 		local lo, hi = word(8)
 		return (bit32.rshift(hi, 11) * 2 ^ 32 + lo) * 2 ^ -53
@@ -1073,7 +1100,10 @@ local function create(seed: buffer?): Random | SystemRandom
 
 	local function nextInteger(min: number, max: number): number
 		if blocked then
-			error(`Munire.csprng.nextInteger: {blocked}`, 2)
+			local reason = refusal()
+			if reason then
+				error(`Munire.csprng.nextInteger: {reason}`, 2)
+			end
 		end
 		if type(min) ~= "number" or not (min >= -(2 ^ 53) and min <= 2 ^ 53 and math.floor(min) == min) then
 			error(`Munire.csprng.nextInteger: min must be an integer from -2^53 to 2^53, got {min}`, 2)
@@ -1121,7 +1151,10 @@ local function create(seed: buffer?): Random | SystemRandom
 
 	local function shuffle<T>(array: { T })
 		if blocked then
-			error(`Munire.csprng.shuffle: {blocked}`, 2)
+			local reason = refusal()
+			if reason then
+				error(`Munire.csprng.shuffle: {reason}`, 2)
+			end
 		end
 		if type(array) ~= "table" or table.isfrozen(array) then
 			error("Munire.csprng.shuffle: array must be a mutable table", 2)
@@ -1138,14 +1171,20 @@ local function create(seed: buffer?): Random | SystemRandom
 
 	local function wipe()
 		if providers and blocked then
-			error(`Munire.csprng.wipe: {blocked}`, 2)
+			local reason = refusal()
+			if reason then
+				error(`Munire.csprng.wipe: {reason}`, 2)
+			end
 		end
-		buffer.fill(key, 0, 0)
-		discard()
+		-- Retire everything first, so that a stop while erasing cannot leave the generator in use.
+		local offset = position
+		position = POOL
 		seeded = false
 		if not providers then
-			blocked = "generator has been wiped"
+			blocked = true
 		end
+		buffer.fill(pool, offset, 0)
+		buffer.fill(key, 0, 0)
 	end
 
 	if seed then
@@ -1158,7 +1197,10 @@ local function create(seed: buffer?): Random | SystemRandom
 			wipe = wipe,
 			reseed = function(entropy: Bytes)
 				if blocked then
-					error(`Munire.csprng.reseed: {blocked}`, 2)
+					local reason = refusal()
+					if reason then
+						error(`Munire.csprng.reseed: {reason}`, 2)
+					end
 				end
 				local part = Input.bytes(entropy, "csprng.reseed", "entropy")
 				reseed({ part })
@@ -1188,7 +1230,10 @@ local function create(seed: buffer?): Random | SystemRandom
 		end,
 		reseed = function(extra: Bytes?)
 			if blocked then
-				error(`Munire.csprng.reseed: {blocked}`, 2)
+				local reason = refusal()
+				if reason then
+					error(`Munire.csprng.reseed: {reason}`, 2)
+				end
 			end
 			local part = if extra == nil then nil else Input.bytes(extra, "csprng.reseed", "extra")
 			reseedSystem(part)
@@ -1198,7 +1243,10 @@ local function create(seed: buffer?): Random | SystemRandom
 		end,
 		addEntropyProvider = function(fn: Provider)
 			if blocked then
-				error(`Munire.csprng.addEntropyProvider: {blocked}`, 2)
+				local reason = refusal()
+				if reason then
+					error(`Munire.csprng.addEntropyProvider: {reason}`, 2)
+				end
 			end
 			if type(fn) ~= "function" then
 				error(`Munire.csprng.addEntropyProvider: fn must be a function, got {type(fn)}`, 2)

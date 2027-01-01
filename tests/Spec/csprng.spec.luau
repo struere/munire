@@ -46,6 +46,7 @@ local function assertErrPrefix(label: string, fn: () -> ())
 	-- Luau prepends file:line: before the error message.
 	local pos = string.find(msg, ERR_PREFIX, 1, true)
 	assert(pos ~= nil, `{label}: error message missing prefix "{ERR_PREFIX}", got: {msg}`)
+	assert(string.find(msg, "csprng%.spec[^:]*:%d+: Munire"), `{label}: not raised at the caller's line: {msg}`)
 end
 
 local function assertBufEq(a: buffer, b: buffer, label: string)
@@ -752,6 +753,10 @@ do
 		assert(
 			string.find(message, "cannot call the system generator", 1, true),
 			`provider draw {i} must be refused, got: {message}`
+		)
+		assert(
+			string.find(message, "csprng%.spec[^:]*:%d+: Munire"),
+			`provider draw {i} not refused at its line: {message}`
 		)
 	end
 	assert(buffer.len(csprng.nextBytes(16)) == 16, "system generator works after a recursive provider")
