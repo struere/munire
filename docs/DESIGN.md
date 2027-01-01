@@ -87,15 +87,14 @@ are little-endian. For `nextNumber`, the two halves of an 8-byte word give
 `((hi >> 11) * 2^32 + lo) * 2^-53`.
 
 The first refill times two ChaCha20 kernels on a public zero-key block and keeps the faster
-one. Both kernels hoist the counter-independent Round 1–2 work once per refill, write block
-zero's 32 output bytes and blocks 1–15 straight into the pool or caller's output, and put
-only the 32-byte next key into the 64-byte `FIRST` scratch. The native unrolled kernel
-stages those hoisted Round 1–2 words in `FIRST`, runs blocks 1–15 before block zero, stores
-each Round 20 diagonal as it finishes, and clears `FIRST` with 64-bit stores (once per batch
-for multi-pool draws, and before any interval reseed). The interpreter kernel keeps the
-hoisted words in locals, loops over double rounds, and lets XOR and the final stores take
-the low 32 bits of the sums; `tools/gen_arx.py` bounds each sum, including feedforward, by
-`42 × (2^32 − 1)`, below the exact integer limit of a double. On native draws of 8 to 192
+one. The unrolled kernel wraps every addition for native code. The interpreter kernel
+loops over double rounds, letting XOR and the final stores take the low 32 bits of the
+sums. `tools/gen_arx.py` bounds each sum, including feedforward, by `42 × (2^32 − 1)`, below
+the exact integer limit of a double. The block holding the next key goes into the 64-byte
+`FIRST` scratch. The other fifteen blocks go straight into the pool or caller's output.
+Each refill copies the new key and the first block's 32 output bytes from `FIRST`. A bulk
+draw clears `FIRST` once per batch, before any interval reseed. Each attempted refill counts
+individually, even when a draw stops mid-batch. On native draws of 8 to 192
 bytes, `nextBytes` copies with 32-bit loads/stores, retires the pool cursor, and zeroes with
 64-bit stores to avoid `buffer.copy`/`buffer.fill` call overhead. `reseedSystem` discards
 unread pool bytes before running entropy providers so an active guard (`blocked ~= nil`)

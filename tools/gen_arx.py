@@ -71,273 +71,48 @@ def unroll(rounds, rotations, rotate, *, wrap=True):
 
 
 def csprng_kernels():
-    cols = MIXES[:4]
-    diags = MIXES[4:]
-
-    # Prove exact float64 bounds for the unwrapped interpreted kernel (including Round 1-2 precomp).
     word = (1 << 32) - 1
     bounds = [word] * 16
-    for a, b, c, d in cols[1:]:
-        for _ in range(2):
-            bounds[a] += bounds[b]
-            bounds[d] = word
-            bounds[c] += bounds[d]
-            bounds[b] = word
-    # Round 1 Col 0 + algebraic Round 2 hoists (p1 += p6, p2 += p7, p13 = rot(p13^p2, 16))
-    for _ in range(2):
-        bounds[0] += bounds[4]
-        bounds[12] = word
-        bounds[8] += bounds[12]
-        bounds[4] = word
-    for a, b, c, d in diags:
-        for _ in range(2):
-            bounds[a] += bounds[b]
-            bounds[d] = word  # rotate(xor(d, a)) uses the low 32 bits of a.
-            bounds[c] += bounds[d]
-            bounds[b] = word
-            assert max(bounds) + word <= 42 * word
-    for _ in range(9):
+    for _ in range(10):
         for a, b, c, d in MIXES:
             for _ in range(2):
                 bounds[a] += bounds[b]
-                bounds[d] = word
+                bounds[d] = word  # rotate(xor(d, a)) uses the low 32 bits of a.
                 bounds[c] += bounds[d]
                 bounds[b] = word
                 assert max(bounds) + word <= 42 * word  # Include feedforward, below 2^38.
 
-    def qr(a, b, c, d, *, wrap=True, direct=False, zero_d=False, skip1=False, skip12=False):
-        bor_fn = "bit32.bor" if direct else "bor"
-        bxor_fn = "bit32.bxor" if direct else "bxor"
-        rot_fn = "bit32.lrotate" if direct else "lrotate"
+    template = """local function {name}(key: buffer, first: buffer, output: buffer, offset: number, blocks: number)
+    local destination = first
+    local to = 0
+    for counter = 0, blocks - 1 do
+        local v0, v1, v2, v3 = C0, C1, C2, C3
+        local v4, v5, v6, v7 = readu32(key, 0), readu32(key, 4), readu32(key, 8), readu32(key, 12)
+        local v8, v9, v10, v11 = readu32(key, 16), readu32(key, 20), readu32(key, 24), readu32(key, 28)
+        local v12, v13, v14, v15 = counter, 0, 0, 0
 
-        def add(x, y):
-            if not wrap:
-                return f"{x} + {y}"
-            return f"{bor_fn}({x} + {y})" if direct else f"{bor_fn}({x} + {y}, 0)"
+{rounds}
+{stores}
 
-        lines = []
-        if not skip1 and not skip12:
-            lines.append(f"{a} = {add(a, b)}")
-        if not skip12:
-            lines.append(
-                f"{d} = {rot_fn}({a}, 16)" if zero_d else f"{d} = {rot_fn}({bxor_fn}({d}, {a}), 16)"
-            )
-        lines.append(f"{c} = {add(c, d)}")
-        lines.append(f"{b} = {rot_fn}({bxor_fn}({b}, {c}), 12)")
-        lines.append(f"{a} = {add(a, b)}")
-        lines.append(f"{d} = {rot_fn}({bxor_fn}({d}, {a}), 8)")
-        lines.append(f"{c} = {add(c, d)}")
-        lines.append(f"{b} = {rot_fn}({bxor_fn}({b}, {c}), 7)")
-        return lines
-
-    def native_stores(is_block0):
-        def st(idx, expr):
-            if is_block0:
-                if idx < 8:
-                    return f"buffer.writeu32(first, {idx * 4}, {expr})"
-                off = f"offset + {(idx - 8) * 4}" if idx > 8 else "offset"
-                return f"buffer.writeu32(output, {off}, {expr})"
-            off = f"to + {idx * 4}" if idx else "to"
-            return f"buffer.writeu32(output, {off}, {expr})"
-
-        def k(i):
-            return f"buffer.readu32(key, {i * 4})"
-
-        # Write endpoints (to, to + 60) first in D0 so bounds checks on output collapse.
-        d0 = (
-            [
-                st(0, "bit32.bor(v0 + C0)"),
-                st(15, "v15"),
-                st(10, f"bit32.bor(v10 + {k(6)})"),
-                st(5, f"bit32.bor(v5 + {k(1)})"),
-            ]
-            if is_block0
-            else [
-                st(0, "bit32.bor(v0 + C0)"),
-                st(15, "v15"),
-                st(5, f"bit32.bor(v5 + {k(1)})"),
-                st(10, f"bit32.bor(v10 + {k(6)})"),
-            ]
-        )
-        d1 = [
-            st(1, "bit32.bor(v1 + C1)"),
-            st(6, f"bit32.bor(v6 + {k(2)})"),
-            st(11, f"bit32.bor(v11 + {k(7)})"),
-            st(12, "v12" if is_block0 else "bit32.bor(v12 + ctr)"),
-        ]
-        d2 = [
-            st(2, "bit32.bor(v2 + C2)"),
-            st(7, f"bit32.bor(v7 + {k(3)})"),
-            st(8, f"bit32.bor(v8 + {k(4)})"),
-            st(13, "v13"),
-        ]
-        d3 = [
-            st(3, "bit32.bor(v3 + C3)"),
-            st(4, f"bit32.bor(v4 + {k(0)})"),
-            st(9, f"bit32.bor(v9 + {k(5)})"),
-            st(14, "v14"),
-        ]
-        return [d0, d1, d2, d3]
-
-    def native_block(is_block0):
-        lines = [
-            "local v0 = buffer.readu32(first, 48)",
-            "local v4, v8 = buffer.readu32(key, 0), buffer.readu32(key, 16)",
-        ]
-        if is_block0:
-            lines.append("local v12 = 0")
-            lines.extend(qr("v0", "v4", "v8", "v12", direct=True, skip1=True, zero_d=True))
-        else:
-            lines.append("local ctr = bit32.bor(counter)")
-            lines.append("local v12 = ctr")
-            lines.extend(qr("v0", "v4", "v8", "v12", direct=True, skip1=True))
-        lines.append("local v5, v10, v15 = buffer.readu32(first, 0), buffer.readu32(first, 4), buffer.readu32(first, 8)")
-        lines.extend(qr("v0", "v5", "v10", "v15", direct=True))
-        lines.append("local v1, v6, v11 = buffer.readu32(first, 12), buffer.readu32(first, 16), buffer.readu32(first, 20)")
-        lines.extend(qr("v1", "v6", "v11", "v12", direct=True, skip1=True))
-        lines.append("local v2, v7, v13 = buffer.readu32(first, 24), buffer.readu32(first, 28), buffer.readu32(first, 32)")
-        lines.extend(qr("v2", "v7", "v8", "v13", direct=True, skip12=True))
-        lines.append("local v3, v9, v14 = buffer.readu32(first, 36), buffer.readu32(first, 40), buffer.readu32(first, 44)")
-        lines.extend(qr("v3", "v4", "v9", "v14", direct=True))
-        for _ in range(8):
-            lines.append("")
-            for names in MIXES:
-                a, b, c, d = (f"v{n}" for n in names)
-                lines.extend(qr(a, b, c, d, direct=True))
-        lines.append("")
-        for names in cols:
-            a, b, c, d = (f"v{n}" for n in names)
-            lines.extend(qr(a, b, c, d, direct=True))
-        dstores = native_stores(is_block0)
-        for di, names in enumerate(diags):
-            a, b, c, d = (f"v{n}" for n in names)
-            lines.extend(qr(a, b, c, d, direct=True))
-            lines.extend(dstores[di])
-        return "\n".join(lines)
-
-    native_precomp = [
-        "local k7 = buffer.readu32(key, 28)",
-        "local k0, k1, k2, k3 = buffer.readu32(key, 0), buffer.readu32(key, 4), buffer.readu32(key, 8), buffer.readu32(key, 12)",
-        "local k5, k6 = buffer.readu32(key, 20), buffer.readu32(key, 24)",
-        "local p0 = bit32.bor(C0 + k0)",
-        "local p1, p5, p9, p13 = C1, k1, k5, 0",
-        *qr("p1", "p5", "p9", "p13", direct=True, zero_d=True),
-        "local p2, p6, p10, p14 = C2, k2, k6, 0",
-        *qr("p2", "p6", "p10", "p14", direct=True, zero_d=True),
-        "local p3, p7, p11, p15 = C3, k3, k7, 0",
-        *qr("p3", "p7", "p11", "p15", direct=True, zero_d=True),
-        "p1 = bit32.bor(p1 + p6)",
-        "p2 = bit32.bor(p2 + p7)",
-        "p13 = bit32.lrotate(bit32.bxor(p13, p2), 16)",
-        "buffer.writeu32(first, 48, p0)",
-        "buffer.writeu32(first, 0, p5)",
-        "buffer.writeu32(first, 4, p10)",
-        "buffer.writeu32(first, 8, p15)",
-        "buffer.writeu32(first, 12, p1)",
-        "buffer.writeu32(first, 16, p6)",
-        "buffer.writeu32(first, 20, p11)",
-        "buffer.writeu32(first, 24, p2)",
-        "buffer.writeu32(first, 28, p7)",
-        "buffer.writeu32(first, 32, p13)",
-        "buffer.writeu32(first, 36, p3)",
-        "buffer.writeu32(first, 40, p9)",
-        "buffer.writeu32(first, 44, p14)",
-    ]
-
-    native_fn = (
-        "local function randomBlocksNative(key: buffer, first: buffer, output: buffer, offset: number, blocks: number)\n"
-        + indent("\n".join(native_precomp), "    ")
-        + "\n    local to = offset + KEY\n"
-        + "    for counter = 1, blocks - 1 do\n"
-        + indent(native_block(False), "        ")
-        + "\n        to += BLOCK_SIZE\n"
-        + "    end\n"
-        + indent(native_block(True), "    ")
-        + "\nend\n"
+        destination = output
+        to = offset + counter * BLOCK_SIZE
+    end
+end
+"""
+    initial = [f"C{i}" for i in range(4)] + [f"readu32(key, {i * 4})" for i in range(8)] + ["counter"]
+    stores = []
+    for i, value in enumerate(initial):
+        offset = f"to + {i * 4}" if i else "to"
+        stores.append(f"writeu32(destination, {offset}, bor(v{i} + {value}, 0))")
+    stores.extend(f"writeu32(destination, to + {i * 4}, v{i})" for i in range(13, 16))
+    stores = indent("\n".join(stores), " " * 8)
+    native = unroll([None] * 10, (16, 12, 8, 7), "lrotate")
+    interpreted = unroll([None], (16, 12, 8, 7), "lrotate", wrap=False)
+    interpreted = "for _ = 1, 10 do\n" + indent(interpreted, " " * 4) + "end\n"
+    return "\n".join(
+        template.format(name=name, rounds=indent(rounds, " " * 8), stores=stores)
+        for name, rounds in [("randomBlocksNative", native), ("randomBlocksInterpreted", interpreted)]
     )
-
-    interp_dr = unroll([None], (16, 12, 8, 7), "lrotate", wrap=False)
-    interp_precomp = [
-        "local k0, k1, k2, k3 = readu32(key, 0), readu32(key, 4), readu32(key, 8), readu32(key, 12)",
-        "local k4, k5, k6, k7 = readu32(key, 16), readu32(key, 20), readu32(key, 24), readu32(key, 28)",
-        "local p0 = C0 + k0",
-        "local p1, p5, p9, p13 = C1, k1, k5, 0",
-        *qr("p1", "p5", "p9", "p13", wrap=False, zero_d=True),
-        "local p2, p6, p10, p14 = C2, k2, k6, 0",
-        *qr("p2", "p6", "p10", "p14", wrap=False, zero_d=True),
-        "local p3, p7, p11, p15 = C3, k3, k7, 0",
-        *qr("p3", "p7", "p11", "p15", wrap=False, zero_d=True),
-        "p1 = p1 + p6",
-        "p2 = p2 + p7",
-        "p13 = lrotate(bxor(p13, p2), 16)",
-    ]
-    interp_r12 = [
-        "local v0, v4, v8, v12 = p0, k0, k4, counter",
-        *qr("v0", "v4", "v8", "v12", wrap=False, skip1=True),
-        "local v1, v2, v3 = p1, p2, p3",
-        "local v5, v6, v7 = p5, p6, p7",
-        "local v9, v10, v11 = p9, p10, p11",
-        "local v13, v14, v15 = p13, p14, p15",
-        *qr("v0", "v5", "v10", "v15", wrap=False),
-        *qr("v1", "v6", "v11", "v12", wrap=False, skip1=True),
-        *qr("v2", "v7", "v8", "v13", wrap=False, skip12=True),
-        *qr("v3", "v4", "v9", "v14", wrap=False),
-    ]
-    interp_b0_stores = [
-        "writeu32(first, 0, bor(v0 + C0, 0))",
-        "writeu32(first, 4, bor(v1 + C1, 0))",
-        "writeu32(first, 8, bor(v2 + C2, 0))",
-        "writeu32(first, 12, bor(v3 + C3, 0))",
-        "writeu32(first, 16, bor(v4 + k0, 0))",
-        "writeu32(first, 20, bor(v5 + k1, 0))",
-        "writeu32(first, 24, bor(v6 + k2, 0))",
-        "writeu32(first, 28, bor(v7 + k3, 0))",
-        "writeu32(output, offset, bor(v8 + k4, 0))",
-        "writeu32(output, offset + 4, bor(v9 + k5, 0))",
-        "writeu32(output, offset + 8, bor(v10 + k6, 0))",
-        "writeu32(output, offset + 12, bor(v11 + k7, 0))",
-        "writeu32(output, offset + 16, bor(v12, 0))",
-        "writeu32(output, offset + 20, v13)",
-        "writeu32(output, offset + 24, v14)",
-        "writeu32(output, offset + 28, v15)",
-    ]
-    interp_bn_stores = [
-        "writeu32(output, to, bor(v0 + C0, 0))",
-        "writeu32(output, to + 4, bor(v1 + C1, 0))",
-        "writeu32(output, to + 8, bor(v2 + C2, 0))",
-        "writeu32(output, to + 12, bor(v3 + C3, 0))",
-        "writeu32(output, to + 16, bor(v4 + k0, 0))",
-        "writeu32(output, to + 20, bor(v5 + k1, 0))",
-        "writeu32(output, to + 24, bor(v6 + k2, 0))",
-        "writeu32(output, to + 28, bor(v7 + k3, 0))",
-        "writeu32(output, to + 32, bor(v8 + k4, 0))",
-        "writeu32(output, to + 36, bor(v9 + k5, 0))",
-        "writeu32(output, to + 40, bor(v10 + k6, 0))",
-        "writeu32(output, to + 44, bor(v11 + k7, 0))",
-        "writeu32(output, to + 48, bor(v12 + counter, 0))",
-        "writeu32(output, to + 52, v13)",
-        "writeu32(output, to + 56, v14)",
-        "writeu32(output, to + 60, v15)",
-    ]
-    interp_fn = (
-        "local function randomBlocksInterpreted(key: buffer, first: buffer, output: buffer, offset: number, blocks: number)\n"
-        + indent("\n".join(interp_precomp), "    ")
-        + "\n    local to = offset - KEY\n"
-        + "    for counter = 0, blocks - 1 do\n"
-        + indent("\n".join(interp_r12), "        ")
-        + "\n        for _ = 1, 9 do\n"
-        + indent(interp_dr, "            ")
-        + "        end\n"
-        + "        if counter == 0 then\n"
-        + indent("\n".join(interp_b0_stores), "            ")
-        + "\n        else\n"
-        + indent("\n".join(interp_bn_stores), "            ")
-        + "\n        end\n"
-        + "        to += BLOCK_SIZE\n"
-        + "    end\n"
-        + "end\n"
-    )
-    return native_fn + "\n" + interp_fn
 
 
 def replace_region(path, begin, code):

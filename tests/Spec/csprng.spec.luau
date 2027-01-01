@@ -777,6 +777,12 @@ do
 		for _, draw in
 			{
 				function()
+					csprng.nextBytes(0)
+				end,
+				function()
+					csprng.nextBytes(-1)
+				end,
+				function()
 					csprng.nextBytes(1)
 				end,
 				function()
@@ -792,6 +798,15 @@ do
 					csprng.nextInteger(1, 1)
 				end,
 				function()
+					csprng.nextInteger(2, 1)
+				end,
+				function()
+					csprng.nextInteger(0, 2 ^ 32)
+				end,
+				function()
+					csprng.nextInteger(0, 2 ^ 21)
+				end,
+				function()
 					csprng.reseed()
 				end,
 			}
@@ -801,7 +816,7 @@ do
 		end
 		return "recursive-provider"
 	end)
-	assert(#inner == 6, "recursive provider runs on immediate reseed")
+	assert(#inner == 11, "recursive provider runs on immediate reseed")
 	for i, message in inner do
 		assert(
 			string.find(message, "cannot call the system generator", 1, true),
