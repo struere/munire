@@ -6,6 +6,8 @@
 
 local Encoding = require("./Encoding")
 local Field = require("./Field25519")
+local Invert = require("./Invert25519")
+local Interpreted = require("./Curve25519Interpreted")
 local Quartic = require("./Quartic25519")
 
 local ELEMENT_SIZE = 96
@@ -188,9 +190,10 @@ local function cacheAffine(points: { Point }): { Cached }
 end
 
 -- Tables of base point multiples, built on first use.
--- Each table represents five signed bits spaced 52 positions apart.
+-- Each regular table represents five signed bits spaced 50 positions apart.
 -- Fixing the top sign to +1 leaves 16 entries. Negation handles the other half.
-local combs: { buffer }? = nil
+type Combs = { initial: buffer, packed: { buffer }, vectors: { { vector } }, interpreted: boolean }
+local combs: Combs? = nil
 -- Width eight stores odd digits up to 127 in a signed byte. Public use only.
 local BASE_WIDTH = 8
 -- Entry i is (2 i - 1) B.
@@ -263,23 +266,6 @@ local function packEntry(comb: buffer, at: number, entry: Cached)
 	pack(comb, at + 2 * PACKED, entry.t2d)
 end
 
-local function getCombs(): { buffer }
-	if combs then
-		return combs
-	end
-	local entries = combEntries(basePoint(), 26, 2, 5)
-	local built: { buffer } = table.create(26)
-	for j = 1, 26 do
-		local comb = buffer.create(16 * COMB_ENTRY)
-		for i = 1, 16 do
-			packEntry(comb, (i - 1) * COMB_ENTRY, entries[(j - 1) * 16 + i])
-		end
-		built[j] = comb
-	end
-	combs = built
-	return built
-end
-
 -- Returns the multiples of `point` by 1, 3, 5 and so on.
 local function oddMultiples(point: Point, count: number): { Point }
 	local doubled = copyPoint(point)
@@ -292,6 +278,50 @@ local function oddMultiples(point: Point, count: number): { Point }
 		points[i] = sum
 	end
 	return points
+end
+
+local function getCombs(): Combs
+	local interpreted = Invert.useInterpreted()
+	if combs and combs.interpreted == interpreted then
+		return combs
+	end
+	-- The first three signs give +/-1,3,5,7. They initialize the accumulator
+	-- directly in extended coordinates, before the one doubling.
+	local base = basePoint()
+	local initial = buffer.create(4 * 4 * ELEMENT_SIZE)
+	for i, point in oddMultiples(base, 4) do
+		local at = (i - 1) * 4 * ELEMENT_SIZE
+		buffer.copy(initial, at, point.x)
+		buffer.copy(initial, at + ELEMENT_SIZE, point.y)
+		buffer.copy(initial, at + 2 * ELEMENT_SIZE, point.z)
+		buffer.copy(initial, at + 3 * ELEMENT_SIZE, point.t)
+	end
+	for i = 1, 4 do
+		double(base, i == 4)
+	end
+	local entries = combEntries(base, 25, 2, 5)
+	local built: Combs = { initial = initial, packed = {}, vectors = {}, interpreted = interpreted }
+	for j = 1, 25 do
+		if interpreted then
+			local comb: { vector } = table.create(16 * 12)
+			for i = 1, 16 do
+				local entry = entries[(j - 1) * 16 + i]
+				local at = (i - 1) * 12
+				Interpreted.pack(comb, at, entry.plus)
+				Interpreted.pack(comb, at + 4, entry.minus)
+				Interpreted.pack(comb, at + 8, entry.t2d)
+			end
+			built.vectors[j] = comb
+		else
+			local comb = buffer.create(16 * COMB_ENTRY)
+			for i = 1, 16 do
+				packEntry(comb, (i - 1) * COMB_ENTRY, entries[(j - 1) * 16 + i])
+			end
+			built.packed[j] = comb
+		end
+	end
+	combs = built
+	return built
 end
 
 local function getOddBase(): { Cached }
@@ -329,36 +359,87 @@ local function takePoint(w: buffer, x: buffer, y: buffer, z: buffer): Projective
 	return point
 end
 
--- Make k odd by adding the group order when needed. The signed expansion
--- of m = floor(k / 2) + 2^259 has value 2m - (2^260 - 1) = k.
--- Retain the carry for arbitrary 256-bit inputs.
+-- A fixed scan over the four extended points. Negation flips X and T.
+local function startPoint(w: buffer, initial: buffer, raw: number)
+	local negative = 1 - bit32.rshift(raw, 2)
+	local digit = bit32.bxor(bit32.band(raw, 3), 3 * negative)
+	local flags = bit32.lshift(1, digit)
+	local a, b = bit32.extract(flags, 0, 1), bit32.extract(flags, 1, 1)
+	local c, d = bit32.extract(flags, 2, 1), bit32.extract(flags, 3, 1)
+	local sign = 1 - 2 * negative
+	for at = 0, 88, 8 do
+		local x = a * readf64(initial, at)
+			+ b * readf64(initial, at + 384)
+			+ c * readf64(initial, at + 768)
+			+ d * readf64(initial, at + 1152)
+		local y = a * readf64(initial, at + 96)
+			+ b * readf64(initial, at + 480)
+			+ c * readf64(initial, at + 864)
+			+ d * readf64(initial, at + 1248)
+		local z = a * readf64(initial, at + 192)
+			+ b * readf64(initial, at + 576)
+			+ c * readf64(initial, at + 960)
+			+ d * readf64(initial, at + 1344)
+		local t = a * readf64(initial, at + 288)
+			+ b * readf64(initial, at + 672)
+			+ c * readf64(initial, at + 1056)
+			+ d * readf64(initial, at + 1440)
+		writef64(w, at, x * sign)
+		writef64(w, at + 96, y)
+		writef64(w, at + 192, z)
+		writef64(w, at + 288, t * sign)
+	end
+end
+
+local function packedRound(
+	w: buffer,
+	bits: buffer,
+	tables: { buffer },
+	i: number,
+	minus: buffer,
+	plus: buffer,
+	t2d: buffer
+)
+	for j = 25, 1, -1 do
+		local pos = (j - 1) * 2 + i + 5
+		local at = bit32.rshift(pos, 3)
+		local shift = bit32.band(pos, 7)
+		local digit = bit32.extract(buffer.readu8(bits, at), shift, 1)
+			+ bit32.extract(buffer.readu16(bits, at + 6), shift + 2, 1) * 2
+			+ bit32.extract(buffer.readu16(bits, at + 12), shift + 4, 1) * 4
+			+ bit32.extract(buffer.readu16(bits, at + 18), shift + 6, 1) * 8
+		local negative = 1 - bit32.extract(buffer.readu8(bits, at + 25), shift, 1)
+		choosePoint(minus, plus, t2d, tables[j], bit32.bxor(digit, 15 * negative), negative)
+		addPoint(w, minus, plus, t2d, nil, false, j ~= 1, FENCE)
+	end
+end
+
+-- Let h be the high two bits of s, r = (s+2) mod 4 and y = s - (4h+r)L.
+-- Since L = 1 mod 4, y = 2 mod 4, and -2^254 < y < 2^254 even for a
+-- full-width s. Taking bits 2..254 of y + 2^254 gives m whose 253 signs
+-- have value 2m - (2^253 - 1) = y/2. Use twice the base for those signs:
+-- the first three enter before the doubling, the next 250 start at 16 B.
 local function multiplyIn(w: buffer, bits: buffer, scalar: buffer): Projective
 	local tables = getCombs()
 	local minus, plus, t2d = element(), element(), element()
-	local even = 1 - bit32.band(buffer.readu8(scalar, 0), 1)
+	local q = -bit32.band(buffer.readu8(scalar, 0) + 2, 3) - 4 * bit32.rshift(buffer.readu8(scalar, 31), 6)
 	local carry = 0
 	for at = 0, 28, 4 do
-		local value = buffer.readu32(scalar, at) + even * buffer.readu32(ORDER, at) + carry
+		local value = buffer.readu32(scalar, at) + q * buffer.readu32(ORDER, at) + carry
 		carry = math.floor(value * 2 ^ -32)
 		buffer.writeu32(bits, at, value - carry * 2 ^ 32)
 	end
-	-- Read m at an offset of one bit, avoiding a shift across words.
-	buffer.writeu8(bits, 32, carry + 16)
+	-- Only the low 255 bits are read, so adding 2^254 just toggles bit 254.
+	buffer.writeu8(bits, 31, bit32.bxor(buffer.readu8(bits, 31), 64))
+	startPoint(w, tables.initial, bit32.extract(buffer.readu8(bits, 0), 2, 3))
 	for i = 1, 0, -1 do
 		if i < 1 then
 			doublePoint(w, true, FENCE, 1)
 		end
-		for j = 26, 1, -1 do
-			local pos = (j - 1) * 2 + i + 1
-			local at = pos // 8
-			local shift = pos % 8
-			local digit = bit32.extract(buffer.readu8(bits, at), shift, 1)
-				+ bit32.extract(buffer.readu16(bits, at + 6), shift + 4, 1) * 2
-				+ bit32.extract(buffer.readu8(bits, at + 13), shift, 1) * 4
-				+ bit32.extract(buffer.readu16(bits, at + 19), shift + 4, 1) * 8
-			local negative = 1 - bit32.extract(buffer.readu8(bits, at + 26), shift, 1)
-			choosePoint(minus, plus, t2d, tables[j], bit32.bxor(digit, 15 * negative), negative)
-			addPoint(w, minus, plus, t2d, nil, false, j ~= 1, FENCE)
+		if tables.interpreted then
+			Interpreted.round(w, bits, tables.vectors, i)
+		else
+			packedRound(w, bits, tables.packed, i, minus, plus, t2d)
 		end
 	end
 	buffer.fill(bits, 0, 0)
@@ -368,7 +449,7 @@ local function multiplyIn(w: buffer, bits: buffer, scalar: buffer): Projective
 end
 
 local function multiplyBase(scalar: buffer): Projective
-	return multiplyIn(workspace(), buffer.create(33), scalar)
+	return multiplyIn(buffer.create(FENCE + 1), buffer.create(32), scalar)
 end
 
 -- Rewrites a scalar below 2^253 as signed odd digits, at least `width` bits apart and
@@ -533,10 +614,8 @@ end
 -- fixed-base multiplication gives nonzero Z, even for the identity.
 -- Invert Z_A Z_R once and recover each reciprocal with one multiplication.
 local function encodeBasePair(secret: buffer, nonce: buffer): (buffer, buffer)
-	local w, bits = workspace(), buffer.create(33)
+	local w, bits = buffer.create(FENCE + 1), buffer.create(32)
 	local a = multiplyIn(w, bits, secret)
-	-- takePoint has cleared w. Restore the identity for the second product.
-	setIdentity(w)
 	local r = multiplyIn(w, bits, nonce)
 	local product, inverse, coordinate = A, B, C
 	mul(product, a.z, r.z)

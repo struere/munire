@@ -7,13 +7,14 @@ before writing anything if one of them could round. Update the formulas here whe
 them there. Run from the repository root:
 
     python tools/gen_field25519.py
-    stylua src/Field25519.luau
+    stylua src/Field25519.luau src/Curve25519Interpreted.luau
 """
 
 import math
 import pathlib
 
 SOURCE = pathlib.Path(__file__).resolve().parent.parent / "src" / "Field25519.luau"
+INTERPRETED = SOURCE.with_name("Curve25519Interpreted.luau")
 BEGIN = "-- BEGIN GENERATED: tools/gen_field25519.py\n"
 END = "-- END GENERATED\n"
 
@@ -42,14 +43,15 @@ def read(name):
         emit(f"local {names} = {values}")
 
 
-def carry():
+def carry(dest="c", declare=True):
     emit()
-    emit("local carry")
+    if declare:
+        emit("local carry")
     for i in CARRIES:
         # Adding and subtracting ROUND rounds to the nearest multiple of the next weight.
-        emit(f"carry = (c{i} + ROUND_{i + 1}) - ROUND_{i + 1}")
-        emit(f"c{i} -= carry")
-        emit("c0 += carry * FOLD" if i == LIMBS - 1 else f"c{i + 1} += carry")
+        emit(f"carry = ({dest}{i} + ROUND_{i + 1}) - ROUND_{i + 1}")
+        emit(f"{dest}{i} -= carry")
+        emit(f"{dest}0 += carry * FOLD" if i == LIMBS - 1 else f"{dest}{i + 1} += carry")
     emit()
 
 
@@ -61,7 +63,7 @@ def carry_and_write():
     emit()
 
 
-def convolution(square):
+def convolution(square, left="a", right="b", dest="c", declare=True):
     if square:
         for i in range(LIMBS - 1):
             emit(f"local d{i} = a{i} * 2")
@@ -74,16 +76,88 @@ def convolution(square):
                     j = k + shift - i
                     if not 0 <= j < LIMBS or (square and i > j):
                         continue
-                    term = f"a{i} * b{j}"
+                    term = f"{left}{i} * {right}{j}"
                     if square:
                         term = f"a{i} * a{i}" if i == j else f"d{i} * a{j}"
                     if k not in seen:
-                        emit(f"local c{k} = {term}")
+                        emit(f"{'local ' if declare else ''}{dest}{k} = {term}")
                         seen.add(k)
                     elif shift == 0 and i == 0:
-                        emit(f"c{k} = c{k} * FOLD + {term}")
+                        emit(f"{dest}{k} = {dest}{k} * FOLD + {term}")
                     else:
-                        emit(f"c{k} += {term}")
+                        emit(f"{dest}{k} += {term}")
+
+
+def interpreted():
+    """Emit the same seven mixed-add products with VM locals across a round."""
+    emit("local FOLD = 19 * 2 ^ -255")
+    for i in range(1, LIMBS + 1):
+        emit(f"local ROUND_{i} = 1.5 * 2 ^ {WEIGHT[i] + 52}")
+    emit()
+    emit("-- Only the scan uses vectors. Remove each public limb's weight so")
+    emit("-- its signed coefficient and the negation swap fit exactly in f32.")
+    emit("local function pack(comb: { vector }, at: number, value: buffer)")
+    for i in range(0, LIMBS, 3):
+        args = ", ".join(f"readf64(value, {8*j}) * 2 ^ -{WEIGHT[j]}" for j in range(i, i + 3))
+        emit(f"comb[at + {1+i//3}] = vector.create({args})")
+    emit("end")
+    emit()
+    emit("-- Read all 192 vectors in the same order for every digit and sign.")
+    emit("local function selectPoint(comb: { vector }, digit: number, negative: number)")
+    emit("local mask = bit32.lshift(1, digit)")
+    for j in range(16):
+        emit(f"local f{j} = bit32.extract(mask, {j}, 1)")
+    for coord, name in enumerate("pmt"):
+        for j in range(16):
+            for k in range(4):
+                lhs = f"local {name}{k} =" if j == 0 else f"{name}{k} +="
+                emit(f"{lhs} f{j} * comb[{12*j+4*coord+k+1}]")
+    emit("local sign = 1 - 2 * negative")
+    for k in range(4):
+        emit(f"local delta{k} = negative * (p{k} - m{k})")
+        emit(f"p{k} -= delta{k}")
+        emit(f"m{k} += delta{k}")
+        emit(f"t{k} *= sign")
+    emit("return " + ", ".join(
+        f"{name}{i//3}.{'xyz'[i%3]} * 2 ^ {WEIGHT[i]}" for name in "mpt" for i in range(LIMBS)
+    ))
+    emit("end")
+    emit()
+    emit("-- X, Y, Z and T stay in locals for 25 additions. Only X, Y and Z")
+    emit("-- cross the round boundary. The shared doubling regenerates T.")
+    emit("local function round(w: buffer, bits: buffer, tables: { { vector } }, i: number)")
+    for slot, name in enumerate("xyzt"):
+        load_arg(name, slot)
+    emit("for j = 25, 1, -1 do")
+    emit("local pos = (j - 1) * 2 + i + 5")
+    emit("local at, shift = pos // 8, pos % 8")
+    emit("local digit = bit32.extract(buffer.readu8(bits, at), shift, 1)")
+    for k in range(1, 4):
+        emit(f"+ bit32.extract(buffer.readu16(bits, at + {6*k}), shift + {2*k}, 1) * {1 << k}")
+    emit("local negative = 1 - bit32.extract(buffer.readu8(bits, at + 25), shift, 1)")
+    names = ", ".join(f"{name}{j}" for name in ("minus", "plus", "t2d") for j in range(LIMBS))
+    emit(f"local {names} = selectPoint(tables[j], bit32.bxor(digit, 15 * negative), negative)")
+    for dest, left, right in (("a", "ymx", "minus"), ("b", "ypx", "plus"), ("c", "t", "t2d")):
+        if dest != "c":
+            op = "-" if dest == "a" else "+"
+            for j in range(LIMBS):
+                emit(f"local {left}{j} = y{j} {op} x{j}")
+        convolution(False, left, right, dest)
+        carry(dest, declare=dest == "a")
+    for j in range(LIMBS):
+        emit(f"local e{j}, h{j} = b{j} - a{j}, b{j} + a{j}")
+        emit(f"local f{j}, g{j} = 2 * z{j} - c{j}, 2 * z{j} + c{j}")
+    for dest, left, right in (("x", "e", "f"), ("y", "g", "h"), ("z", "f", "g"), ("t", "e", "h")):
+        if dest == "t":
+            emit("if j ~= 1 then")
+        convolution(False, left, right, dest, declare=False)
+        carry(dest, declare=False)
+    emit("end")
+    emit("end")
+    for slot, name in enumerate("xyz"):
+        for j in range(LIMBS):
+            put(slot, j, f"{name}{j}")
+    emit("end")
 
 
 def generate():
@@ -544,7 +618,7 @@ def prove():
     # Restart the inversion bound for each cacheAffine batch: public odd
     # multiples, the fixed base, and the prepared verifier respectively.
     affine = [0] * LIMBS
-    for size in (64, 26 * 16, 4 * 128):
+    for size in (64, 25 * 16, 4 * 128):
         prefix = [[1] + [0] * (LIMBS - 1)]
         for _ in range(size):
             prefix.append(mul(prefix[-1], z, "batch prefix"))
@@ -555,17 +629,44 @@ def prove():
             affine = join(affine, mul(join(x, y), reciprocal, "affine coordinate"))
             running = mul(running, z, "batch inversion")
 
-    # Recoding adds at most one L using 32-bit words and a single carry.
-    # The top bit of m is 259, so signed weights cover the entire input.
-    assert 2 * (2**32 - 1) + 1 < 2**53
-    assert 26 * 2 * 5 == 260
+    # Group s by its high and low two bits. y = s - (4h+r)*L is 2 mod 4 and fits
+    # strictly between +/-2^254. Each word's signed carry is in [-15,0].
+    order = 2**252 + 27742317777372353535851937790883648493
+    word = 2**32
+    assert (-(15 * (word - 1)) - 15) // word == -15
+    assert 15 * word < 2**53
+    for h in range(4):
+        for low in range(4):
+            factor = 4*h + (low + 2) % 4
+            lo = h * 2**254 + low - factor * order
+            hi = lo + 2**254 - 4
+            assert -(2**254) < lo <= hi < 2**254 and lo % 4 == hi % 4 == 2
+            for representative in (lo, hi):
+                m = ((representative % 2**255) ^ 2**254) >> 2
+                assert 2 * (2*m - (2**253 - 1)) == representative
+    assert 3 + 25 * 2 * 5 == 253
+    for raw in range(8):
+        negative = 1 - (raw >> 2)
+        digit = (raw & 3) ^ (3 * negative)
+        assert (2*digit+1) * (1-2*negative) == 2*raw-7
+    assert sorted(5 + 2*j + i + 50*k for i in range(2) for j in range(25)
+                  for k in range(5)) == list(range(5, 255))
     # Prepared inputs are reduced. Adding L never carries into the sentinel.
-    assert 2 * (2**252 + 27742317777372353535851937790883648493) < 2**256
+    assert 2 * order < 2**256
     assert 4 * 8 * 8 == 256
     for digit in range(16):
         assert [((1 << digit) >> i) & 1 for i in range(16)] == [int(i == digit) for i in range(16)]
-    # Direct public selection and the full scan feed the same unpacking step.
+    # The interpreter's mixed addition uses exactly the same convolution
+    # and carry as the native path. Check both operands against the bounds
+    # used for the fixed point of the Edwards formulas above.
+    assert join(affine, x) == x and join(affine, y) == y
     packed = join(add(affine, affine), mul(mul(affine, affine, "affine t"), d2, "affine t2d"))
+    # The interpreter scans one-hot weighted sums of unweighted f32
+    # coefficients. The delta for swapping plus/minus is at most twice
+    # the bound; after swapping each coefficient is an original one.
+    for i, magnitude in enumerate(packed):
+        assert 2 * magnitude < 1 << (WEIGHT[i] + 24), "vector selection"
+    # Public selection and the full native scan share this unpacking step.
     for i in range(0, LIMBS, 2):
         assert packed[i] < 4 << WEIGHT[i + 1]
         check(3 * (packed[i] + 8 * packed[i + 1]), WEIGHT[i], "packed pair selection")
@@ -629,8 +730,14 @@ def main():
         return
     generate()
     head, rest = SOURCE.read_text(encoding="utf-8").split(BEGIN)
-    _, tail = rest.split(END)
+    _, tail = rest.split(END, 1)
     SOURCE.write_text(head + BEGIN + "\n".join(out) + "\n" + END + tail, encoding="utf-8", newline="\n")
+    out.clear()
+    interpreted()
+    head, rest = INTERPRETED.read_text(encoding="utf-8").split(BEGIN)
+    _, tail = rest.split(END, 1)
+    INTERPRETED.write_text(head + BEGIN + "\n".join(out) + "\n" + END + tail,
+                           encoding="utf-8", newline="\n")
     print(f"field arithmetic is exact: at most 2^{math.log2(peak[0]):.2f} of 2^53 ({peak[1]})")
 
 

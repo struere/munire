@@ -14,6 +14,7 @@
 -- No branches or memory indices depend on the input value. Per-call scratch is wiped
 -- before returning.
 
+local Interpreted = require("./Curve25519Interpreted")
 local band, bor, bxor = bit32.band, bit32.bor, bit32.bxor
 local lshift, rshift, arshift = bit32.lshift, bit32.rshift, bit32.arshift
 local readf64, writef64 = buffer.readf64, buffer.writef64
@@ -1756,4 +1757,51 @@ local function invert(out: buffer, outAt: number, a: buffer, aAt: number)
 end
 -- END GENERATED
 
-return table.freeze({ invert = invert })
+local function invertInterpreted(out: buffer, outAt: number, a: buffer, aAt: number)
+	local buf = buffer.create(240)
+	loadCanonicalG(buf, a, aAt)
+	local sign = Interpreted.invert(buf)
+	storeField(out, outAt, buf, sign)
+	buffer.fill(buf, 0, 0)
+end
+
+-- Only time a public input. The same choice determines the fixed-base table
+-- layout before construction. Never time a caller's key or a point from it.
+local picked: boolean? = nil
+local function elapsed(run: typeof(invert), probe: buffer, result: buffer): number
+	local start = os.clock()
+	run(result, 0, probe, 0)
+	return os.clock() - start
+end
+
+local function useInterpreted(): boolean
+	if picked == nil then
+		local probe, result = buffer.create(96), buffer.create(96)
+		writef64(probe, 0, 9)
+		local native, interpreted = math.huge, math.huge
+		for _ = 1, 3 do
+			native = math.min(native, elapsed(invert, probe, result))
+			interpreted = math.min(interpreted, elapsed(invertInterpreted, probe, result))
+		end
+		buffer.fill(probe, 0, 0)
+		buffer.fill(result, 0, 0)
+		picked = interpreted < native
+	end
+	return picked :: boolean
+end
+
+-- Internal test hook. A changed choice invalidates the public comb on next use.
+local function forceKernel(name: string?)
+	assert(name == nil or name == "native" or name == "interpreted", "unknown curve kernel")
+	picked = if name == nil then nil else name == "interpreted"
+end
+
+local function dispatch(out: buffer, outAt: number, a: buffer, aAt: number)
+	if useInterpreted() then
+		invertInterpreted(out, outAt, a, aAt)
+	else
+		invert(out, outAt, a, aAt)
+	end
+end
+
+return table.freeze({ invert = dispatch, useInterpreted = useInterpreted, forceKernel = forceKernel })

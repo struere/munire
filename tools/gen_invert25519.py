@@ -12,13 +12,14 @@ iteration count. It does not prove the safegcd convergence theorem.
 Run from the repository root:
 
     python tools/gen_invert25519.py
-    stylua src/Invert25519.luau
+    stylua src/Invert25519.luau src/Curve25519Interpreted.luau
 """
 
 import math
 import pathlib
 
 SOURCE = pathlib.Path(__file__).resolve().parent.parent / "src" / "Invert25519.luau"
+INTERPRETED = SOURCE.with_name("Curve25519Interpreted.luau")
 BEGIN = "-- BEGIN GENERATED: tools/gen_invert25519.py\n"
 END = "-- END GENERATED\n"
 
@@ -115,6 +116,19 @@ def prove_bounds() -> list[tuple[str, int, int, int, int]]:
     assert two_k < (1 << 30)
     assert BATCHES * K + LAST_K >= 590
     assert BATCHES * K + LAST_K + 1 < (1 << 31)
+
+    # The interpreter takes the same low-bit decisions with signed doubles.
+    # f and g start as the bottom integer limbs. Selecting f or g, and
+    # halving g or g +/- f, never increases their maximum magnitude. The
+    # low K bits suffice: each divstep consumes exactly one bit of precision.
+    # zeta starts at -1; -zeta-2 or zeta-1 gives |zeta| <= 1 + 2*steps.
+    assert 2 * (RADIX - 1) < 2**53 and RADIX < 2**31
+    assert 2 * (1 + 2 * (BATCHES * K + LAST_K)) + 2 < 2**31
+    # Both row differences and sums at step j are bounded by 2^j.
+    # The short final matrix is scaled to the usual denominator. Thus
+    # the ordinary full-batch update bounds cover all interpreter batches.
+    assert (1 << LAST_K) * (1 << (K - LAST_K)) == two_k
+    assert OFF_G + 8 * LIMBS <= 240 and OFF_D + 8 * LIMBS == 240
 
     # 3. f, g stay in [-2P, 2P] with balanced signed 26-bit limbs (|f_i|, |g_i| <= 2^25).
     #    d, e use centered m in [-2^(K-1), 2^(K-1)].
@@ -450,12 +464,88 @@ def generate() -> list[str]:
     return lines
 
 
+def interpreted():
+    """Same matrix and reduction, with all four rows kept in VM registers."""
+    yield f"local P_INV_K = {P_INV_K}"
+    yield f"local INV_RADIX = {INV_RADIX!r}"
+    yield f"local P_TOP_W = {P_TOP_WEIGHTED!r}"
+    for i in range(1, LIMBS):
+        yield f"local R{i} = 1.5 * 2 ^ {i * RADIX_BITS + 52}"
+    yield ""
+    yield "-- The caller supplies the same balanced g as in the native kernel."
+    yield "-- Only g on input and d on output travel through the private buffer."
+    yield "local function invert(buf: buffer): number"
+    yield "local zeta = -1"
+    for i in range(LIMBS):
+        shift = i * RADIX_BITS
+        pw = ((P >> shift) & (RADIX - 1)) << shift
+        yield f"local f{i}, g{i} = {float(pw)!r}, readf64(buf, {OFF_G + 8*i})"
+        yield f"local d{i}, e{i} = 0, {int(i == 0)}"
+    yield f"for batch = 1, {BATCHES + 1} do"
+    yield "local f, g = f0, g0"
+    yield "local u, v, q, r = 1, 0, 0, 1"
+    yield f"local last = batch == {BATCHES + 1}"
+    yield "-- swap is 1 precisely for odd g and negative zeta. The second"
+    yield "-- row adds 0, +1 or -1 times the first, using the old rows."
+    yield f"for _ = 1, if last then {LAST_K} else {K} do"
+    yield "local odd = bit32.band(g, 1)"
+    yield "local swap = bit32.band(odd, bit32.rshift(zeta, 31))"
+    yield "local s = odd - 2 * swap"
+    yield "zeta -= 1 + swap * (2 * zeta + 1)"
+    yield "local nextG = (g + s * f) * 0.5"
+    yield "f += swap * (g - f)"
+    yield "g = nextG"
+    for a, b in (("u", "q"), ("v", "r")):
+        yield f"local next{b.upper()} = {b} + s * {a}"
+        yield f"{a} = 2 * ({a} + swap * ({b} - {a}))"
+        yield f"{b} = next{b.upper()}"
+    yield "end"
+    yield "-- Give the final 18-step matrix the same 2^26 denominator."
+    yield "if last then"
+    for coefficient in "uvqr":
+        yield f"{coefficient} *= {1 << (K - LAST_K)}"
+    yield "end"
+    yield "local us, vs, qs, rs = u * INV_RADIX, v * INV_RADIX, q * INV_RADIX, r * INV_RADIX"
+    for a, b in (("f", "g"), ("d", "e")):
+        yield "do"
+        yield f"local h = u * {a}0 + v * {b}0"
+        yield f"local l = q * {a}0 + r * {b}0"
+        if a == "d":
+            yield "-- Centered multiples of p make both low limbs divisible by 2^26."
+            for k in ("h", "l"):
+                yield f"local t{k} = ({k} - (({k} + R1) - R1)) * P_INV_K"
+                yield f"local m{k} = t{k} - ((t{k} + R1) - R1)"
+                yield f"{k} -= 19 * m{k}"
+        yield "h *= INV_RADIX"
+        yield "l *= INV_RADIX"
+        yield "local x"
+        for i in range(1, LIMBS):
+            for k, first, second, dest in (("h", "us", "vs", a), ("l", "qs", "rs", b)):
+                top = f" + m{k} * P_TOP_W" if i == LIMBS - 1 and a == "d" else ""
+                yield f"x = {first} * {a}{i} + {second} * {b}{i} + {k}{top}"
+                yield f"{k} = (x + R{i}) - R{i}"
+                yield f"{dest}{i-1} = x - {k}"
+        yield f"{a}{LIMBS-1} = h"
+        yield f"{b}{LIMBS-1} = l"
+        yield "end"
+    yield "end"
+    for i in range(LIMBS):
+        yield f"writef64(buf, {OFF_D + 8*i}, d{i})"
+    yield "-- For nonzero inputs f is +/-1. For zero d is zero for either sign."
+    yield "return 1 - 2 * bit32.rshift(f0, 31)"
+    yield "end"
+
+
 def main() -> None:
     summary = prove_bounds()
     code = generate()
     head, rest = SOURCE.read_text(encoding="utf-8").split(BEGIN)
-    _, tail = rest.split(END)
+    _, tail = rest.split(END, 1)
     SOURCE.write_text(head + BEGIN + "\n".join(code) + "\n" + END + tail, encoding="utf-8", newline="\n")
+    head, rest = INTERPRETED.read_text(encoding="utf-8").split(BEGIN)
+    _, tail = rest.split(END, 1)
+    INTERPRETED.write_text(head + BEGIN + "\n".join(interpreted()) + "\n" + END + tail,
+                           encoding="utf-8", newline="\n")
     print(f"Generated {len(code)} lines in src/Invert25519.luau")
     print(f"Proven bounds (K={K}, {BATCHES}x{K}+{LAST_K} = {BATCHES * K + LAST_K} divsteps, {LIMBS}x{RADIX_BITS}-bit self-weighted):")
     print(f"  {summary[0][0]}: |f|,|g| <= 2P, |d|,|e| <= 1 + 0.5P")

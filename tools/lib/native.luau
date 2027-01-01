@@ -10,11 +10,12 @@ local Toolchain = require("./toolchain")
 -- The real ratios are 10 and up, so this leaves plenty of room for a noisy machine.
 local MINIMUM_SPEEDUP = 4
 
--- Modules with no loops worth compiling, plus EncodingInterpreted and KeccakInterpreted, which
+-- Modules with no loops worth compiling, plus the interpreter-only kernels, which
 -- are written for the interpreter and only used where they beat native code. Every other one must
 -- ask for native code.
 local INTERPRETED = {
 	init = true,
+	Curve25519Interpreted = true,
 	EncodingInterpreted = true,
 	Envelope = true,
 	Input = true,
