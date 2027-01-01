@@ -30,6 +30,15 @@ local BLOCK_SIZE = 64
 local BLOCKS = BLOCK // BLOCK_SIZE
 local POOL = BLOCK - KEY
 local RESEED_INTERVAL = 4096
+local TWO_32 = 2 ^ 32
+local INV_32 = 2 ^ -32
+local INV_21 = 2 ^ -21
+local INV_53 = 2 ^ -53
+local MAX_SAFE = 2 ^ 53
+local LEMIRE_LIMIT = 2 ^ 21
+local MAX_BYTES = 2 ^ 30
+local SMALL_COPY_MIN = 8
+local SMALL_COPY_MAX = 192
 -- Only advance writes here. It calls providers before touching this buffer and
 -- completes generation, rekeying and erasure without yielding or calling user code.
 local FIRST = buffer.create(BLOCK_SIZE)
@@ -1606,6 +1615,75 @@ local function clearFirstNative()
 	buffer.writef64(FIRST, 48, 0)
 end
 
+-- Copies `n` bytes with inline 32-bit loads/stores on small native draws, avoiding `buffer.copy`'s C call.
+local function copyWordsNative(dst: buffer, dstOffset: number, src: buffer, srcOffset: number, n: number)
+	local i = 0
+	for j = 0, n - 32, 32 do
+		local d, s = dstOffset + j, srcOffset + j
+		buffer.writeu32(dst, d, buffer.readu32(src, s))
+		buffer.writeu32(dst, d + 4, buffer.readu32(src, s + 4))
+		buffer.writeu32(dst, d + 8, buffer.readu32(src, s + 8))
+		buffer.writeu32(dst, d + 12, buffer.readu32(src, s + 12))
+		buffer.writeu32(dst, d + 16, buffer.readu32(src, s + 16))
+		buffer.writeu32(dst, d + 20, buffer.readu32(src, s + 20))
+		buffer.writeu32(dst, d + 24, buffer.readu32(src, s + 24))
+		buffer.writeu32(dst, d + 28, buffer.readu32(src, s + 28))
+		i = j + 32
+	end
+	while i <= n - 8 do
+		local d, s = dstOffset + i, srcOffset + i
+		buffer.writeu32(dst, d, buffer.readu32(src, s))
+		buffer.writeu32(dst, d + 4, buffer.readu32(src, s + 4))
+		i += 8
+	end
+	if i <= n - 4 then
+		buffer.writeu32(dst, dstOffset + i, buffer.readu32(src, srcOffset + i))
+		i += 4
+	end
+	while i < n do
+		buffer.writeu8(dst, dstOffset + i, buffer.readu8(src, srcOffset + i))
+		i += 1
+	end
+end
+
+-- Zeroes `n` retired bytes with inline 64-bit stores on small native draws, avoiding `buffer.fill`'s C call.
+local function wipeWordsNative(buf: buffer, offset: number, n: number)
+	local stop = offset + n
+	local w = offset
+	for j = offset, stop - 32, 32 do
+		buffer.writef64(buf, j, 0)
+		buffer.writef64(buf, j + 8, 0)
+		buffer.writef64(buf, j + 16, 0)
+		buffer.writef64(buf, j + 24, 0)
+		w = j + 32
+	end
+	while w <= stop - 8 do
+		buffer.writef64(buf, w, 0)
+		w += 8
+	end
+	if w <= stop - 4 then
+		buffer.writeu32(buf, w, 0)
+		w += 4
+	end
+	while w < stop do
+		buffer.writeu8(buf, w, 0)
+		w += 1
+	end
+end
+
+local function formatIntegerError(min: any, max: any): string
+	if type(min) ~= "number" or not (min >= -MAX_SAFE and min <= MAX_SAFE and math.floor(min) == min) then
+		return `Munire.csprng.nextInteger: min must be an integer from -2^53 to 2^53, got {min}`
+	end
+	if type(max) ~= "number" or not (max >= -MAX_SAFE and max <= MAX_SAFE and math.floor(max) == max) then
+		return `Munire.csprng.nextInteger: max must be an integer from -2^53 to 2^53, got {max}`
+	end
+	if max < min then
+		return `Munire.csprng.nextInteger: max must be at least min ({min}), got {max}`
+	end
+	return `Munire.csprng.nextInteger: max - min must be less than 2^53, got {max - min}`
+end
+
 -- Only for the specs. The whole 1,024-byte refill for `key`, blocks 0 to 15 of RFC 8439
 -- ChaCha20 with a zero nonce, from the kernel in use, called exactly as a refill calls it.
 local function testStream(key: buffer): buffer
@@ -1728,12 +1806,18 @@ local function create(seed: buffer?): Random | SystemRandom
 
 	local function reseed(parts: { buffer })
 		condition(key, parts)
-		discard()
+		if position < POOL then
+			discard()
+		end
 		refills = 0
 		seeded = true
 	end
 
 	local function reseedSystem(extra: buffer?)
+		-- Discard unread pool bytes before running providers so `blocked ~= nil` always implies `position == POOL`.
+		if position < POOL then
+			discard()
+		end
 		local parts = { defaults() }
 		for _, provider in providers :: { Provider } do
 			local thread = coroutine.create(provider)
@@ -1823,20 +1907,61 @@ local function create(seed: buffer?): Random | SystemRandom
 	end
 
 	local function nextBytes(n: number): buffer
-		if blocked then
-			local reason = refusal()
-			if reason then
-				error(`Munire.csprng.nextBytes: {reason}`, 2)
-			end
-		end
-		if type(n) ~= "number" or not (n >= 0 and n <= 2 ^ 30 and math.floor(n) == n) then
-			error(`Munire.csprng.nextBytes: n must be an integer from 0 to 2^30, got {n}`, 2)
-		end
-		local out = buffer.create(n)
-		local rem = POOL - position
-		if n <= rem then
-			if n > 0 then
-				local offset = position
+		local offset = position
+		if type(n) == "number" and n > 0 and n <= POOL - offset and math.floor(n) == n then
+			local out = buffer.create(n)
+			if kernelId == 1 and n >= SMALL_COPY_MIN and n <= SMALL_COPY_MAX then
+				local i = 0
+				for j = 0, n - 32, 32 do
+					local src = offset + j
+					buffer.writeu32(out, j, buffer.readu32(pool, src))
+					buffer.writeu32(out, j + 4, buffer.readu32(pool, src + 4))
+					buffer.writeu32(out, j + 8, buffer.readu32(pool, src + 8))
+					buffer.writeu32(out, j + 12, buffer.readu32(pool, src + 12))
+					buffer.writeu32(out, j + 16, buffer.readu32(pool, src + 16))
+					buffer.writeu32(out, j + 20, buffer.readu32(pool, src + 20))
+					buffer.writeu32(out, j + 24, buffer.readu32(pool, src + 24))
+					buffer.writeu32(out, j + 28, buffer.readu32(pool, src + 28))
+					i = j + 32
+				end
+				while i <= n - 8 do
+					local src = offset + i
+					buffer.writeu32(out, i, buffer.readu32(pool, src))
+					buffer.writeu32(out, i + 4, buffer.readu32(pool, src + 4))
+					i += 8
+				end
+				if i <= n - 4 then
+					buffer.writeu32(out, i, buffer.readu32(pool, offset + i))
+					i += 4
+				end
+				while i < n do
+					buffer.writeu8(out, i, buffer.readu8(pool, offset + i))
+					i += 1
+				end
+				local stop = offset + n
+				-- Retire bytes before wiping them so an interrupted wipe cannot expose zeros.
+				position = stop
+				local w = offset
+				for j = offset, stop - 32, 32 do
+					buffer.writef64(pool, j, 0)
+					buffer.writef64(pool, j + 8, 0)
+					buffer.writef64(pool, j + 16, 0)
+					buffer.writef64(pool, j + 24, 0)
+					w = j + 32
+				end
+				while w <= stop - 8 do
+					buffer.writef64(pool, w, 0)
+					w += 8
+				end
+				if w <= stop - 4 then
+					buffer.writeu32(pool, w, 0)
+					w += 4
+				end
+				while w < stop do
+					buffer.writeu8(pool, w, 0)
+					w += 1
+				end
+			else
 				buffer.copy(out, 0, pool, offset, n)
 				-- Retire bytes before wiping them so an interrupted wipe cannot expose zeros.
 				position = offset + n
@@ -1844,108 +1969,207 @@ local function create(seed: buffer?): Random | SystemRandom
 			end
 			return out
 		end
-		local offset = 0
+		if blocked then
+			local reason = refusal()
+			if reason then
+				error(`Munire.csprng.nextBytes: {reason}`, 2)
+			end
+		end
+		if type(n) ~= "number" or not (n >= 0 and n <= MAX_BYTES and math.floor(n) == n) then
+			error(`Munire.csprng.nextBytes: n must be an integer from 0 to 2^30, got {n}`, 2)
+		end
+		local out = buffer.create(n)
+		if n == 0 then
+			return out
+		end
+		local rem = POOL - position
+		if n <= rem then
+			local cur = position
+			buffer.copy(out, 0, pool, cur, n)
+			position = cur + n
+			buffer.fill(pool, cur, 0, n)
+			return out
+		end
+		local outOffset = 0
 		if rem > 0 then
-			buffer.copy(out, 0, pool, position, rem)
-			discard()
-			offset = rem
+			local cur = position
+			if kernelId == 1 and rem >= SMALL_COPY_MIN and rem <= SMALL_COPY_MAX then
+				copyWordsNative(out, 0, pool, cur, rem)
+				position = POOL
+				wipeWordsNative(pool, cur, rem)
+			else
+				buffer.copy(out, 0, pool, cur, rem)
+				discard()
+			end
+			outOffset = rem
 			n -= rem
 		end
 		if n >= POOL then
 			local count = n // POOL
-			advanceMany(out, offset, count)
+			advanceMany(out, outOffset, count)
 			local taken = count * POOL
-			offset += taken
+			outOffset += taken
 			n -= taken
 		end
 		if n > 0 then
 			advance(pool, 0)
-			buffer.copy(out, offset, pool, 0, n)
-			buffer.fill(pool, 0, 0, n)
+			if kernelId == 1 and n >= SMALL_COPY_MIN and n <= SMALL_COPY_MAX then
+				copyWordsNative(out, outOffset, pool, 0, n)
+				wipeWordsNative(pool, 0, n)
+			else
+				buffer.copy(out, outOffset, pool, 0, n)
+				buffer.fill(pool, 0, 0, n)
+			end
 			position = n
 		end
 		return out
 	end
 
-	-- A word never straddles two pools.
-	local function word(width: number): (number, number)
-		if position > POOL - width then
-			discard()
-			refill()
-		end
-		local offset = position
-		local lo = buffer.readu32(pool, offset)
-		if width == 8 then
-			local hi = buffer.readu32(pool, offset + 4)
-			position = offset + 8
-			buffer.writef64(pool, offset, 0)
-			return lo, hi
-		end
-		position = offset + 4
-		buffer.writeu32(pool, offset, 0)
-		return lo, 0
-	end
-
+	-- A word never straddles two pools. `blocked ~= nil` always implies `position == POOL`,
+	-- so hot paths only check `blocked` on refill.
 	local function nextNumber(): number
-		if blocked then
-			local reason = refusal()
-			if reason then
-				error(`Munire.csprng.nextNumber: {reason}`, 2)
+		local offset = position
+		if offset > POOL - 8 then
+			if blocked then
+				local reason = refusal()
+				if reason then
+					error(`Munire.csprng.nextNumber: {reason}`, 2)
+				end
 			end
+			if offset < POOL then
+				discard()
+			end
+			refill()
+			offset = 0
 		end
-		local lo, hi = word(8)
-		return (bit32.rshift(hi, 11) * 2 ^ 32 + lo) * 2 ^ -53
+		local lo = buffer.readu32(pool, offset)
+		local hi = buffer.readu32(pool, offset + 4)
+		position = offset + 8
+		buffer.writef64(pool, offset, 0)
+		return bit32.rshift(hi, 11) * INV_21 + lo * INV_53
 	end
 
 	local function nextInteger(min: number, max: number): number
+		if
+			type(min) == "number"
+			and type(max) == "number"
+			and min >= -MAX_SAFE
+			and max <= MAX_SAFE
+			and math.floor(min) == min
+			and math.floor(max) == max
+		then
+			local span = max - min
+			if span > 0 then
+				if span < LEMIRE_LIMIT then
+					-- Lemire's multiply and reject. The product fits in 53 bits.
+					local range = span + 1
+					local offset = position
+					if offset > POOL - 4 then
+						if blocked then
+							local reason = refusal()
+							if reason then
+								error(`Munire.csprng.nextInteger: {reason}`, 2)
+							end
+						end
+						if offset < POOL then
+							discard()
+						end
+						refill()
+						offset = 0
+					end
+					local product = buffer.readu32(pool, offset) * range
+					position = offset + 4
+					buffer.writeu32(pool, offset, 0)
+					local high = math.floor(product * INV_32)
+					local low = product - high * TWO_32
+					if low < range then
+						local threshold = TWO_32 % range
+						while low < threshold do
+							offset = position
+							if offset > POOL - 4 then
+								if offset < POOL then
+									discard()
+								end
+								refill()
+								offset = 0
+							end
+							product = buffer.readu32(pool, offset) * range
+							position = offset + 4
+							buffer.writeu32(pool, offset, 0)
+							high = math.floor(product * INV_32)
+							low = product - high * TWO_32
+						end
+					end
+					return min + high
+				elseif span < TWO_32 then
+					local mask = bit32.rshift(0xffffffff, bit32.countlz(span))
+					while true do
+						local offset = position
+						if offset > POOL - 4 then
+							if blocked then
+								local reason = refusal()
+								if reason then
+									error(`Munire.csprng.nextInteger: {reason}`, 2)
+								end
+							end
+							if offset < POOL then
+								discard()
+							end
+							refill()
+							offset = 0
+						end
+						local value = bit32.band(buffer.readu32(pool, offset), mask)
+						position = offset + 4
+						buffer.writeu32(pool, offset, 0)
+						if value <= span then
+							return min + value
+						end
+					end
+				elseif span < MAX_SAFE then
+					local top = math.floor(span * INV_32)
+					local mask = bit32.rshift(0xffffffff, bit32.countlz(top))
+					while true do
+						local offset = position
+						if offset > POOL - 8 then
+							if blocked then
+								local reason = refusal()
+								if reason then
+									error(`Munire.csprng.nextInteger: {reason}`, 2)
+								end
+							end
+							if offset < POOL then
+								discard()
+							end
+							refill()
+							offset = 0
+						end
+						local lo = buffer.readu32(pool, offset)
+						local hi = buffer.readu32(pool, offset + 4)
+						position = offset + 8
+						buffer.writef64(pool, offset, 0)
+						local value = bit32.band(hi, mask) * TWO_32 + lo
+						if value <= span then
+							return min + value
+						end
+					end
+				end
+			elseif span == 0 then
+				if blocked then
+					local reason = refusal()
+					if reason then
+						error(`Munire.csprng.nextInteger: {reason}`, 2)
+					end
+				end
+				return min
+			end
+		end
 		if blocked then
 			local reason = refusal()
 			if reason then
 				error(`Munire.csprng.nextInteger: {reason}`, 2)
 			end
 		end
-		if type(min) ~= "number" or not (min >= -(2 ^ 53) and min <= 2 ^ 53 and math.floor(min) == min) then
-			error(`Munire.csprng.nextInteger: min must be an integer from -2^53 to 2^53, got {min}`, 2)
-		end
-		if type(max) ~= "number" or not (max >= -(2 ^ 53) and max <= 2 ^ 53 and math.floor(max) == max) then
-			error(`Munire.csprng.nextInteger: max must be an integer from -2^53 to 2^53, got {max}`, 2)
-		end
-		if max < min then
-			error(`Munire.csprng.nextInteger: max must be at least min ({min}), got {max}`, 2)
-		end
-		if max - min >= 2 ^ 53 then
-			error(`Munire.csprng.nextInteger: max - min must be less than 2^53, got {max - min}`, 2)
-		end
-		local range = max - min + 1
-		if range == 1 then
-			return min
-		elseif range <= 2 ^ 21 then
-			-- Lemire's multiply and reject. The product fits in 53 bits.
-			while true do
-				local product = word(4) * range
-				local high = math.floor(product * 2 ^ -32)
-				local low = product - high * 2 ^ 32
-				if low >= range or low >= 2 ^ 32 % range then
-					return min + high
-				end
-			end
-		elseif range <= 2 ^ 32 then
-			local mask = bit32.rshift(0xffffffff, bit32.countlz(range - 1))
-			local value
-			repeat
-				value = bit32.band(word(4), mask)
-			until value < range
-			return min + value
-		else
-			local top = math.floor((range - 1) * 2 ^ -32)
-			local mask = bit32.rshift(0xffffffff, bit32.countlz(top))
-			local value
-			repeat
-				local lo, hi = word(8)
-				value = bit32.band(hi, mask) * 2 ^ 32 + lo
-			until value < range
-			return min + value
-		end
+		error(formatIntegerError(min, max), 2)
 	end
 
 	local function shuffle<T>(array: { T })
