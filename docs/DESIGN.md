@@ -476,10 +476,32 @@ words in registers without loop spills, wrapping additions as `bit32.bor(a + b, 
 
 The kernel returns the four tag words directly so `verify` allocates nothing and compares
 all four words without an early exit. Partial final blocks (including empty messages) are
-copied into a 16-byte module-level scratch buffer, padded with `0x01`, loaded as four
+copied into a cleared 16-byte module-level scratch buffer, padded with `0x01`, loaded as four
 little-endian words, and immediately zeroed before returning. On the one-shot path,
 derived subkeys live only in local numbers. `prepare` copies the key words and derives
 `K1` and `K2` once into a frozen record, leaving no reference to the caller's key buffer.
+
+## Stopped calls
+
+A Roblox script timeout, a failed allocation or a coroutine closed from a debug hook can stop a
+call anywhere, and the modules keep their scratch between calls. So:
+
+- Module scratch may hold anything when a call starts. Each call writes what it reads, and never
+  relies on the zeros that earlier calls leave. Erasing scratch limits how long secrets stay in
+  memory; no result depends on it.
+- State that lasts between calls changes in an order that leaves it usable after a stop at any
+  point. Lazy tables and prepared keys are stored only once complete. The random generator moves
+  past bytes before it erases them, so it cannot return them again or return the zeros, and
+  `wipe` retires a generator before it erases anything. While the system generator runs an
+  entropy provider it refuses calls by checking that the provider's coroutine is active, so a
+  reseed that is stopped there does not block it for good.
+
+An object the caller holds is the exception: a hasher whose `update` was stopped has absorbed an
+unknown part of the data, so discard it. A stopped `digest` leaves its hasher unchanged.
+
+`tests/Harness/InterruptSweep.luau` checks this for every public function except AES-GCM's, which
+has its own checks: it stops calls at chosen buffer operations, and also runs every operation with
+each byte of scratch that calls write set to junk.
 
 ## Side channels
 
