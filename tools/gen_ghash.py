@@ -63,69 +63,58 @@ def short_blocks() -> str:
 
 
 def nibbles_native() -> str:
-    """32-group 4-bit LE nibble table (8 KiB) with peeled last block and 2-arg bxor for native x64."""
-    def body(fuse_next: bool) -> list[str]:
-        ls = []
-        for i in range(16):
-            ls.append(f"\t\t{'local b' if i == 0 else 'b'} = readu8(st, {i})")
-            base = i * 512
-            ehi = "band(b, 0xf0)" if base == 0 else f"bor(band(b, 0xf0), {base})"
-            elo = f"bor(lshift(band(b, 0x0f), 4), {base + 256})"
-            if i == 0:
-                ls += [
-                    f"\t\tlocal e = {ehi}",
-                    "\t\tlocal z0 = readu32(p, e)",
-                    "\t\tlocal z1 = readu32(p, bor(e + 4, 0))",
-                    "\t\tlocal z2 = readu32(p, bor(e + 8, 0))",
-                    "\t\tlocal z3 = readu32(p, bor(e + 12, 0))",
-                ]
-            else:
-                ls += [
-                    f"\t\te = {ehi}",
-                    "\t\tz0 = bxor(z0, readu32(p, e))",
-                    "\t\tz1 = bxor(z1, readu32(p, bor(e + 4, 0)))",
-                    "\t\tz2 = bxor(z2, readu32(p, bor(e + 8, 0)))",
-                    "\t\tz3 = bxor(z3, readu32(p, bor(e + 12, 0)))",
-                ]
-            ls.append(f"\t\te = {elo}")
-            if i == 15:
-                if fuse_next:
-                    ls += [
-                        "\t\twriteu32(st, 0, bxor(bxor(z0, readu32(p, e)), readu32(data, at)))",
-                        "\t\twriteu32(st, 4, bxor(bxor(z1, readu32(p, bor(e + 4, 0))), readu32(data, at + 4)))",
-                        "\t\twriteu32(st, 8, bxor(bxor(z2, readu32(p, bor(e + 8, 0))), readu32(data, at + 8)))",
-                        "\t\twriteu32(st, 12, bxor(bxor(z3, readu32(p, bor(e + 12, 0))), readu32(data, at + 12)))",
-                    ]
-                else:
-                    ls += [
-                        "\t\twriteu32(st, 0, bxor(z0, readu32(p, e)))",
-                        "\t\twriteu32(st, 4, bxor(z1, readu32(p, bor(e + 4, 0))))",
-                        "\t\twriteu32(st, 8, bxor(z2, readu32(p, bor(e + 8, 0))))",
-                        "\t\twriteu32(st, 12, bxor(z3, readu32(p, bor(e + 12, 0))))",
-                    ]
-            else:
-                ls += [
-                    "\t\tz0 = bxor(z0, readu32(p, e))",
-                    "\t\tz1 = bxor(z1, readu32(p, bor(e + 4, 0)))",
-                    "\t\tz2 = bxor(z2, readu32(p, bor(e + 8, 0)))",
-                    "\t\tz3 = bxor(z3, readu32(p, bor(e + 12, 0)))",
-                ]
-        return ls
-
+    """32-group 4-bit LE nibble table (8 KiB), unpeeled with nested 2-arg bxor for native x64."""
     lines = [
         "local function absorbNibbles(p: buffer, data: buffer, offset: number, blocks: number)",
         "\tlocal st = GHASH_ST",
-        "\twriteu32(st, 0, bxor(readu32(st, 0), readu32(data, offset)))",
-        "\twriteu32(st, 4, bxor(readu32(st, 4), readu32(data, bor(offset + 4, 0))))",
-        "\twriteu32(st, 8, bxor(readu32(st, 8), readu32(data, bor(offset + 8, 0))))",
-        "\twriteu32(st, 12, bxor(readu32(st, 12), readu32(data, bor(offset + 12, 0))))",
-        "\tfor at = offset + BLOCK_SIZE, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do",
-    ] + body(True) + ["\tend"] + [line[1:] for line in body(False)] + ["end"]
+        "\tfor at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do",
+        "\t\twriteu32(st, 0, bxor(readu32(st, 0), readu32(data, at)))",
+        "\t\twriteu32(st, 4, bxor(readu32(st, 4), readu32(data, bor(at + 4, 0))))",
+        "\t\twriteu32(st, 8, bxor(readu32(st, 8), readu32(data, bor(at + 8, 0))))",
+        "\t\twriteu32(st, 12, bxor(readu32(st, 12), readu32(data, bor(at + 12, 0))))",
+    ]
+    for i in range(16):
+        lines.append(f"\t\t{'local b' if i == 0 else 'b'} = readu8(st, {i})")
+        base = i * 512
+        ehi = "band(b, 0xf0)" if base == 0 else f"bor(band(b, 0xf0), {base})"
+        elo = f"bor(lshift(band(b, 0x0f), 4), {base + 256})"
+        if i == 0:
+            lines += [
+                f"\t\tlocal e = {ehi}",
+                "\t\tlocal z0 = readu32(p, e)",
+                "\t\tlocal z1 = readu32(p, bor(e + 4, 0))",
+                "\t\tlocal z2 = readu32(p, bor(e + 8, 0))",
+                "\t\tlocal z3 = readu32(p, bor(e + 12, 0))",
+            ]
+        else:
+            lines += [
+                f"\t\te = {ehi}",
+                "\t\tz0 = bxor(z0, readu32(p, e))",
+                "\t\tz1 = bxor(z1, readu32(p, bor(e + 4, 0)))",
+                "\t\tz2 = bxor(z2, readu32(p, bor(e + 8, 0)))",
+                "\t\tz3 = bxor(z3, readu32(p, bor(e + 12, 0)))",
+            ]
+        lines.append(f"\t\te = {elo}")
+        if i == 15:
+            lines += [
+                "\t\twriteu32(st, 0, bxor(z0, readu32(p, e)))",
+                "\t\twriteu32(st, 4, bxor(z1, readu32(p, bor(e + 4, 0))))",
+                "\t\twriteu32(st, 8, bxor(z2, readu32(p, bor(e + 8, 0))))",
+                "\t\twriteu32(st, 12, bxor(z3, readu32(p, bor(e + 12, 0))))",
+            ]
+        else:
+            lines += [
+                "\t\tz0 = bxor(z0, readu32(p, e))",
+                "\t\tz1 = bxor(z1, readu32(p, bor(e + 4, 0)))",
+                "\t\tz2 = bxor(z2, readu32(p, bor(e + 8, 0)))",
+                "\t\tz3 = bxor(z3, readu32(p, bor(e + 12, 0)))",
+            ]
+    lines.extend(("\tend", "end"))
     return "\n".join(lines)
 
 
 def half_shoup_native() -> str:
-    """8-group 8-bit Half-Shoup LE byte table (32 KiB): 64 loads + one zero-table 64-bit reduction/block."""
+    """8-group 8-bit Half-Shoup LE byte table (32 KiB): 64 loads + zero-table 64-bit reduction/block, peeled."""
     def step(byte_idx: int, base: int, first: bool) -> list[str]:
         idx = f"lshift(readu8(st, {byte_idx}), 4)" if base == 0 else f"bor(lshift(readu8(st, {byte_idx}), 4), {base})"
         e = f"local e = {idx}" if first else f"e = {idx}"
@@ -189,90 +178,76 @@ def half_shoup_native() -> str:
 
 
 def nibbles_interp() -> str:
-    """32-group 4-bit LE nibble table with 5-arg bxor to minimize VM dispatches in the interpreter."""
-    def body(fuse_next: bool) -> list[str]:
-        ls = []
-        for pair in range(0, 16, 2):
-            b0 = f"readu8(st, {pair})"
-            b1 = f"readu8(st, {pair + 1})"
-            base0, base1 = pair * 512, (pair + 1) * 512
-            e0 = f"band({b0}, 0xf0)" if base0 == 0 else f"bor(band({b0}, 0xf0), {base0})"
-            e1 = f"bor(lshift(band({b0}, 0x0f), 4), {base0 + 256})"
-            e2 = f"bor(band({b1}, 0xf0), {base1})"
-            e3 = f"bor(lshift(band({b1}, 0x0f), 4), {base1 + 256})"
-            decl = "local " if pair == 0 else ""
-            ls.append(f"\t\t{decl}e0, e1, e2, e3 = {e0}, {e1}, {e2}, {e3}")
-            for lane in range(4):
-                off = lambda e: f"{e} + {lane * 4}" if lane else e
-                ts = [f"readu32(p, {off(f'e{k}')})" for k in range(4)]
-                if pair == 0:
-                    ls.append(f"\t\tlocal z{lane} = bxor({', '.join(ts)})")
-                elif pair == 14:
-                    if fuse_next:
-                        at_expr = f"at + {lane * 4}" if lane else "at"
-                        ls.append(f"\t\twriteu32(st, {lane * 4}, bxor(z{lane}, {', '.join(ts)}, readu32(data, {at_expr})))")
-                    else:
-                        ls.append(f"\t\twriteu32(st, {lane * 4}, bxor(z{lane}, {', '.join(ts)}))")
-                else:
-                    ls.append(f"\t\tz{lane} = bxor(z{lane}, {', '.join(ts)})")
-        return ls
-
+    """32-group 4-bit LE nibble table, unpeeled with 5-arg bxor for the interpreter."""
     lines = [
         "local function absorbNibbles(st: buffer, p: buffer, data: buffer, offset: number, blocks: number)",
-        "\twriteu32(st, 0, bxor(readu32(st, 0), readu32(data, offset)))",
-        "\twriteu32(st, 4, bxor(readu32(st, 4), readu32(data, offset + 4)))",
-        "\twriteu32(st, 8, bxor(readu32(st, 8), readu32(data, offset + 8)))",
-        "\twriteu32(st, 12, bxor(readu32(st, 12), readu32(data, offset + 12)))",
-        "\tfor at = offset + 16, offset + (blocks - 1) * 16, 16 do",
-    ] + body(True) + ["\tend"] + [line[1:] for line in body(False)] + ["end"]
+        "\tfor at = offset, offset + (blocks - 1) * 16, 16 do",
+        "\t\twriteu32(st, 0, bxor(readu32(st, 0), readu32(data, at)))",
+        "\t\twriteu32(st, 4, bxor(readu32(st, 4), readu32(data, at + 4)))",
+        "\t\twriteu32(st, 8, bxor(readu32(st, 8), readu32(data, at + 8)))",
+        "\t\twriteu32(st, 12, bxor(readu32(st, 12), readu32(data, at + 12)))",
+    ]
+    for pair in range(0, 16, 2):
+        b0 = f"readu8(st, {pair})"
+        b1 = f"readu8(st, {pair + 1})"
+        base0, base1 = pair * 512, (pair + 1) * 512
+        e0 = f"band({b0}, 0xf0)" if base0 == 0 else f"bor(band({b0}, 0xf0), {base0})"
+        e1 = f"bor(lshift(band({b0}, 0x0f), 4), {base0 + 256})"
+        e2 = f"bor(band({b1}, 0xf0), {base1})"
+        e3 = f"bor(lshift(band({b1}, 0x0f), 4), {base1 + 256})"
+        decl = "local " if pair == 0 else ""
+        lines.append(f"\t\t{decl}e0, e1, e2, e3 = {e0}, {e1}, {e2}, {e3}")
+        for lane in range(4):
+            off = lambda e: f"{e} + {lane * 4}" if lane else e
+            ts = [f"readu32(p, {off(f'e{k}')})" for k in range(4)]
+            if pair == 0:
+                lines.append(f"\t\tlocal z{lane} = bxor({', '.join(ts)})")
+            elif pair == 14:
+                lines.append(f"\t\twriteu32(st, {lane * 4}, bxor(z{lane}, {', '.join(ts)}))")
+            else:
+                lines.append(f"\t\tz{lane} = bxor(z{lane}, {', '.join(ts)})")
+    lines.extend(("\tend", "end"))
     return "\n".join(lines)
 
 
 def half_shoup_interp() -> str:
-    """8-group 8-bit Half-Shoup LE byte table with 5-arg bxor for the interpreter."""
-    def body(fuse_next: bool) -> list[str]:
-        ls = []
-        for half_i, start_byte in enumerate((8, 0)):
-            if half_i == 1:
-                ls += [
-                    "\t\tlocal r2, r3 = byteswap(z2), byteswap(z3)",
-                    "\t\tz3 = z1",
-                    "\t\tz2 = bxor(z0, byteswap(bxor(lshift(r3, 31), lshift(r3, 30), lshift(r3, 25))))",
-                    "\t\tz1 = byteswap(bxor(r3, rshift(r3, 1), rshift(r3, 2), rshift(r3, 7), lshift(r2, 31), lshift(r2, 30), lshift(r2, 25)))",
-                    "\t\tz0 = byteswap(bxor(r2, rshift(r2, 1), rshift(r2, 2), rshift(r2, 7)))",
-                ]
-            for chunk in (0, 4):
-                decl = "local " if (half_i == 0 and chunk == 0) else ""
-                es = []
-                for j in range(4):
-                    pos = chunk + j
-                    base = pos * 4096
-                    b = f"readu8(st, {start_byte + pos})"
-                    es.append(f"lshift({b}, 4)" if base == 0 else f"bor(lshift({b}, 4), {base})")
-                ls.append(f"\t\t{decl}e0, e1, e2, e3 = {', '.join(es)}")
-                for lane in range(4):
-                    off = lambda e: f"{e} + {lane * 4}" if lane else e
-                    ts = [f"readu32(bytes, {off(f'e{k}')})" for k in range(4)]
-                    if half_i == 0 and chunk == 0:
-                        ls.append(f"\t\tlocal z{lane} = bxor({', '.join(ts)})")
-                    elif half_i == 1 and chunk == 4:
-                        if fuse_next:
-                            at_expr = f"at + {lane * 4}" if lane else "at"
-                            ls.append(f"\t\twriteu32(st, {lane * 4}, bxor(z{lane}, {', '.join(ts)}, readu32(data, {at_expr})))")
-                        else:
-                            ls.append(f"\t\twriteu32(st, {lane * 4}, bxor(z{lane}, {', '.join(ts)}))")
-                    else:
-                        ls.append(f"\t\tz{lane} = bxor(z{lane}, {', '.join(ts)})")
-        return ls
-
+    """8-group 8-bit Half-Shoup LE byte table, unpeeled with 5-arg bxor for the interpreter."""
     lines = [
         "local function absorbHalfShoup(st: buffer, bytes: buffer, data: buffer, offset: number, blocks: number)",
-        "\twriteu32(st, 0, bxor(readu32(st, 0), readu32(data, offset)))",
-        "\twriteu32(st, 4, bxor(readu32(st, 4), readu32(data, offset + 4)))",
-        "\twriteu32(st, 8, bxor(readu32(st, 8), readu32(data, offset + 8)))",
-        "\twriteu32(st, 12, bxor(readu32(st, 12), readu32(data, offset + 12)))",
-        "\tfor at = offset + 16, offset + (blocks - 1) * 16, 16 do",
-    ] + body(True) + ["\tend"] + [line[1:] for line in body(False)] + ["end"]
+        "\tfor at = offset, offset + (blocks - 1) * 16, 16 do",
+        "\t\twriteu32(st, 0, bxor(readu32(st, 0), readu32(data, at)))",
+        "\t\twriteu32(st, 4, bxor(readu32(st, 4), readu32(data, at + 4)))",
+        "\t\twriteu32(st, 8, bxor(readu32(st, 8), readu32(data, at + 8)))",
+        "\t\twriteu32(st, 12, bxor(readu32(st, 12), readu32(data, at + 12)))",
+    ]
+    for half_i, start_byte in enumerate((8, 0)):
+        if half_i == 1:
+            lines += [
+                "\t\tlocal r2, r3 = byteswap(z2), byteswap(z3)",
+                "\t\tz3 = z1",
+                "\t\tz2 = bxor(z0, byteswap(bxor(lshift(r3, 31), lshift(r3, 30), lshift(r3, 25))))",
+                "\t\tz1 = byteswap(bxor(r3, rshift(r3, 1), rshift(r3, 2), rshift(r3, 7), lshift(r2, 31), lshift(r2, 30), lshift(r2, 25)))",
+                "\t\tz0 = byteswap(bxor(r2, rshift(r2, 1), rshift(r2, 2), rshift(r2, 7)))",
+            ]
+        for chunk in (0, 4):
+            decl = "local " if (half_i == 0 and chunk == 0) else ""
+            es = []
+            for j in range(4):
+                pos = chunk + j
+                base = pos * 4096
+                b = f"readu8(st, {start_byte + pos})"
+                es.append(f"lshift({b}, 4)" if base == 0 else f"bor(lshift({b}, 4), {base})")
+            lines.append(f"\t\t{decl}e0, e1, e2, e3 = {', '.join(es)}")
+            for lane in range(4):
+                off = lambda e: f"{e} + {lane * 4}" if lane else e
+                ts = [f"readu32(bytes, {off(f'e{k}')})" for k in range(4)]
+                if half_i == 0 and chunk == 0:
+                    lines.append(f"\t\tlocal z{lane} = bxor({', '.join(ts)})")
+                elif half_i == 1 and chunk == 4:
+                    lines.append(f"\t\twriteu32(st, {lane * 4}, bxor(z{lane}, {', '.join(ts)}))")
+                else:
+                    lines.append(f"\t\tz{lane} = bxor(z{lane}, {', '.join(ts)})")
+    lines.extend(("\tend", "end"))
     return "\n".join(lines)
 
 

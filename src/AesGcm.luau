@@ -9,9 +9,7 @@
 -- a single non-yielding call and are wiped before returning.
 
 local Interpreted = require("./AesGcmInterpreted")
-local xorBlocks128Interpreted = Interpreted.xorBlocks128
-local xorBlocks192Interpreted = Interpreted.xorBlocks192
-local xorBlocks256Interpreted = Interpreted.xorBlocks256
+local xorBlocksInterpreted = Interpreted.xorBlocks
 local absorbNibblesInterpreted = Interpreted.absorbNibbles
 local absorbHalfInterpreted = Interpreted.absorbHalfShoup
 
@@ -291,7 +289,15 @@ local function aesEncryptBlock(
 end
 
 -- BEGIN GENERATED: tools/gen_aes.py
-local function xorBlocks128(w: buffer, nonce: buffer, counter: number, input: buffer, output: buffer, blocks: number)
+local function xorBlocksNative(
+	w: buffer,
+	last: number,
+	nonce: buffer,
+	counter: number,
+	input: buffer,
+	output: buffer,
+	blocks: number
+)
 	local t0, t1, t2, t3, sbox = T0, T1, T2, T3, SBOX
 	local n0 = bxor(readu32(nonce, 0), readu32(w, 32))
 	local n1 = bxor(readu32(nonce, 4), readu32(w, 36))
@@ -787,1528 +793,514 @@ local function xorBlocks128(w: buffer, nonce: buffer, counter: number, input: bu
 					readu32(t3, lshift(readu8(w, 11), 2))
 				)
 			)
-			writeu32(
-				output,
-				offset,
-				bxor(
-					bxor(readu32(input, offset), readu32(w, 192)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 16)), lshift(readu8(sbox, readu8(w, 21)), 8)),
-							lshift(readu8(sbox, readu8(w, 26)), 16)
+			if last == 224 then
+				writeu32(
+					w,
+					0,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 192), readu32(t0, lshift(readu8(w, 16), 2))),
+								readu32(t1, lshift(readu8(w, 21), 2))
+							),
+							readu32(t2, lshift(readu8(w, 26), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 31)), 24)
+						readu32(t3, lshift(readu8(w, 31), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 4, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 4, 0)), readu32(w, 196)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 20)), lshift(readu8(sbox, readu8(w, 25)), 8)),
-							lshift(readu8(sbox, readu8(w, 30)), 16)
+				writeu32(
+					w,
+					4,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 196), readu32(t0, lshift(readu8(w, 20), 2))),
+								readu32(t1, lshift(readu8(w, 25), 2))
+							),
+							readu32(t2, lshift(readu8(w, 30), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 19)), 24)
+						readu32(t3, lshift(readu8(w, 19), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 8, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 8, 0)), readu32(w, 200)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 24)), lshift(readu8(sbox, readu8(w, 29)), 8)),
-							lshift(readu8(sbox, readu8(w, 18)), 16)
+				writeu32(
+					w,
+					8,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 200), readu32(t0, lshift(readu8(w, 24), 2))),
+								readu32(t1, lshift(readu8(w, 29), 2))
+							),
+							readu32(t2, lshift(readu8(w, 18), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 23)), 24)
+						readu32(t3, lshift(readu8(w, 23), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 12, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 12, 0)), readu32(w, 204)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 28)), lshift(readu8(sbox, readu8(w, 17)), 8)),
-							lshift(readu8(sbox, readu8(w, 22)), 16)
+				writeu32(
+					w,
+					12,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 204), readu32(t0, lshift(readu8(w, 28), 2))),
+								readu32(t1, lshift(readu8(w, 17), 2))
+							),
+							readu32(t2, lshift(readu8(w, 22), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 27)), 24)
+						readu32(t3, lshift(readu8(w, 27), 2))
 					)
 				)
-			)
-			offset = bor(offset + 16, 0)
-		end
-		block = pageEnd
-	end
-	writef64(w, 0, 0)
-	writef64(w, 8, 0)
-	writef64(w, 16, 0)
-	writef64(w, 24, 0)
-	writef64(w, 272, 0)
-	writef64(w, 280, 0)
-	writef64(w, 288, 0)
-end
-
-local function xorBlocks192(w: buffer, nonce: buffer, counter: number, input: buffer, output: buffer, blocks: number)
-	local t0, t1, t2, t3, sbox = T0, T1, T2, T3, SBOX
-	local n0 = bxor(readu32(nonce, 0), readu32(w, 32))
-	local n1 = bxor(readu32(nonce, 4), readu32(w, 36))
-	local n2 = bxor(readu32(nonce, 8), readu32(w, 40))
-	local k3 = readu32(w, 44)
-	writeu32(w, 292, rshift(k3, 24))
-	local offset = 0
-	local block = counter
-	local stop = counter + blocks
-	while block < stop do
-		local pageTop = bor(block, 0xff) + 1
-		local pageEnd = if pageTop < stop then pageTop else stop
-		-- The low counter byte is the high byte of the little-endian word.
-		-- Only p0 and one term in each q column depend on that byte.
-		local s3p = bxor(k3, byteswap(band(block, 0xffffff00)))
-		local p0base = bxor(
-			bxor(bxor(readu32(w, 48), readu32(t0, band(lshift(n0, 2), 0x3fc))), readu32(t1, band(rshift(n1, 6), 0x3fc))),
-			readu32(t2, band(rshift(n2, 14), 0x3fc))
-		)
-		local p1 = bxor(
-			bxor(
-				bxor(
-					bxor(readu32(w, 52), readu32(t0, band(lshift(n1, 2), 0x3fc))),
-					readu32(t1, band(rshift(n2, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(s3p, 14), 0x3fc))
-			),
-			readu32(t3, band(rshift(n0, 22), 0x3fc))
-		)
-		local p2 = bxor(
-			bxor(
-				bxor(
-					bxor(readu32(w, 56), readu32(t0, band(lshift(n2, 2), 0x3fc))),
-					readu32(t1, band(rshift(s3p, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(n0, 14), 0x3fc))
-			),
-			readu32(t3, band(rshift(n1, 22), 0x3fc))
-		)
-		local p3 = bxor(
-			bxor(
-				bxor(
-					bxor(readu32(w, 60), readu32(t0, band(lshift(s3p, 2), 0x3fc))),
-					readu32(t1, band(rshift(n0, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(n1, 14), 0x3fc))
-			),
-			readu32(t3, band(rshift(n2, 22), 0x3fc))
-		)
-		writeu32(w, 272, p0base)
-		writeu32(
-			w,
-			276,
-			bxor(
-				bxor(
-					bxor(readu32(w, 64), readu32(t1, band(rshift(p1, 6), 0x3fc))),
-					readu32(t2, band(rshift(p2, 14), 0x3fc))
-				),
-				readu32(t3, band(rshift(p3, 22), 0x3fc))
-			)
-		)
-		writeu32(
-			w,
-			280,
-			bxor(
-				bxor(
-					bxor(readu32(w, 68), readu32(t0, band(lshift(p1, 2), 0x3fc))),
-					readu32(t1, band(rshift(p2, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(p3, 14), 0x3fc))
-			)
-		)
-		writeu32(
-			w,
-			284,
-			bxor(
-				bxor(
-					bxor(readu32(w, 72), readu32(t0, band(lshift(p2, 2), 0x3fc))),
-					readu32(t1, band(rshift(p3, 6), 0x3fc))
-				),
-				readu32(t3, band(rshift(p1, 22), 0x3fc))
-			)
-		)
-		writeu32(
-			w,
-			288,
-			bxor(
-				bxor(
-					bxor(readu32(w, 76), readu32(t0, band(lshift(p3, 2), 0x3fc))),
-					readu32(t2, band(rshift(p1, 14), 0x3fc))
-				),
-				readu32(t3, band(rshift(p2, 22), 0x3fc))
-			)
-		)
-		local lowStart = band(block, 0xff)
-		local lowEnd = lowStart + (pageEnd - block) - 1
-		for low = lowStart, lowEnd do
-			local lo = lshift(bxor(readu32(w, 292), low), 2)
-			local r0 = bxor(readu32(w, 272), readu32(t3, lo))
-			writeu32(w, 0, bxor(readu32(w, 276), readu32(t0, band(lshift(r0, 2), 0x3fc))))
-			writeu32(w, 4, bxor(readu32(w, 280), readu32(t3, band(rshift(r0, 22), 0x3fc))))
-			writeu32(w, 8, bxor(readu32(w, 284), readu32(t2, band(rshift(r0, 14), 0x3fc))))
-			writeu32(w, 12, bxor(readu32(w, 288), readu32(t1, band(rshift(r0, 6), 0x3fc))))
-			writeu32(
-				w,
-				16,
-				bxor(
+				writeu32(
+					w,
+					16,
 					bxor(
 						bxor(
-							bxor(readu32(w, 80), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
+							bxor(
+								bxor(readu32(w, 208), readu32(t0, lshift(readu8(w, 0), 2))),
+								readu32(t1, lshift(readu8(w, 5), 2))
+							),
+							readu32(t2, lshift(readu8(w, 10), 2))
 						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 84), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 88), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 92), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 96), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 100), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 104), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 108), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 112), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 116), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 120), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 124), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 128), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 132), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 136), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 140), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 144), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 148), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 152), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 156), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 160), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 164), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 168), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 172), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 176), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 180), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 184), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 188), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 192), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 196), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 200), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 204), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 208), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 212), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 216), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 220), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				output,
-				offset,
-				bxor(
-					bxor(readu32(input, offset), readu32(w, 224)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 16)), lshift(readu8(sbox, readu8(w, 21)), 8)),
-							lshift(readu8(sbox, readu8(w, 26)), 16)
-						),
-						lshift(readu8(sbox, readu8(w, 31)), 24)
+						readu32(t3, lshift(readu8(w, 15), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 4, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 4, 0)), readu32(w, 228)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 20)), lshift(readu8(sbox, readu8(w, 25)), 8)),
-							lshift(readu8(sbox, readu8(w, 30)), 16)
+				writeu32(
+					w,
+					20,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 212), readu32(t0, lshift(readu8(w, 4), 2))),
+								readu32(t1, lshift(readu8(w, 9), 2))
+							),
+							readu32(t2, lshift(readu8(w, 14), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 19)), 24)
+						readu32(t3, lshift(readu8(w, 3), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 8, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 8, 0)), readu32(w, 232)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 24)), lshift(readu8(sbox, readu8(w, 29)), 8)),
-							lshift(readu8(sbox, readu8(w, 18)), 16)
+				writeu32(
+					w,
+					24,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 216), readu32(t0, lshift(readu8(w, 8), 2))),
+								readu32(t1, lshift(readu8(w, 13), 2))
+							),
+							readu32(t2, lshift(readu8(w, 2), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 23)), 24)
+						readu32(t3, lshift(readu8(w, 7), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 12, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 12, 0)), readu32(w, 236)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 28)), lshift(readu8(sbox, readu8(w, 17)), 8)),
-							lshift(readu8(sbox, readu8(w, 22)), 16)
+				writeu32(
+					w,
+					28,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 220), readu32(t0, lshift(readu8(w, 12), 2))),
+								readu32(t1, lshift(readu8(w, 1), 2))
+							),
+							readu32(t2, lshift(readu8(w, 6), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 27)), 24)
+						readu32(t3, lshift(readu8(w, 11), 2))
 					)
 				)
-			)
-			offset = bor(offset + 16, 0)
-		end
-		block = pageEnd
-	end
-	writef64(w, 0, 0)
-	writef64(w, 8, 0)
-	writef64(w, 16, 0)
-	writef64(w, 24, 0)
-	writef64(w, 272, 0)
-	writef64(w, 280, 0)
-	writef64(w, 288, 0)
-end
-
-local function xorBlocks256(w: buffer, nonce: buffer, counter: number, input: buffer, output: buffer, blocks: number)
-	local t0, t1, t2, t3, sbox = T0, T1, T2, T3, SBOX
-	local n0 = bxor(readu32(nonce, 0), readu32(w, 32))
-	local n1 = bxor(readu32(nonce, 4), readu32(w, 36))
-	local n2 = bxor(readu32(nonce, 8), readu32(w, 40))
-	local k3 = readu32(w, 44)
-	writeu32(w, 292, rshift(k3, 24))
-	local offset = 0
-	local block = counter
-	local stop = counter + blocks
-	while block < stop do
-		local pageTop = bor(block, 0xff) + 1
-		local pageEnd = if pageTop < stop then pageTop else stop
-		-- The low counter byte is the high byte of the little-endian word.
-		-- Only p0 and one term in each q column depend on that byte.
-		local s3p = bxor(k3, byteswap(band(block, 0xffffff00)))
-		local p0base = bxor(
-			bxor(bxor(readu32(w, 48), readu32(t0, band(lshift(n0, 2), 0x3fc))), readu32(t1, band(rshift(n1, 6), 0x3fc))),
-			readu32(t2, band(rshift(n2, 14), 0x3fc))
-		)
-		local p1 = bxor(
-			bxor(
-				bxor(
-					bxor(readu32(w, 52), readu32(t0, band(lshift(n1, 2), 0x3fc))),
-					readu32(t1, band(rshift(n2, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(s3p, 14), 0x3fc))
-			),
-			readu32(t3, band(rshift(n0, 22), 0x3fc))
-		)
-		local p2 = bxor(
-			bxor(
-				bxor(
-					bxor(readu32(w, 56), readu32(t0, band(lshift(n2, 2), 0x3fc))),
-					readu32(t1, band(rshift(s3p, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(n0, 14), 0x3fc))
-			),
-			readu32(t3, band(rshift(n1, 22), 0x3fc))
-		)
-		local p3 = bxor(
-			bxor(
-				bxor(
-					bxor(readu32(w, 60), readu32(t0, band(lshift(s3p, 2), 0x3fc))),
-					readu32(t1, band(rshift(n0, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(n1, 14), 0x3fc))
-			),
-			readu32(t3, band(rshift(n2, 22), 0x3fc))
-		)
-		writeu32(w, 272, p0base)
-		writeu32(
-			w,
-			276,
-			bxor(
-				bxor(
-					bxor(readu32(w, 64), readu32(t1, band(rshift(p1, 6), 0x3fc))),
-					readu32(t2, band(rshift(p2, 14), 0x3fc))
-				),
-				readu32(t3, band(rshift(p3, 22), 0x3fc))
-			)
-		)
-		writeu32(
-			w,
-			280,
-			bxor(
-				bxor(
-					bxor(readu32(w, 68), readu32(t0, band(lshift(p1, 2), 0x3fc))),
-					readu32(t1, band(rshift(p2, 6), 0x3fc))
-				),
-				readu32(t2, band(rshift(p3, 14), 0x3fc))
-			)
-		)
-		writeu32(
-			w,
-			284,
-			bxor(
-				bxor(
-					bxor(readu32(w, 72), readu32(t0, band(lshift(p2, 2), 0x3fc))),
-					readu32(t1, band(rshift(p3, 6), 0x3fc))
-				),
-				readu32(t3, band(rshift(p1, 22), 0x3fc))
-			)
-		)
-		writeu32(
-			w,
-			288,
-			bxor(
-				bxor(
-					bxor(readu32(w, 76), readu32(t0, band(lshift(p3, 2), 0x3fc))),
-					readu32(t2, band(rshift(p1, 14), 0x3fc))
-				),
-				readu32(t3, band(rshift(p2, 22), 0x3fc))
-			)
-		)
-		local lowStart = band(block, 0xff)
-		local lowEnd = lowStart + (pageEnd - block) - 1
-		for low = lowStart, lowEnd do
-			local lo = lshift(bxor(readu32(w, 292), low), 2)
-			local r0 = bxor(readu32(w, 272), readu32(t3, lo))
-			writeu32(w, 0, bxor(readu32(w, 276), readu32(t0, band(lshift(r0, 2), 0x3fc))))
-			writeu32(w, 4, bxor(readu32(w, 280), readu32(t3, band(rshift(r0, 22), 0x3fc))))
-			writeu32(w, 8, bxor(readu32(w, 284), readu32(t2, band(rshift(r0, 14), 0x3fc))))
-			writeu32(w, 12, bxor(readu32(w, 288), readu32(t1, band(rshift(r0, 6), 0x3fc))))
-			writeu32(
-				w,
-				16,
-				bxor(
+				writeu32(
+					w,
+					0,
 					bxor(
 						bxor(
-							bxor(readu32(w, 80), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
+							bxor(
+								bxor(readu32(w, 224), readu32(t0, lshift(readu8(w, 16), 2))),
+								readu32(t1, lshift(readu8(w, 21), 2))
+							),
+							readu32(t2, lshift(readu8(w, 26), 2))
 						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 84), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 88), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 92), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 96), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 100), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 104), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 108), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 112), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 116), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 120), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 124), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 128), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 132), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 136), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 140), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 144), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 148), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 152), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 156), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 160), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 164), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 168), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 172), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 176), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 180), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 184), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 188), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 192), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 196), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 200), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 204), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 208), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 212), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 216), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 220), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				w,
-				0,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 224), readu32(t0, lshift(readu8(w, 16), 2))),
-							readu32(t1, lshift(readu8(w, 21), 2))
-						),
-						readu32(t2, lshift(readu8(w, 26), 2))
-					),
-					readu32(t3, lshift(readu8(w, 31), 2))
-				)
-			)
-			writeu32(
-				w,
-				4,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 228), readu32(t0, lshift(readu8(w, 20), 2))),
-							readu32(t1, lshift(readu8(w, 25), 2))
-						),
-						readu32(t2, lshift(readu8(w, 30), 2))
-					),
-					readu32(t3, lshift(readu8(w, 19), 2))
-				)
-			)
-			writeu32(
-				w,
-				8,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 232), readu32(t0, lshift(readu8(w, 24), 2))),
-							readu32(t1, lshift(readu8(w, 29), 2))
-						),
-						readu32(t2, lshift(readu8(w, 18), 2))
-					),
-					readu32(t3, lshift(readu8(w, 23), 2))
-				)
-			)
-			writeu32(
-				w,
-				12,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 236), readu32(t0, lshift(readu8(w, 28), 2))),
-							readu32(t1, lshift(readu8(w, 17), 2))
-						),
-						readu32(t2, lshift(readu8(w, 22), 2))
-					),
-					readu32(t3, lshift(readu8(w, 27), 2))
-				)
-			)
-			writeu32(
-				w,
-				16,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 240), readu32(t0, lshift(readu8(w, 0), 2))),
-							readu32(t1, lshift(readu8(w, 5), 2))
-						),
-						readu32(t2, lshift(readu8(w, 10), 2))
-					),
-					readu32(t3, lshift(readu8(w, 15), 2))
-				)
-			)
-			writeu32(
-				w,
-				20,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 244), readu32(t0, lshift(readu8(w, 4), 2))),
-							readu32(t1, lshift(readu8(w, 9), 2))
-						),
-						readu32(t2, lshift(readu8(w, 14), 2))
-					),
-					readu32(t3, lshift(readu8(w, 3), 2))
-				)
-			)
-			writeu32(
-				w,
-				24,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 248), readu32(t0, lshift(readu8(w, 8), 2))),
-							readu32(t1, lshift(readu8(w, 13), 2))
-						),
-						readu32(t2, lshift(readu8(w, 2), 2))
-					),
-					readu32(t3, lshift(readu8(w, 7), 2))
-				)
-			)
-			writeu32(
-				w,
-				28,
-				bxor(
-					bxor(
-						bxor(
-							bxor(readu32(w, 252), readu32(t0, lshift(readu8(w, 12), 2))),
-							readu32(t1, lshift(readu8(w, 1), 2))
-						),
-						readu32(t2, lshift(readu8(w, 6), 2))
-					),
-					readu32(t3, lshift(readu8(w, 11), 2))
-				)
-			)
-			writeu32(
-				output,
-				offset,
-				bxor(
-					bxor(readu32(input, offset), readu32(w, 256)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 16)), lshift(readu8(sbox, readu8(w, 21)), 8)),
-							lshift(readu8(sbox, readu8(w, 26)), 16)
-						),
-						lshift(readu8(sbox, readu8(w, 31)), 24)
+						readu32(t3, lshift(readu8(w, 31), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 4, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 4, 0)), readu32(w, 260)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 20)), lshift(readu8(sbox, readu8(w, 25)), 8)),
-							lshift(readu8(sbox, readu8(w, 30)), 16)
+				writeu32(
+					w,
+					4,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 228), readu32(t0, lshift(readu8(w, 20), 2))),
+								readu32(t1, lshift(readu8(w, 25), 2))
+							),
+							readu32(t2, lshift(readu8(w, 30), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 19)), 24)
+						readu32(t3, lshift(readu8(w, 19), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 8, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 8, 0)), readu32(w, 264)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 24)), lshift(readu8(sbox, readu8(w, 29)), 8)),
-							lshift(readu8(sbox, readu8(w, 18)), 16)
+				writeu32(
+					w,
+					8,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 232), readu32(t0, lshift(readu8(w, 24), 2))),
+								readu32(t1, lshift(readu8(w, 29), 2))
+							),
+							readu32(t2, lshift(readu8(w, 18), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 23)), 24)
+						readu32(t3, lshift(readu8(w, 23), 2))
 					)
 				)
-			)
-			writeu32(
-				output,
-				bor(offset + 12, 0),
-				bxor(
-					bxor(readu32(input, bor(offset + 12, 0)), readu32(w, 268)),
-					bor(
-						bor(
-							bor(readu8(sbox, readu8(w, 28)), lshift(readu8(sbox, readu8(w, 17)), 8)),
-							lshift(readu8(sbox, readu8(w, 22)), 16)
+				writeu32(
+					w,
+					12,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 236), readu32(t0, lshift(readu8(w, 28), 2))),
+								readu32(t1, lshift(readu8(w, 17), 2))
+							),
+							readu32(t2, lshift(readu8(w, 22), 2))
 						),
-						lshift(readu8(sbox, readu8(w, 27)), 24)
+						readu32(t3, lshift(readu8(w, 27), 2))
 					)
 				)
-			)
+				writeu32(
+					w,
+					16,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 240), readu32(t0, lshift(readu8(w, 0), 2))),
+								readu32(t1, lshift(readu8(w, 5), 2))
+							),
+							readu32(t2, lshift(readu8(w, 10), 2))
+						),
+						readu32(t3, lshift(readu8(w, 15), 2))
+					)
+				)
+				writeu32(
+					w,
+					20,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 244), readu32(t0, lshift(readu8(w, 4), 2))),
+								readu32(t1, lshift(readu8(w, 9), 2))
+							),
+							readu32(t2, lshift(readu8(w, 14), 2))
+						),
+						readu32(t3, lshift(readu8(w, 3), 2))
+					)
+				)
+				writeu32(
+					w,
+					24,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 248), readu32(t0, lshift(readu8(w, 8), 2))),
+								readu32(t1, lshift(readu8(w, 13), 2))
+							),
+							readu32(t2, lshift(readu8(w, 2), 2))
+						),
+						readu32(t3, lshift(readu8(w, 7), 2))
+					)
+				)
+				writeu32(
+					w,
+					28,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 252), readu32(t0, lshift(readu8(w, 12), 2))),
+								readu32(t1, lshift(readu8(w, 1), 2))
+							),
+							readu32(t2, lshift(readu8(w, 6), 2))
+						),
+						readu32(t3, lshift(readu8(w, 11), 2))
+					)
+				)
+				writeu32(
+					output,
+					offset,
+					bxor(
+						bxor(readu32(input, offset), readu32(w, 256)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 16)), lshift(readu8(sbox, readu8(w, 21)), 8)),
+								lshift(readu8(sbox, readu8(w, 26)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 31)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 4, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 4, 0)), readu32(w, 260)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 20)), lshift(readu8(sbox, readu8(w, 25)), 8)),
+								lshift(readu8(sbox, readu8(w, 30)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 19)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 8, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 8, 0)), readu32(w, 264)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 24)), lshift(readu8(sbox, readu8(w, 29)), 8)),
+								lshift(readu8(sbox, readu8(w, 18)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 23)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 12, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 12, 0)), readu32(w, 268)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 28)), lshift(readu8(sbox, readu8(w, 17)), 8)),
+								lshift(readu8(sbox, readu8(w, 22)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 27)), 24)
+						)
+					)
+				)
+			elseif last == 160 then
+				writeu32(
+					output,
+					offset,
+					bxor(
+						bxor(readu32(input, offset), readu32(w, 192)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 16)), lshift(readu8(sbox, readu8(w, 21)), 8)),
+								lshift(readu8(sbox, readu8(w, 26)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 31)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 4, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 4, 0)), readu32(w, 196)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 20)), lshift(readu8(sbox, readu8(w, 25)), 8)),
+								lshift(readu8(sbox, readu8(w, 30)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 19)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 8, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 8, 0)), readu32(w, 200)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 24)), lshift(readu8(sbox, readu8(w, 29)), 8)),
+								lshift(readu8(sbox, readu8(w, 18)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 23)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 12, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 12, 0)), readu32(w, 204)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 28)), lshift(readu8(sbox, readu8(w, 17)), 8)),
+								lshift(readu8(sbox, readu8(w, 22)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 27)), 24)
+						)
+					)
+				)
+			else
+				writeu32(
+					w,
+					0,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 192), readu32(t0, lshift(readu8(w, 16), 2))),
+								readu32(t1, lshift(readu8(w, 21), 2))
+							),
+							readu32(t2, lshift(readu8(w, 26), 2))
+						),
+						readu32(t3, lshift(readu8(w, 31), 2))
+					)
+				)
+				writeu32(
+					w,
+					4,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 196), readu32(t0, lshift(readu8(w, 20), 2))),
+								readu32(t1, lshift(readu8(w, 25), 2))
+							),
+							readu32(t2, lshift(readu8(w, 30), 2))
+						),
+						readu32(t3, lshift(readu8(w, 19), 2))
+					)
+				)
+				writeu32(
+					w,
+					8,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 200), readu32(t0, lshift(readu8(w, 24), 2))),
+								readu32(t1, lshift(readu8(w, 29), 2))
+							),
+							readu32(t2, lshift(readu8(w, 18), 2))
+						),
+						readu32(t3, lshift(readu8(w, 23), 2))
+					)
+				)
+				writeu32(
+					w,
+					12,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 204), readu32(t0, lshift(readu8(w, 28), 2))),
+								readu32(t1, lshift(readu8(w, 17), 2))
+							),
+							readu32(t2, lshift(readu8(w, 22), 2))
+						),
+						readu32(t3, lshift(readu8(w, 27), 2))
+					)
+				)
+				writeu32(
+					w,
+					16,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 208), readu32(t0, lshift(readu8(w, 0), 2))),
+								readu32(t1, lshift(readu8(w, 5), 2))
+							),
+							readu32(t2, lshift(readu8(w, 10), 2))
+						),
+						readu32(t3, lshift(readu8(w, 15), 2))
+					)
+				)
+				writeu32(
+					w,
+					20,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 212), readu32(t0, lshift(readu8(w, 4), 2))),
+								readu32(t1, lshift(readu8(w, 9), 2))
+							),
+							readu32(t2, lshift(readu8(w, 14), 2))
+						),
+						readu32(t3, lshift(readu8(w, 3), 2))
+					)
+				)
+				writeu32(
+					w,
+					24,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 216), readu32(t0, lshift(readu8(w, 8), 2))),
+								readu32(t1, lshift(readu8(w, 13), 2))
+							),
+							readu32(t2, lshift(readu8(w, 2), 2))
+						),
+						readu32(t3, lshift(readu8(w, 7), 2))
+					)
+				)
+				writeu32(
+					w,
+					28,
+					bxor(
+						bxor(
+							bxor(
+								bxor(readu32(w, 220), readu32(t0, lshift(readu8(w, 12), 2))),
+								readu32(t1, lshift(readu8(w, 1), 2))
+							),
+							readu32(t2, lshift(readu8(w, 6), 2))
+						),
+						readu32(t3, lshift(readu8(w, 11), 2))
+					)
+				)
+				writeu32(
+					output,
+					offset,
+					bxor(
+						bxor(readu32(input, offset), readu32(w, 224)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 16)), lshift(readu8(sbox, readu8(w, 21)), 8)),
+								lshift(readu8(sbox, readu8(w, 26)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 31)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 4, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 4, 0)), readu32(w, 228)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 20)), lshift(readu8(sbox, readu8(w, 25)), 8)),
+								lshift(readu8(sbox, readu8(w, 30)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 19)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 8, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 8, 0)), readu32(w, 232)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 24)), lshift(readu8(sbox, readu8(w, 29)), 8)),
+								lshift(readu8(sbox, readu8(w, 18)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 23)), 24)
+						)
+					)
+				)
+				writeu32(
+					output,
+					bor(offset + 12, 0),
+					bxor(
+						bxor(readu32(input, bor(offset + 12, 0)), readu32(w, 236)),
+						bor(
+							bor(
+								bor(readu8(sbox, readu8(w, 28)), lshift(readu8(sbox, readu8(w, 17)), 8)),
+								lshift(readu8(sbox, readu8(w, 22)), 16)
+							),
+							lshift(readu8(sbox, readu8(w, 27)), 24)
+						)
+					)
+				)
+			end
 			offset = bor(offset + 16, 0)
 		end
 		block = pageEnd
@@ -2336,21 +1328,9 @@ local function xorBlocks(
 	blocks: number
 )
 	if useInterpreted then
-		if last == 224 then
-			xorBlocks256Interpreted(w, T0, T1, T2, T3, SBOX, nonce, counter, input, output, blocks)
-		elseif last == 160 then
-			xorBlocks128Interpreted(w, T0, T1, T2, T3, SBOX, nonce, counter, input, output, blocks)
-		else
-			xorBlocks192Interpreted(w, T0, T1, T2, T3, SBOX, nonce, counter, input, output, blocks)
-		end
+		xorBlocksInterpreted(w, last, T0, T1, T2, T3, SBOX, nonce, counter, input, output, blocks)
 	else
-		if last == 224 then
-			xorBlocks256(w, nonce, counter, input, output, blocks)
-		elseif last == 160 then
-			xorBlocks128(w, nonce, counter, input, output, blocks)
-		else
-			xorBlocks192(w, nonce, counter, input, output, blocks)
-		end
+		xorBlocksNative(w, last, nonce, counter, input, output, blocks)
 	end
 end
 
@@ -2491,117 +1471,33 @@ end
 local function buildByteGroupsLE(out: buffer, h0: number, h1: number, h2: number, h3: number)
 	local v0, v1, v2, v3 = h0, h1, h2, h3
 	for group = 0, 7 * 4096, 4096 do
-		local a0, a1, a2, a3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local b0, b1, b2, b3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local c0, c1, c2, c3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local d0, d1, d2, d3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local b8_0, b8_1, b8_2, b8_3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local b4_0, b4_1, b4_2, b4_3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local b2_0, b2_1, b2_2, b2_3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local b1_0, b1_1, b1_2, b1_3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
-		v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
-		local t0, t1, t2, t3 = bxor(b2_0, b1_0), bxor(b2_1, b1_1), bxor(b2_2, b1_2), bxor(b2_3, b1_3)
-		local u0, u1, u2, u3 = bxor(b8_0, b4_0), bxor(b8_1, b4_1), bxor(b8_2, b4_2), bxor(b8_3, b4_3)
 		writef64(out, group, 0)
-		writef64(out, group + 8, 0)
-		writeu32(out, group + 16, b1_0)
-		writeu32(out, group + 20, b1_1)
-		writeu32(out, group + 24, b1_2)
-		writeu32(out, group + 28, b1_3)
-		writeu32(out, group + 32, b2_0)
-		writeu32(out, group + 36, b2_1)
-		writeu32(out, group + 40, b2_2)
-		writeu32(out, group + 44, b2_3)
-		writeu32(out, group + 48, t0)
-		writeu32(out, group + 52, t1)
-		writeu32(out, group + 56, t2)
-		writeu32(out, group + 60, t3)
-		writeu32(out, group + 64, b4_0)
-		writeu32(out, group + 68, b4_1)
-		writeu32(out, group + 72, b4_2)
-		writeu32(out, group + 76, b4_3)
-		writeu32(out, group + 80, bxor(b4_0, b1_0))
-		writeu32(out, group + 84, bxor(b4_1, b1_1))
-		writeu32(out, group + 88, bxor(b4_2, b1_2))
-		writeu32(out, group + 92, bxor(b4_3, b1_3))
-		writeu32(out, group + 96, bxor(b4_0, b2_0))
-		writeu32(out, group + 100, bxor(b4_1, b2_1))
-		writeu32(out, group + 104, bxor(b4_2, b2_2))
-		writeu32(out, group + 108, bxor(b4_3, b2_3))
-		writeu32(out, group + 112, bxor(b4_0, t0))
-		writeu32(out, group + 116, bxor(b4_1, t1))
-		writeu32(out, group + 120, bxor(b4_2, t2))
-		writeu32(out, group + 124, bxor(b4_3, t3))
-		writeu32(out, group + 128, b8_0)
-		writeu32(out, group + 132, b8_1)
-		writeu32(out, group + 136, b8_2)
-		writeu32(out, group + 140, b8_3)
-		writeu32(out, group + 144, bxor(b8_0, b1_0))
-		writeu32(out, group + 148, bxor(b8_1, b1_1))
-		writeu32(out, group + 152, bxor(b8_2, b1_2))
-		writeu32(out, group + 156, bxor(b8_3, b1_3))
-		writeu32(out, group + 160, bxor(b8_0, b2_0))
-		writeu32(out, group + 164, bxor(b8_1, b2_1))
-		writeu32(out, group + 168, bxor(b8_2, b2_2))
-		writeu32(out, group + 172, bxor(b8_3, b2_3))
-		writeu32(out, group + 176, bxor(b8_0, t0))
-		writeu32(out, group + 180, bxor(b8_1, t1))
-		writeu32(out, group + 184, bxor(b8_2, t2))
-		writeu32(out, group + 188, bxor(b8_3, t3))
-		writeu32(out, group + 192, u0)
-		writeu32(out, group + 196, u1)
-		writeu32(out, group + 200, u2)
-		writeu32(out, group + 204, u3)
-		writeu32(out, group + 208, bxor(u0, b1_0))
-		writeu32(out, group + 212, bxor(u1, b1_1))
-		writeu32(out, group + 216, bxor(u2, b1_2))
-		writeu32(out, group + 220, bxor(u3, b1_3))
-		writeu32(out, group + 224, bxor(u0, b2_0))
-		writeu32(out, group + 228, bxor(u1, b2_1))
-		writeu32(out, group + 232, bxor(u2, b2_2))
-		writeu32(out, group + 236, bxor(u3, b2_3))
-		writeu32(out, group + 240, bxor(u0, t0))
-		writeu32(out, group + 244, bxor(u1, t1))
-		writeu32(out, group + 248, bxor(u2, t2))
-		writeu32(out, group + 252, bxor(u3, t3))
-		for j = 0, 240, 16 do
-			local src = bor(group + j, 0)
-			local dst = bor(src + 256, 0)
-			writeu32(out, dst, bxor(readu32(out, src), d0))
-			writeu32(out, bor(dst + 4, 0), bxor(readu32(out, bor(src + 4, 0)), d1))
-			writeu32(out, bor(dst + 8, 0), bxor(readu32(out, bor(src + 8, 0)), d2))
-			writeu32(out, bor(dst + 12, 0), bxor(readu32(out, bor(src + 12, 0)), d3))
+		writef64(out, bor(group + 8, 0), 0)
+		local span = 2048
+		for _ = 1, 8 do
+			local a0, a1, a2, a3 = byteswap(v0), byteswap(v1), byteswap(v2), byteswap(v3)
+			v0, v1, v2, v3 = mulX(v0, v1, v2, v3)
+			local dst = bor(group + span, 0)
+			writeu32(out, dst, a0)
+			writeu32(out, bor(dst + 4, 0), a1)
+			writeu32(out, bor(dst + 8, 0), a2)
+			writeu32(out, bor(dst + 12, 0), a3)
+			span = rshift(span, 1)
 		end
-		for j = 0, 496, 16 do
-			local src = bor(group + j, 0)
-			local dst = bor(src + 512, 0)
-			writeu32(out, dst, bxor(readu32(out, src), c0))
-			writeu32(out, bor(dst + 4, 0), bxor(readu32(out, bor(src + 4, 0)), c1))
-			writeu32(out, bor(dst + 8, 0), bxor(readu32(out, bor(src + 8, 0)), c2))
-			writeu32(out, bor(dst + 12, 0), bxor(readu32(out, bor(src + 12, 0)), c3))
-		end
-		for j = 0, 1008, 16 do
-			local src = bor(group + j, 0)
-			local dst = bor(src + 1024, 0)
-			writeu32(out, dst, bxor(readu32(out, src), b0))
-			writeu32(out, bor(dst + 4, 0), bxor(readu32(out, bor(src + 4, 0)), b1))
-			writeu32(out, bor(dst + 8, 0), bxor(readu32(out, bor(src + 8, 0)), b2))
-			writeu32(out, bor(dst + 12, 0), bxor(readu32(out, bor(src + 12, 0)), b3))
-		end
-		for j = 0, 2032, 16 do
-			local src = bor(group + j, 0)
-			local dst = bor(src + 2048, 0)
-			writeu32(out, dst, bxor(readu32(out, src), a0))
-			writeu32(out, bor(dst + 4, 0), bxor(readu32(out, bor(src + 4, 0)), a1))
-			writeu32(out, bor(dst + 8, 0), bxor(readu32(out, bor(src + 8, 0)), a2))
-			writeu32(out, bor(dst + 12, 0), bxor(readu32(out, bor(src + 12, 0)), a3))
+		local stride = 16
+		while stride <= 2048 do
+			local k = bor(group + stride, 0)
+			local a0, a1 = readu32(out, k), readu32(out, bor(k + 4, 0))
+			local a2, a3 = readu32(out, bor(k + 8, 0)), readu32(out, bor(k + 12, 0))
+			for j = 16, stride - 16, 16 do
+				local src = bor(group + j, 0)
+				local dst = bor(src + stride, 0)
+				writeu32(out, dst, bxor(readu32(out, src), a0))
+				writeu32(out, bor(dst + 4, 0), bxor(readu32(out, bor(src + 4, 0)), a1))
+				writeu32(out, bor(dst + 8, 0), bxor(readu32(out, bor(src + 8, 0)), a2))
+				writeu32(out, bor(dst + 12, 0), bxor(readu32(out, bor(src + 12, 0)), a3))
+			end
+			stride *= 2
 		end
 	end
 end
@@ -2609,11 +1505,11 @@ end
 -- BEGIN GENERATED: tools/gen_ghash.py (nibbles)
 local function absorbNibbles(p: buffer, data: buffer, offset: number, blocks: number)
 	local st = GHASH_ST
-	writeu32(st, 0, bxor(readu32(st, 0), readu32(data, offset)))
-	writeu32(st, 4, bxor(readu32(st, 4), readu32(data, bor(offset + 4, 0))))
-	writeu32(st, 8, bxor(readu32(st, 8), readu32(data, bor(offset + 8, 0))))
-	writeu32(st, 12, bxor(readu32(st, 12), readu32(data, bor(offset + 12, 0))))
-	for at = offset + BLOCK_SIZE, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+	for at = offset, offset + (blocks - 1) * BLOCK_SIZE, BLOCK_SIZE do
+		writeu32(st, 0, bxor(readu32(st, 0), readu32(data, at)))
+		writeu32(st, 4, bxor(readu32(st, 4), readu32(data, bor(at + 4, 0))))
+		writeu32(st, 8, bxor(readu32(st, 8), readu32(data, bor(at + 8, 0))))
+		writeu32(st, 12, bxor(readu32(st, 12), readu32(data, bor(at + 12, 0))))
 		local b = readu8(st, 0)
 		local e = band(b, 0xf0)
 		local z0 = readu32(p, e)
@@ -2786,187 +1682,11 @@ local function absorbNibbles(p: buffer, data: buffer, offset: number, blocks: nu
 		z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
 		z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
 		e = bor(lshift(band(b, 0x0f), 4), 7936)
-		writeu32(st, 0, bxor(bxor(z0, readu32(p, e)), readu32(data, at)))
-		writeu32(st, 4, bxor(bxor(z1, readu32(p, bor(e + 4, 0))), readu32(data, at + 4)))
-		writeu32(st, 8, bxor(bxor(z2, readu32(p, bor(e + 8, 0))), readu32(data, at + 8)))
-		writeu32(st, 12, bxor(bxor(z3, readu32(p, bor(e + 12, 0))), readu32(data, at + 12)))
+		writeu32(st, 0, bxor(z0, readu32(p, e)))
+		writeu32(st, 4, bxor(z1, readu32(p, bor(e + 4, 0))))
+		writeu32(st, 8, bxor(z2, readu32(p, bor(e + 8, 0))))
+		writeu32(st, 12, bxor(z3, readu32(p, bor(e + 12, 0))))
 	end
-	local b = readu8(st, 0)
-	local e = band(b, 0xf0)
-	local z0 = readu32(p, e)
-	local z1 = readu32(p, bor(e + 4, 0))
-	local z2 = readu32(p, bor(e + 8, 0))
-	local z3 = readu32(p, bor(e + 12, 0))
-	e = bor(lshift(band(b, 0x0f), 4), 256)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 1)
-	e = bor(band(b, 0xf0), 512)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 768)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 2)
-	e = bor(band(b, 0xf0), 1024)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 1280)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 3)
-	e = bor(band(b, 0xf0), 1536)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 1792)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 4)
-	e = bor(band(b, 0xf0), 2048)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 2304)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 5)
-	e = bor(band(b, 0xf0), 2560)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 2816)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 6)
-	e = bor(band(b, 0xf0), 3072)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 3328)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 7)
-	e = bor(band(b, 0xf0), 3584)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 3840)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 8)
-	e = bor(band(b, 0xf0), 4096)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 4352)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 9)
-	e = bor(band(b, 0xf0), 4608)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 4864)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 10)
-	e = bor(band(b, 0xf0), 5120)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 5376)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 11)
-	e = bor(band(b, 0xf0), 5632)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 5888)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 12)
-	e = bor(band(b, 0xf0), 6144)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 6400)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 13)
-	e = bor(band(b, 0xf0), 6656)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 6912)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 14)
-	e = bor(band(b, 0xf0), 7168)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 7424)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	b = readu8(st, 15)
-	e = bor(band(b, 0xf0), 7680)
-	z0 = bxor(z0, readu32(p, e))
-	z1 = bxor(z1, readu32(p, bor(e + 4, 0)))
-	z2 = bxor(z2, readu32(p, bor(e + 8, 0)))
-	z3 = bxor(z3, readu32(p, bor(e + 12, 0)))
-	e = bor(lshift(band(b, 0x0f), 4), 7936)
-	writeu32(st, 0, bxor(z0, readu32(p, e)))
-	writeu32(st, 4, bxor(z1, readu32(p, bor(e + 4, 0))))
-	writeu32(st, 8, bxor(z2, readu32(p, bor(e + 8, 0))))
-	writeu32(st, 12, bxor(z3, readu32(p, bor(e + 12, 0))))
 end
 -- END GENERATED: tools/gen_ghash.py (nibbles)
 
@@ -3529,8 +2249,9 @@ local function seal(key: buffer, nonce: buffer, plaintext: buffer, aad: buffer):
 	return sealed
 end
 
--- Returns the plaintext, or nil if `sealed` is not authentic. Nothing is
--- decrypted until the tag has been verified.
+-- Returns the plaintext, or nil if `sealed` is not authentic. The output buffer is allocated
+-- before any key material is staged so an out-of-memory error leaves scratch clean; on
+-- rejection it is never written and is dropped unreturned (all zero).
 local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): buffer?
 	local length = buffer.len(sealed) - TAG_SIZE
 	if length < 0 then
@@ -3539,6 +2260,7 @@ local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): bu
 	if not pickedKernel then
 		chooseKernel()
 	end
+	local plaintext = buffer.create(length)
 	local w = W_SCRATCH
 	local last = expandKey(key)
 	local tag = TAG_SCRATCH
@@ -3553,13 +2275,11 @@ local function open(key: buffer, nonce: buffer, sealed: buffer, aad: buffer): bu
 	writef64(tag, 0, 0)
 	writef64(tag, 8, 0)
 
-	local plaintext = nil
 	if difference == 0 then
-		plaintext = buffer.create(length)
 		xorStream(w, last, nonce, sealed, plaintext, length)
 	end
 	buffer.fill(w, 32, 0, last + 16)
-	return plaintext
+	return if difference == 0 then plaintext else nil
 end
 
 -- Only for the specs: forces "native" or "interpreted", or with nil picks again on next use.
