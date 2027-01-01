@@ -31,7 +31,7 @@ do
 			end
 		end,
 	}
-	local exposed = string.gsub(src, "settle = settle,", "rejNttPoly = rejNttPoly,")
+	local exposed = string.gsub(src, "settle = settle,", "rejNttPoly = rejNttPoly, rejNttPoly32 = rejNttPoly32,")
 	local kernel = luau.load(exposed, {
 		environment = {
 			require = function(name: string): any
@@ -39,19 +39,22 @@ do
 			end,
 		},
 	})()
-	for _, stride in { 8, 128, 240, 448 } do
+	for _, config in { { 8, 8 }, { 8, 128 }, { 8, 240 }, { 8, 448 }, { 4, 4 }, { 4, 64 }, { 4, 120 }, { 4, 224 } } do
+		local width, stride = config[1], config[2]
+		local sample = if width == 8 then kernel.rejNttPoly else kernel.rejNttPoly32
+		local read = if width == 8 then buffer.readf64 else buffer.readf32
 		for tail = 0, 7 do
 			skip = 56 + tail
 			local f = buffer.create(8 + 263 * stride + 8)
 			buffer.fill(f, 0, 0xa5)
-			kernel.rejNttPoly(f, stride, 1, 2, stride)
+			sample(f, stride, 1, 2, stride)
 			assert(consumed == 336)
 			for i = 0, 255 do
-				assert(buffer.readf64(f, stride * (1 + i)) == i)
+				assert(read(f, stride * (1 + i)) == i)
 			end
-			for at = 0, buffer.len(f) - 8, 8 do
-				if at == 0 or at % stride ~= 0 or at > 263 * stride then
-					assert(buffer.readu32(f, at) == 0xa5a5a5a5 and buffer.readu32(f, at + 4) == 0xa5a5a5a5)
+			for at = 0, buffer.len(f) - 4, 4 do
+				if at < stride or at % stride >= width or at >= 263 * stride + width then
+					assert(buffer.readu32(f, at) == 0xa5a5a5a5)
 				end
 			end
 			cases += 1
