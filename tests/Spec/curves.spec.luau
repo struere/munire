@@ -5,13 +5,24 @@ local Munire = require("../../src")
 local hex = Munire.encoding.hex
 local unhex = Munire.encoding.unhex
 local E = Munire.ed25519
+local Ed = require("../../src/Ed25519")
 local X = Munire.x25519
 
--- Exercise the same fixtures through both public entry points.
+-- Exercise the same fixtures through both public entry points. A prepared key checks
+-- signatures as `verify` does until one verifies, then builds its comb on the next call, so
+-- test a fresh verifier and one marked as having verified a signature.
 local function verifyBoth(pk: buffer, message: Munire.Bytes, signature: buffer): boolean
 	local expected = E.verify(pk, message, signature)
 	local verify = E.prepare(pk)
 	assert((verify ~= nil and verify(message, signature)) == expected, "prepared verification disagrees")
+	local prepared = Ed.prepare(pk)
+	if prepared then
+		prepared.verified = true
+		local data = if type(message) == "string" then buffer.fromstring(message) else message
+		assert(Ed.verifyPrepared(prepared, data, signature) == expected, "prepared comb disagrees")
+		-- A malformed signature is rejected before the comb is needed, and a valid one uses it.
+		assert(prepared.comb ~= nil or not expected)
+	end
 	return expected
 end
 
@@ -205,14 +216,18 @@ do
 		assert(not verifyBoth(pk1, empty, buffer.create(len)), `Ed25519 reject signature len={len}`)
 	end
 
-	-- Every single-bit flip in R and S of RFC 8032 TEST 1 signature
+	-- Every single-bit flip in R and S of RFC 8032 TEST 1 signature, through a verifier that
+	-- has not verified a signature and one that has built its comb.
 	local prepared = assert(E.prepare(pk1))
+	local combed = assert(E.prepare(pk1))
+	assert(combed(empty, sig1) and combed(empty, sig1))
 	for byteIdx = 0, 63 do
 		for bitIdx = 0, 7 do
 			local flipped = clone(sig1)
 			buffer.writeu8(flipped, byteIdx, bit32.bxor(buffer.readu8(flipped, byteIdx), bit32.lshift(1, bitIdx)))
 			local part = if byteIdx < 32 then "R" else "S"
 			assert(not prepared(empty, flipped))
+			assert(not combed(empty, flipped))
 			assert(not E.verify(pk1, empty, flipped), `Ed25519 reject bit flip in {part} byte={byteIdx} bit={bitIdx}`)
 		end
 	end

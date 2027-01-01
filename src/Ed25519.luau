@@ -1274,6 +1274,20 @@ local function isIdentityEncoding(bytes: buffer): boolean
 	return true
 end
 
+-- Whether d S B = d R + c A, for the split k = c / d of the challenge. `point` is the decoded
+-- public key, of order exactly L, and `r` the decoded commitment.
+local function checkSplit(
+	public: buffer,
+	message: buffer,
+	commitment: buffer,
+	response: buffer,
+	point: Edwards.Point,
+	r: Edwards.Point
+): boolean
+	local c, cNegative, d = Split.split(hashToScalar(join(commitment, public), message))
+	return Edwards.checkSplit(multiplyAdd(d, response, ZERO), c, cNegative, d, point, r)
+end
+
 -- Checks a signature. A key or signature of the wrong length yields false.
 --
 -- Stricter than RFC 8032 requires: the public key A and commitment R must be canonical
@@ -1296,12 +1310,12 @@ local function verify(public: buffer, message: buffer, signature: buffer): boole
 	if not r or not Edwards.inPrimeOrderSubgroup(point) then
 		return false
 	end
-	local c, cNegative, d = Split.split(hashToScalar(join(commitment, public), message))
-	return Edwards.checkSplit(multiplyAdd(d, response, ZERO), c, cNegative, d, point, r)
+	return checkSplit(public, message, commitment, response, point, r)
 end
 
--- A public key checked once, with the comb that speeds up its multiples.
-export type Prepared = { public: buffer, comb: buffer }
+-- A public key checked once. Until a signature verifies under it, `point` holds the decoded
+-- key. The next verification replaces it with the comb that speeds up its multiples.
+export type Prepared = { public: buffer, point: Edwards.Point?, comb: buffer?, verified: boolean }
 
 -- Returns nil unless `public` is a canonical encoding of a point of order exactly L.
 local function prepare(public: buffer): Prepared?
@@ -1314,7 +1328,7 @@ local function prepare(public: buffer): Prepared?
 	end
 	local copy = buffer.create(KEY_SIZE)
 	buffer.copy(copy, 0, public)
-	return { public = copy, comb = Edwards.buildComb(point) }
+	return { public = copy, point = point, comb = nil, verified = false }
 end
 
 -- The same check as `verify`, with a prepared key.
@@ -1326,8 +1340,28 @@ local function verifyPrepared(prepared: Prepared, message: buffer, signature: bu
 	if not isReducedScalar(response) then
 		return false
 	end
+	local comb = prepared.comb
+	if not comb then
+		local point = prepared.point :: Edwards.Point
+		if not prepared.verified then
+			-- As `verify` does, once the key is known to be valid.
+			if isIdentityEncoding(commitment) then
+				return false
+			end
+			local r = Edwards.decode(commitment)
+			if not r or not checkSplit(prepared.public, message, commitment, response, point, r) then
+				return false
+			end
+			prepared.verified = true
+			return true
+		end
+		-- Assigned only once complete, so an interrupted build is simply repeated.
+		comb = Edwards.buildComb(point)
+		prepared.comb = comb
+		prepared.point = nil
+	end
 	local challenge = hashToScalar(join(commitment, prepared.public), message)
-	return matchesCommitment(Edwards.subtractMultipleWithComb(response, challenge, prepared.comb), commitment)
+	return matchesCommitment(Edwards.subtractMultipleWithComb(response, challenge, comb :: buffer), commitment)
 end
 
 return table.freeze({

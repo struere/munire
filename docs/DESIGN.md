@@ -654,19 +654,24 @@ reciprocity step is approximate, but it only affects the step count, never the r
 both against independent multiplication by the order and `Field.powRoot`.
 Testing does not prove equivalence of the 2-isogeny criterion for all inputs.
 
-A prepared verifier closes over an owned copy of the encoded key and four tables of
-128 packed affine points each. The module builds the matching base table on first
-use. Each call uses a private workspace and eight rounds. Only the public response
+A prepared verifier closes over an owned copy of the encoded key and its decoded point,
+checked as `verify` checks a key. Until a signature verifies, each call runs the one-shot
+check below on that point, so a key used once costs one verification and a failed
+signature builds nothing. The next call replaces the point with four tables of 128 packed
+affine points each, and the module builds the matching base table on first use. Each table
+is stored only once complete, so a call stopped while building leaves the verifier as it
+was. Each comb call uses a private workspace and eight rounds. Only the public response
 and the challenge index these tables. Signing and key generation scan all entries.
 Reduced scalars are below L, so adding L to an even scalar cannot overflow 256 bits.
 
-Both paths require a reduced response. The prepared path compares the canonical
+Both paths require a reduced response. The comb path compares the canonical
 encoding of S B - k A with the entire supplied commitment. That point belongs to
 the prime-order subgroup by construction. Rejecting the identity then enforces
 exact prime order for the commitment without decoding it separately.
 
-One-shot verification decodes R instead, rejecting non-canonical and off-curve
-encodings and the identity encoding, as the comparison would. With A of order L,
+One-shot verification, and a prepared key before its tables exist, decode R instead,
+rejecting non-canonical and off-curve encodings and the identity encoding, as the
+comparison would. With A of order L,
 write R = R' + τ, where R' has order dividing L and τ order dividing 8. Then
 d (S B - k A - R) is the identity exactly when d (S B - k A - R') and d τ both are.
 The first holds exactly when S B - k A = R', because d is a unit modulo L. The

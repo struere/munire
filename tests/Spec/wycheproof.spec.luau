@@ -7,6 +7,7 @@
 -- tests/Spec/vectors/wycheproof/PROVENANCE.md.
 
 local Munire = require("../../src")
+local EdInternal = require("../../src/Ed25519")
 local hex = Munire.encoding.hex
 local unhex = Munire.encoding.unhex
 
@@ -57,12 +58,23 @@ do
 	for _, g in groups do
 		local pk = unhex(g.pk)
 		local prepared = Munire.ed25519.prepare(pk)
+		-- A prepared key checks signatures as verify() does until one verifies, and uses its
+		-- comb from the next call. Cover both paths on every vector: a fresh verifier takes the
+		-- first, and a verifier marked as having verified a signature takes the second.
+		local combed = EdInternal.prepare(pk)
+		if combed then
+			combed.verified = true
+		end
 		for _, tc in g.tests do
 			local msg = unhex(tc.msg)
 			local sig = unhex(tc.sig)
 			local ok = Munire.ed25519.verify(pk, msg, sig)
 			local okPrep = prepared ~= nil and prepared(msg, sig)
 			assert(ok == okPrep, `ed25519 tcId={tc.id}: prepare() disagrees with verify()`)
+			local fresh = Munire.ed25519.prepare(pk)
+			assert(ok == (fresh ~= nil and fresh(msg, sig)), `ed25519 tcId={tc.id}: first prepared call disagrees`)
+			local okComb = combed ~= nil and EdInternal.verifyPrepared(combed, msg, sig)
+			assert(ok == okComb, `ed25519 tcId={tc.id}: prepared comb disagrees with verify()`)
 			if tc.r == "valid" then
 				assert(ok, `ed25519 tcId={tc.id}: expected valid (${tc.f})`)
 				t.valid += 1

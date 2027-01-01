@@ -538,11 +538,15 @@ local function checkPair(key: buffer, first: string, sig1: buffer, second: strin
 end
 ```
 
-Preparation is expensive. Each live verifier retains a 72 KiB table and 32 bytes of public
-key data plus runtime overhead. The first prepared verification builds another 72 KiB
-table shared by the module. Release the function to let the collector reclaim its key
-and table. Bound any collection of verifiers yourself. For occasional messages, use
-`verify`. See the [measurements](../benchmarks/PASS9.md#prepared-keys) for setup and reuse costs.
+Preparing decodes and checks the key, and a verifier checks signatures as `verify` does
+until one verifies. The call after that builds a 72 KiB table for the key and takes about
+as long as eight verifications. The first such call in the module also builds another
+72 KiB table shared by the module, taking twice as long again. Later calls take about a
+third of a verification as native code, and two fifths interpreted. Until its table is built, a verifier retains
+32 bytes of public key data and the decoded point, about 1 KiB with runtime overhead.
+Release the function to let the collector reclaim its key and table. Bound any collection
+of verifiers yourself. For occasional messages, use `verify`. See the
+[measurements](../benchmarks/PASS9.md#prepared-keys) for setup and reuse costs.
 
 This is pure Ed25519, without the prehash (`Ed25519ph`) or context (`Ed25519ctx`) variants. Verification is stricter than some libraries: the public key and `R` must be canonical, non-identity points of prime order, `S` must be reduced, and the check is cofactorless.
 
