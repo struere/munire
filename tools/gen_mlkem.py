@@ -280,17 +280,29 @@ def compress(d: int):
     # The centered inverse output receives eta2 noise and, in v, a message bit.
     check(HALF + 2 + (1665 if d in (4, 5) else 0), REDUCE_LIMIT >> d, "compression input")
     count, words = packed_group(d)
+    if count == 8:
+        count, words = 16, [(0, 32), (32, 32)]
     mask = (1 << d) - 1
-    yield f"-- Compress_{d}, then ByteEncode_{d}, for one polynomial. Inputs below 2^{50 - d} in magnitude."
-    yield f"local function compress{d}(out: buffer, at: number, f: buffer, base: number)"
+    message = d in (4, 5)
+    added = "eta = 2 noise from the SHAKE256 state" + (" and Decompress_1 of the message" if message else "")
+    yield f"-- Adds {added}, then Compress_{d}"
+    yield f"-- and ByteEncode_{d}, for one polynomial. Sums below 2^{50 - d} in magnitude. f is only read."
+    yield f"local function compressNoise{d}(out: buffer, at: number, f: buffer, base: number, state: buffer{', message: buffer' if message else ''})"
     yield f"for g = 0, {256 // count - 1} do"
     yield f"local j, o = base + g * {count * 8}, at + g * {count * d // 8}"
+    yield from noise2_fields("g", "g * 4")
+    if message:
+        yield "local bits = readu16(message, g * 2)"
     for start, width in words:
         terms = []
         for i in range(start // d, (start + width - 1) // d + 1):
             shift = i * d - start
             if shift >= 0:
-                yield f"local c{i} = band(readf64(f, j + {8 * i}) * COMPRESS{d} + ROUND - ROUND, {mask})"
+                value = f"readf64(f, j + {8 * i}) + {noise2_field(i)} - 2"
+                if message:
+                    value += f" + band(rshift(bits, {i}), 1) * 1665"
+                yield f"local x{i} = {value}"
+                yield f"local c{i} = band(x{i} * COMPRESS{d} + ROUND - ROUND, {mask})"
             if shift < 0:
                 terms.append(f"rshift(c{i}, {-shift})")
             elif shift > 0:
@@ -351,6 +363,46 @@ def multiply_add():
     yield "end"
 
 
+def prepared_matrix_products():
+    # Regroup exact integer products: sum a0*b0 and a1*b1 separately,
+    # then apply the root to the second sum. The odd output is the sum
+    # of the cross terms. These bounds cover every partial sum.
+    check(4 * 4095 * HALF * (1 + max(map(abs, GAMMAS))), INTT_INPUT, "prepared matrix product")
+    for k in (2, 3, 4):
+        assert 7 * 2 * k * k <= k * 512  # All matrix spill fits in t.
+        yield f"-- The {k} rows and public-vector dot product for each coefficient pair."
+        yield f"local function preparedMatrix{k}(f: buffer, out: number, key: buffer)"
+        yield "local gammas = GAMMAS"
+        yield "for i = 0, 127 do"
+        yield f"local a, b, t = i * {4 * k * k}, i * 16, i * 4"
+        yield "local gamma = readf64(gammas, band(i * 4, 504)) * (1 - 2 * band(i, 1))"
+        for j in range(k):
+            yield f"local b{j}0, b{j}1 = readf64(f, b + {2048 * j}), readf64(f, b + {2048 * j + 8})"
+        for row in range(k + 1):
+            yield "do"
+            for j in range(k):
+                if row == k:
+                    base = k * k * 512 + j * 512
+                    even, odd = f"t + {base}", f"t + {base + 2}"
+                else:
+                    base = 2 * (row * k + j)
+                    even, odd = f"a + {base}", f"a + {base + 2 * k * k}"
+                a0, a1 = f"a{j}0", f"a{j}1"
+                yield f"local {a0}, {a1} = readu16(key, {even}), readu16(key, {odd})"
+                terms = (f"{a0} * b{j}0", f"{a1} * b{j}1", f"{a0} * b{j}1 + {a1} * b{j}0")
+                if j == 0:
+                    yield "local even, cross, odd = " + ", ".join(terms)
+                else:
+                    for name, term in zip(("even", "cross", "odd"), terms):
+                        yield f"{name} += {term}"
+            yield f"writef64(f, out + b + {2048 * row}, even + cross * gamma)"
+            yield f"writef64(f, out + b + {2048 * row + 8}, odd)"
+            yield "end"
+        yield "end"
+        yield "end"
+        yield ""
+
+
 def encode12(secret: bool):
     # A secret polynomial came straight from ntt and is already centered. The public
     # polynomial also includes the sum of up to four products (see multiplyAdd).
@@ -391,16 +443,6 @@ def decode12():
 
 
 def message():
-    yield "-- Add Decompress_1(ByteDecode_1(m)) to f, 1665 for each set bit."
-    yield "local function addMessage(f: buffer, base: number, m: buffer)"
-    yield "for i = 0, 31 do"
-    yield "local byte, j = readu8(m, i), base + i * 64"
-    for bit in range(8):
-        term = "byte" if not bit else f"rshift(byte, {bit})"
-        yield f"writef64(f, j + {bit * 8}, readf64(f, j + {bit * 8}) + band({term}, 1) * 1665)"
-    yield "end"
-    yield "end"
-    yield ""
     # Subtract the inverse-transform output directly when compressing the message.
     check(Q + HALF, REDUCE_LIMIT // 2, "Compress_1 input")
     yield "-- ByteEncode_1(Compress_1(v - product)), with no intermediate polynomial."
@@ -424,10 +466,26 @@ _keccak = (Path(__file__).resolve().parent / "gen_keccak.py").read_text(encoding
 assert re.search(r"^INVERT = \{1, 2, 8, 12, 17, 20\}$", _keccak, re.M), "INVERT changed in gen_keccak.py"
 
 
-def lane_mask(lanes) -> str:
+def lane_mask(lanes, lane: str) -> str:
     # All ones when bit `lane` of the constant is set, else zero, by shifts alone.
     bits = sum(1 << i for i, lane in enumerate(lanes) if lane in COMPLEMENTED)
-    return f"arshift(lshift(0x{bits:x}, 31 - lane), 31)"
+    return f"arshift(lshift(0x{bits:x}, 31 - {lane}), 31)"
+
+
+def noise2_fields(lane: str, byte_offset: str):
+    yield f"local n = {byte_offset}"
+    yield f"local mask = {lane_mask(range(16), lane)}"
+    yield "local x, y = bxor(readu32(state, n), mask), bxor(readu32(state, n + 100), mask)"
+    yield "local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)"
+    yield "local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)"
+    yield "local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)"
+    yield "local b = bor(bor(band(rshift(p, 2), 0x33333333) + 0x22222222, 0) - band(rshift(m, 2), 0x33333333), 0)"
+
+
+def noise2_field(i: int) -> str:
+    word, shift = "ab"[i % 2], i // 2 * 4
+    field = f"rshift({word}, {shift})" if shift else word
+    return field if shift == 28 else f"band({field}, 7)"
 
 
 def noise():
@@ -436,31 +494,18 @@ def noise():
     # fields from 0 to 4, so nothing carries or borrows.
     fields = {(a + b) + 2 - (c + d) for a in (0, 1) for b in (0, 1) for c in (0, 1) for d in (0, 1)}
     assert (min(fields), max(fields)) == (0, 4)
-    for add in (False, True):
-        if add:
-            yield "-- The same, added to the coefficients of f."
-        else:
-            yield "-- Algorithm 8, SamplePolyCBD, for eta = 2, straight from the state that squeezes PRF(s, n)."
-            yield "-- The state keeps even and odd bits apart, and each coefficient is a sum of such pairs less"
-            yield "-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout."
-        yield f"local function {'addNoise2' if add else 'noise2'}(f: buffer, base: number, state: buffer)"
-        yield "for lane = 0, 15 do"
-        yield "local o, j = lane * 4, base + lane * 128"
-        yield f"local mask = {lane_mask(range(16))}"
-        yield "local x, y = bxor(readu32(state, o), mask), bxor(readu32(state, o + 100), mask)"
-        yield "local p = bor(band(x, 0x55555555) + band(y, 0x55555555), 0)"
-        yield "local m = bor(band(rshift(x, 1), 0x55555555) + band(rshift(y, 1), 0x55555555), 0)"
-        yield "local a = bor(bor(band(p, 0x33333333) + 0x22222222, 0) - band(m, 0x33333333), 0)"
-        yield "local b = bor(bor(band(rshift(p, 2), 0x33333333) + 0x22222222, 0) - band(rshift(m, 2), 0x33333333), 0)"
-        for i in range(16):
-            word, shift = "ab"[i % 2], i // 2 * 4
-            field = f"rshift({word}, {shift})" if shift else word
-            field = field if shift == 28 else f"band({field}, 7)"
-            slot = f"j + {8 * i}" if i else "j"
-            yield f"writef64(f, {slot}, {f'readf64(f, {slot}) + ' if add else ''}{field} - 2)"
-        yield "end"
-        yield "end"
-        yield ""
+    yield "-- Algorithm 8, SamplePolyCBD, for eta = 2, straight from the state that squeezes PRF(s, n)."
+    yield "-- The state keeps even and odd bits apart, and each coefficient is a sum of such pairs less"
+    yield "-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout."
+    yield "local function noise2(f: buffer, base: number, state: buffer)"
+    yield "for lane = 0, 15 do"
+    yield "local j = base + lane * 128"
+    yield from noise2_fields("lane", "lane * 4")
+    for i in range(16):
+        yield f"writef64(f, {f'j + {8 * i}' if i else 'j'}, {noise2_field(i)} - 2)"
+    yield "end"
+    yield "end"
+    yield ""
 
     # eta = 3. Coefficient i is b0 + b1 + b2 - b3 - b4 - b5 plus 3 while in its field, where
     # the even bits b0, b2 and b4 are at 3i, 3i + 1 and 3i + 2 of the even words, and the odd
@@ -511,6 +556,7 @@ def generate():
     yield ""
     yield from multiply_add()
     yield ""
+    yield from prepared_matrix_products()
     yield from encode12(True)
     yield ""
     yield from encode12(False)

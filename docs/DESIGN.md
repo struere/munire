@@ -643,8 +643,10 @@ lane, from 0 to 4, without a carry between fields. For eta = 3, three lanes give
 coefficients in 3-bit fields from 0 to 6. The masks and shifts are the same for every seed,
 and so are the offsets. The polynomials written this way replace what was in the workspace,
 so nothing is cleared for them first.
-`tools/tests/mlkem-sampling.spec.luau` checks all three kernels against Algorithm 8 on the
-bytes that `sponge` gives.
+The noise of e1 and e2 never becomes a polynomial either: the packing kernels add it, and for v
+the message bit, to each coefficient as they compress it.
+`tools/tests/mlkem-sampling.spec.luau` checks every noise and packing kernel against Algorithm 8
+on the bytes that `sponge` gives.
 
 The matrix sampler checks for completion after each group. A group starts with at most
 255 accepted values, so its final write can reach slot 262. Reserving 263 slots
@@ -655,7 +657,7 @@ a prepared key (below).
 This saves 1,522 bytes per workspace compared with a 2,048-byte temporary.
 
 **Workspace.** As in [ML-DSA](#signing-workspace-and-hints), the polynomials of an operation
-share one buffer of 6.5 to 10.5 KiB that only a weak table holds between calls. The rules are the
+share one buffer of 6.5 to 10.5 KiB, or up to 18.5 KiB with a prepared key, that only a weak table holds between calls. The rules are the
 same: allocate and check first, never rely on zeros, clear it before returning. Reusing it
 made native operations 2.5 to 4% faster than making one for each call.
 
@@ -682,7 +684,7 @@ G, H and J write their output where it is used, so key material makes no extra c
 checks both after every operation, on every parameter set, interleaved, with each Keccak
 kernel. It also makes each allocation of an operation fail in turn, after which nothing may be
 left either, and runs each operation with junk in all scratch, as a script timeout could leave
-it, after which the results must be right. Its mutation check blanks each of the 35 wipes in
+it, after which the results must be right. Its mutation check blanks each of the 33 wipes in
 turn and requires the check to fail. `tools/tests/sha3-cleanup.spec.luau` does the same for the
 64 wipes inside `Sha3`.
 
@@ -696,13 +698,14 @@ Munire expands the matrix in every operation unless the caller prepares the publ
 
 **Prepared public keys.** Expanding the matrix is about half of an encapsulation. `prepare`
 checks the key and does that work once, into one buffer of (k² + k) · 512 + 32 bytes. It holds
-the k² matrix entries in the order encryption reads them, the k decoded coefficient vectors
-of t, all as the 16-bit values `multiplyAdd` takes, and then H(ek). Each sampled entry may
-write 14 bytes past its slot, into the next one, which is written after it. The last entry's
-spill lands in the first slot of t, decoded after it. Encryption takes the buffer in place of
-the key, and gives the same results byte for byte. Everything in the buffer is computed from
-the public key alone, so keeping it keeps no secret, and it is never wiped. Encapsulation
-still draws m, derives K and r, and clears its scratch as before. The cleanup harness accepts
+the transpose of A by coefficient, then the k decoded polynomials of t, all in 16-bit slots,
+then H(ek). Up to seven extra coefficient planes from the sampler fit in the region where
+t is written afterwards. Prepared encapsulation loads each pair of transformed r coefficients
+once and uses it across every matrix row and in the dot product with t. It sums the two
+even terms separately so that the root multiplies the second sum once per pair. Each product
+is written in full before its inverse transform. The rest is the code of plain
+encapsulation. The buffer of (2k + 1) double polynomials and its
+sampling scratch are cleared before return. The cleanup harness accepts
 exactly one kept buffer of that size from `prepare`, and the vector specs run every
 deterministic encapsulation through a prepared key as well. Decapsulation has no prepared
 form: its matrix comes from the public key inside the secret key, and a prepared object would
@@ -911,8 +914,10 @@ public loop index, whose word a branch on that index chooses. It is still zero t
 to it is enough, and nothing is added when a position swaps with itself. Verification has only
 public data, so it stops hashing at the last position it needs and indexes directly.
 Verification validates all hint delimiters, positions and padding before reading
-the sparse list directly. Only hinted positions need the sign of the low part, which is
-that of the value `decompose` leaves.
+the sparse list directly. Only hinted positions need the low part, so verification packs the
+high parts alone and works out the low part where there is a hint. `tools/tests/mldsa-hints.spec.luau`
+compares the hinted high parts it hashes with Algorithms 36 and 40 on both sides of every
+rounding boundary, since a wrong one would only ever show as a rejected signature.
 
 ### Prepared public keys
 
@@ -925,15 +930,15 @@ value as one, 1,024 bytes a polynomial, (k · l + k) · 1,024 + 64 bytes in all:
 same double that was stored. The ML-DSA spec reads every stored value back and checks that it
 is an integer in its range.
 
-`preparedRow` computes a whole row of A · NTT(z) − NTT(c) · NTT(t1 · 2^d) in one pass. It
-uses the same terms as the unprepared path, which adds the products one at a time and then
-subtracts. Each matrix product is below 2^23 · 2^22 = 2^45, so seven of them and the
-challenge term stay below 2^48. Every partial sum is an exact integer below 2^53, so the
-order of the additions cannot change the result. The row then goes to `intt` unchanged.
-Verification with a prepared key still samples the challenge, but skips matrix sampling,
-t1 transforms and the public key hash. On an Apple M1 that made ML-DSA-65 verification about six times as fast interpreted and
-four times native, and on the i7-12700F 6.5 and 4.2 times. Signing has no prepared form, since its object would hold the secret key.
-Every value in the buffer comes from the public key, so it is kept, not wiped.
+The sampler writes the matrix straight into the prepared buffer, in coefficient order.
+Up to seven extra coefficient planes fit in the region overwritten by t1. Each
+`preparedMatrix` step loads one coefficient of the transformed challenge and of each z
+polynomial, then computes that coefficient of A · NTT(z) − NTT(c) · NTT(t1 · 2^d) in every
+row. Each matrix product is below 2^23 · 2^22 = 2^45, so seven of them and the challenge term
+stay below 2^48. All sums are exact. The rows go to `intt` before verification packs the
+high parts. It computes the sign of the low part only for the coefficients named by the
+signature's validated hints. The prepared buffer holds only data from the public key, so it
+is kept, not wiped. Signing has no prepared form, since its object would hold the secret key.
 
 ### Signing workspace and hints
 

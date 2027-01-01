@@ -438,9 +438,15 @@ def pack(d: int):
     yield "end"
 
 
-def unpack(d: int):
-    yield f"-- BitUnpack of 256 values of {d} bits into offset + scale * value (Algorithms 18 and 19)."
-    yield f"local function unpack{d}(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)"
+def unpack(d: int, checked: bool = False):
+    if checked:
+        assert d in (18, 20)
+        yield f"-- BitUnpack of one z polynomial with {d}-bit fields, checking its infinity norm as it is written."
+        yield f"local function unpackZ{d}(f: buffer, base: number, data: buffer, at: number, top: number): number"
+        yield "local bad = 0"
+    else:
+        yield f"-- BitUnpack of 256 values of {d} bits into offset + scale * value (Algorithms 18 and 19)."
+        yield f"local function unpack{d}(f: buffer, base: number, data: buffer, at: number, offset: number, scale: number)"
     yield "for g = 0, 31 do"
     yield f"local j, o = base + g * 64, at + g * {d}"
     mask = (1 << d) - 1
@@ -461,8 +467,16 @@ def unpack(d: int):
         value = f"x{word - 1}" if shift == 0 else f"rshift(x{word - 1}, {shift})"
         if shift + d < 32:
             value = f"band({value}, {mask})"
-        yield f"writef64(f, j + {8 * i}, offset + scale * {value})"
+        if checked:
+            yield f"local c{i} = {1 << (d - 1)} - {value}"
+            yield f"writef64(f, j + {8 * i}, c{i})"
+        else:
+            yield f"writef64(f, j + {8 * i}, offset + scale * {value})"
+    if checked:
+        yield "bad = bor(bad, " + ", ".join(f"top - math.abs(c{i})" for i in range(8)) + ")"
     yield "end"
+    if checked:
+        yield "return bad"
     yield "end"
 
 
@@ -557,54 +571,73 @@ def products():
     yield "matrixTransposed8x7(f, out, a, vec)"
     yield "end"
     yield "end"
-    for l in (4, 5, 7):
+    for k, l in ((4, 4), (6, 5), (8, 7)):
         yield ""
-        yield f"-- One row of A * NTT(z) - NTT(c) * NTT(t1 * 2^d) from a prepared key, for l = {l}. Its entries are"
-        yield "-- 32-bit floats, 1,024 bytes a polynomial. The same sums as `verify` makes without one, so the"
-        yield "-- same 2^49 bound holds and every result is the same exact integer."
-        yield f"local function preparedRow{l}(f: buffer, row: number, vec: number, c: number, key: buffer, a: number, t1: number)"
-        yield "for o = 0, 992, 32 do"
-        yield "local w = o * 2"
-        yield "local x, u, v = row + w, c + w, t1 + o"
-        yield "local " + ", ".join(f"y{j}" for j in range(l)) + " = " + ", ".join(f"a + {1024 * j} + o" for j in range(l))
-        yield "local " + ", ".join(f"z{j}" for j in range(l)) + " = " + ", ".join(f"vec + {2048 * j} + w" for j in range(l))
+        yield f"-- {k} rows of A * NTT(z) - NTT(c) * NTT(t1 * 2^d), with A laid out as [coefficient][row][column]."
+        assert 7 * k * l * 4 <= k * 1024  # The last sampled group fits before tr.
+        yield "-- Both prepared inputs are exact 32-bit floats. Same exact sums and 2^49 bound as multiplyAdd."
+        yield f"local function preparedMatrix{k}x{l}(f: buffer, out: number, vec: number, c: number, key: buffer)"
+        yield "for o = 0, 2040, 8 do"
+        yield f"local a, t = o * {k * l // 2}, o * 0.5"
+        yield "local x = out + o"
+        for j in range(l):
+            yield f"local z{j} = readf64(f, vec + o + {2048 * j})"
+        yield "local challenge = readf64(f, c + o)"
+        for i in range(k):
+            terms = " + ".join(f"readf32(key, a + {4 * (i * l + j)}) * z{j}" for j in range(l))
+            yield f"writef64(f, x + {2048 * i}, {terms} - challenge * readf32(key, t + {(k * l + i) * 1024}))"
+        yield "end"
+        yield "end"
+
+
+def matrix_sampling():
+    for name, write in (("rejNttPoly", "writef64"), ("rejNttPoly32", "writef32")):
+        yield "-- Algorithm 30, RejNTTPoly, from SHAKE128(rho || s || r), with rho in MATRIX_SEEDED."
+        yield "-- Public data only. Each 24-byte group gives eight 23-bit candidates. A rejected"
+        yield "-- candidate is overwritten. Reserve space for seven extra stride positions."
+        yield f"local function {name}(f: buffer, base: number, s: number, r: number, stride: number)"
+        yield "local state, block = XOF_STATE, BLOCK128"
+        yield "xofFork(state, MATRIX_SEEDED, 32, 0x1f0000 + r * 256 + s)"
+        yield "local p, step, last = bor(base, 0), bor(stride, 0), base + 255 * stride"
+        yield "local first = true"
+        yield "while p <= last do"
+        yield "xofSqueezePublic(state, block, first)"
+        yield "first = false"
+        yield "for o = 0, 144, 24 do"
         for i in range(8):
-            terms = " + ".join(f"readf32(key, y{j} + {4 * i}) * readf64(f, z{j} + {8 * i})" for j in range(l))
-            yield f"writef64(f, x + {8 * i}, {terms} - readf64(f, u + {8 * i}) * readf32(key, v + {4 * i}))"
+            read = f"readu32(block, o + {3 * i})" if i < 7 else "rshift(readu32(block, o + 20), 8)"
+            yield f"{'local ' if i == 0 else ''}v = band({read}, 0x7fffff)"
+            yield f"{write}(f, p, v)"
+            yield "p = bor(p + band(arshift(v - Q, 31), step), 0)"
+        yield "if p > last then"
+        yield "break"
         yield "end"
         yield "end"
+        yield "end"
+        yield "end"
+        yield ""
 
 
-def exceeds():
-    yield "-- Negative as a 32-bit integer when a coefficient of the `count` polynomials from f[base] has"
-    yield "-- magnitude above `top`. Accumulates without branching, so only the answer depends on them."
-    yield "local function exceeds(f: buffer, base: number, count: number, top: number): number"
-    yield "local flag = 0"
-    yield "for o = base, base + count * 2048 - 64, 64 do"
-    terms = ", ".join(f"top - math.abs(readf64(f, o + {i}))" for i in range(0, 64, 8))
-    yield f"flag = bor(flag, {terms})"
-    yield "end"
-    yield "return flag"
-    yield "end"
-
-
-def decompose(name: str, gamma2: int):
+def decompose(name: str, gamma2: int, low: bool = True):
     m = (Q - 1) // (2 * gamma2)
     bits = 6 if m == 44 else 4
-    yield f"local function decompose{name}(f: buffer, base: number, out: buffer, at: number)"
+    kernel = "decompose" if low else "highBits"
+    yield f"local function {kernel}{name}(f: buffer, base: number, out: buffer, at: number)"
     yield "for g = 0, 31 do"
     yield f"local j, o = base + g * 64, at + g * {bits}"
     packer = Packer(bits, "out", "o")
     for i in range(8):
         yield f"local x{i} = readf64(f, j + {8 * i})"
         yield f"local k{i} = x{i} * INV{name} + ROUND - ROUND"
-        yield f"local n{i} = bor(k{i}, 0)"
-        high = f"bor(n{i} + band(arshift(n{i}, 31), 44), 0)" if m == 44 else f"band(n{i}, 15)"
+        if low or m == 44:
+            yield f"local n{i} = bor(k{i}, 0)"
+        high = f"bor(n{i} + band(arshift(n{i}, 31), 44), 0)" if m == 44 else f"band({'n' if low else 'k'}{i}, 15)"
         yield f"local h{i} = {high}"
-        yield (
-            f"writef64(f, j + {8 * i}, x{i} * 4 - k{i} * {8 * gamma2} + band(rshift(n{i}, 29), 4)"
-            f" - rshift(bor(n{i}, -k{i}), 31))"
-        )
+        if low:
+            yield (
+                f"writef64(f, j + {8 * i}, x{i} * 4 - k{i} * {8 * gamma2} + band(rshift(n{i}, 29), 4)"
+                f" - rshift(bor(n{i}, -k{i}), 31))"
+            )
         yield from packer.add(f"h{i}")
     yield "end"
     yield "end"
@@ -622,6 +655,11 @@ def rounding():
     yield from decompose("88", (Q - 1) // 88)
     yield ""
     yield from decompose("32", (Q - 1) // 32)
+    yield ""
+    yield "-- Only the packed high parts. Verification needs the low part only where there is a hint."
+    yield from decompose("88", (Q - 1) // 88, low=False)
+    yield ""
+    yield from decompose("32", (Q - 1) // 32, low=False)
     yield ""
     yield "-- Algorithm 35, Power2Round, of t = f[a] + f[b] for a centered polynomial and one of magnitude"
     yield "-- at most 4. Writes BitPack of t1, 10 bits each, to pk[p], and of 4096 - t0, 13 bits each, to"
@@ -1036,11 +1074,15 @@ def generate():
         yield from pack(d)
         yield ""
         yield from unpack(d)
+    for d in (18, 20):
+        yield ""
+        yield from unpack(d, checked=True)
     check_settle_bounds()
-    for kernel in (unpack_s12(), products(), exceeds(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), place(), settle(), spread(2), spread(4)):
+    for kernel in (unpack_s12(), products(), rounding(), signing_rows(), gather_nibbles(2), gather_nibbles(4), gather_positions(), place(), settle(), spread(2), spread(4)):
         yield ""
         yield from kernel
     yield ""
+    yield from matrix_sampling()
     yield "-- Packs with the kernel for `bits`, which is one of " + ", ".join(map(str, WIDTHS)) + "."
     yield from dispatch(
         "pack", "out: buffer, at: number, f: buffer, base: number, offset: number, sign: number", "out, at, f, base, offset, sign"

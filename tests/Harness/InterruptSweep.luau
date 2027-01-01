@@ -11,13 +11,15 @@ local Interrupt = require("./Interrupt")
 -- from a second function, for calls that return nothing. `once` marks calls that change an
 -- object of the caller's, so that a stopped one cannot simply be repeated. `covers` names the
 -- export, unless the operation's own name starts with it. `varies` marks calls that depend on
--- random bytes, so that one may finish before the chosen point.
+-- random bytes, so that one may finish before the chosen point. `allVariants` extends the
+-- warm sweep to every variant when each uses a different kernel.
 type Operation = {
 	name: string,
 	setup: (any, number) -> (() -> ...any, (() -> ...any)?),
 	once: boolean?,
 	covers: string?,
 	varies: boolean?,
+	allVariants: boolean?,
 }
 type Operations = { Operation }
 
@@ -693,6 +695,7 @@ lattice("MlKem", "mlkem", function(clean, api)
 	end)
 	table.insert(ops, {
 		name = "encapsulatePrepared",
+		allVariants = true,
 		setup = function(m, v)
 			local encapsulate = assert(api(m, v).prepare(pks[v]))
 			return function()
@@ -737,6 +740,7 @@ lattice("MlDsa", "mldsa", function(clean, api)
 	table.insert(ops, {
 		name = "verifyPrepared",
 		covers = "prepare",
+		allVariants = true,
 		setup = function(m, v)
 			local verify = assert(api(m, v).prepare(pks[v]))
 			return function()
@@ -1104,9 +1108,9 @@ local function sweep(target: Plan, only: string?, limit: number?): (number, numb
 		end
 	end
 
-	-- Stops variant 2 of operation `i` at call `k`, then runs it again and runs others.
-	local function check(probe, m, i: number, k: number, after: boolean, total: number, mode: string)
-		local run = ops[i].setup(m, 2)
+	-- Stops operation `i` at call `k`, then runs it again and runs others.
+	local function check(probe, m, i: number, variant: number, k: number, after: boolean, total: number, mode: string)
+		local run = ops[i].setup(m, variant)
 		probe.begin(k, after)
 		local ok, err = pcall(run)
 		local count, fn = probe.finish()
@@ -1114,7 +1118,7 @@ local function sweep(target: Plan, only: string?, limit: number?): (number, numb
 			-- The lattice schemes hold their workspace weakly, so whether a call makes a new one
 			-- depends on the garbage collector.
 			k = count
-			run = ops[i].setup(m, 2)
+			run = ops[i].setup(m, variant)
 			probe.begin(k, after)
 			ok, err = pcall(run)
 			count, fn = probe.finish()
@@ -1124,9 +1128,10 @@ local function sweep(target: Plan, only: string?, limit: number?): (number, numb
 		end
 		local function where(): string
 			return string.format(
-				"%s.%s, %s, stopped %s %s (call %d of %d)",
+				"%s.%s variant %d, %s, stopped %s %s (call %d of %d)",
 				name,
 				ops[i].name,
+				variant,
 				mode,
 				if after then "after" else "before",
 				fn,
@@ -1157,7 +1162,7 @@ local function sweep(target: Plan, only: string?, limit: number?): (number, numb
 			local label = if j == 0 then "the same call" else ops[j].name
 			assert(recovered, string.format("%s: then %s raised %s", where(), label, tostring(problem)))
 			assert(
-				same(if j == 0 then expected[i][2] else expected[j][1], got),
+				same(if j == 0 then expected[i][variant] else expected[j][1], got),
 				string.format("%s: then %s changed its result", where(), label)
 			)
 		end
@@ -1178,17 +1183,20 @@ local function sweep(target: Plan, only: string?, limit: number?): (number, numb
 			if only and only ~= op.name then
 				continue
 			end
-			local run = op.setup(m, 2)
-			probe.begin(0, false, true)
-			run()
-			local total = probe.finish()
 			local label = if kernel == "" then "warm" else "warm, " .. kernel .. " kernel"
-			for index, k in Interrupt.points(total, warmCap, probe.visited()) do
-				-- A stop after call k differs from one before call k + 1 only in what the code
-				-- between them changed. Short traces get both at every call.
-				check(probe, m, i, k, index % 2 == 0, total, label)
-				if total <= warmCap then
-					check(probe, m, i, k, index % 2 == 1, total, label)
+			for _, variant in if op.allVariants then { 1, 2, 3 } else { 2 } do
+				local cap = if variant == 2 then warmCap else math.min(8, warmCap)
+				local run = op.setup(m, variant)
+				probe.begin(0, false, true)
+				run()
+				local total = probe.finish()
+				for index, k in Interrupt.points(total, cap, probe.visited()) do
+					-- A stop after call k differs from one before call k + 1 only in what the code
+					-- between them changed. Short traces get both at every call.
+					check(probe, m, i, variant, k, index % 2 == 0, total, label)
+					if total <= cap then
+						check(probe, m, i, variant, k, index % 2 == 1, total, label)
+					end
 				end
 			end
 		end
@@ -1206,7 +1214,7 @@ local function sweep(target: Plan, only: string?, limit: number?): (number, numb
 		local total = first.finish()
 		for index, k in Interrupt.points(total, limit or target.cold, first.visited()) do
 			local probe, m = prepared(nil, "")
-			check(probe, m, i, k, index % 2 == 0, total, "first call")
+			check(probe, m, i, 2, k, index % 2 == 0, total, "first call")
 		end
 		operations += 1
 	end

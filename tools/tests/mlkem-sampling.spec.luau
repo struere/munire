@@ -5,7 +5,11 @@ local luau = require("@lune/luau")
 local src, changed = string.gsub(
 	fs.readFile("src/MlKem.luau"),
 	"keyPair = keyPair,",
-	"sampleNtt = sampleNtt, decode12 = decode12, noise2 = noise2, addNoise2 = addNoise2, noise3 = noise3, "
+	"sampleNtt = sampleNtt, decode12 = decode12, noise2 = noise2, noise3 = noise3, "
+		.. "preparedMatrix2 = preparedMatrix2, preparedMatrix3 = preparedMatrix3, preparedMatrix4 = preparedMatrix4, "
+		.. "multiplyAdd = multiplyAdd, "
+		.. "compressNoise4 = compressNoise4, compressNoise5 = compressNoise5, "
+		.. "compressNoise10 = compressNoise10, compressNoise11 = compressNoise11, "
 		.. "keyPair = keyPair,"
 )
 assert(changed == 1)
@@ -55,6 +59,21 @@ for _, rejected in { 0, 112, 224 } do
 		if offset == 1 then
 			assert(buffer.readu16(out, 532) == 261)
 		end
+		for k = 2, 4 do
+			local stride = 2 * k * k
+			local matrix = buffer.create(8 + 263 * stride + 8)
+			buffer.fill(matrix, 0, 0xaa)
+			kernel.sampleNtt(matrix, 8, 1, 0, stride)
+			assert(consumed == 168 * math.ceil((skip + 256) / 112))
+			for i = 0, 255 do
+				assert(buffer.readu16(matrix, 8 + i * stride) == (i + 3328) % 3329)
+			end
+			for at = 0, buffer.len(matrix) - 2, 2 do
+				if at < 8 or at >= 8 + 263 * stride or (at - 8) % stride ~= 0 then
+					assert(buffer.readu16(matrix, at) == 0xaaaa)
+				end
+			end
+		end
 	end
 end
 -- Check every 12-bit value in both positions, including noncanonical values
@@ -74,7 +93,7 @@ end
 
 -- The noise kernels read SHAKE256 output straight from Sha3's state. Check them against
 -- Algorithm 8 on the bytes that `sponge` gives for the same seed and nonce, for each Keccak
--- kernel, with guards on both sides. The adding form must add to whatever f holds.
+-- kernel, with guards on both sides. The packing kernels must add it to whatever f holds.
 local Sha3 = require("../../src/Sha3")
 local seen: { [number]: boolean } = {}
 local function definition(bytes: buffer, eta: number, i: number): number
@@ -103,13 +122,30 @@ for _, name in { "buffer", "locals" } do
 		buffer.fill(state, 0, 0x5a)
 		Sha3.xofSeed(seeded, input, 5, 32, 136)
 		Sha3.xofFork(state, seeded, 32, 0x1f00 + nonce)
-		local set, added = buffer.create(2064), buffer.create(2064)
+		local set = buffer.create(2064)
 		for i = 0, 257 do
 			buffer.writef64(set, i * 8, 1 / 3)
-			buffer.writef64(added, i * 8, i * 11 - 1400)
 		end
 		kernel.noise2(set, 8, state)
-		kernel.addNoise2(added, 8, state)
+		for _, width in { 4, 5, 10, 11 } do
+			local f, encoded = buffer.create(2064), buffer.create(32 * width + 2)
+			buffer.fill(encoded, 0, 0xa5)
+			for i = 0, 255 do
+				buffer.writef64(f, 8 + i * 8, ((i * 127 + nonce * 59) % 3329) - 1664)
+			end
+			local before = buffer.tostring(f)
+			kernel[`compressNoise{width}`](encoded, 1, f, 8, state, bytes)
+			for i = 0, 255 do
+				local x = buffer.readf64(f, 8 + i * 8) + definition(two, 2, i)
+				if width < 10 then
+					x += buffer.readbits(bytes, i, 1) * 1665
+				end
+				local want = math.floor((x * 2 ^ width + 1664) / 3329) % 2 ^ width
+				assert(buffer.readbits(encoded, 8 + i * width, width) == want, `CBD and Compress_{width}, {i}`)
+			end
+			assert(buffer.tostring(f) == before)
+			assert(buffer.readu8(encoded, 0) == 0xa5 and buffer.readu8(encoded, buffer.len(encoded) - 1) == 0xa5)
+		end
 		local triple, words = buffer.create(2064), buffer.create(8 + 200)
 		buffer.writef64(triple, 0, 1 / 3)
 		buffer.writef64(triple, 2056, 1 / 3)
@@ -121,13 +157,47 @@ for _, name in { "buffer", "locals" } do
 		for i = 0, 255 do
 			local expected = definition(two, 2, i)
 			assert(buffer.readf64(set, 8 + i * 8) == expected, `{name} eta 2, nonce {nonce}, coefficient {i}`)
-			assert(buffer.readf64(added, 8 + i * 8) == (i + 1) * 11 - 1400 + expected, `{name} added, nonce {nonce}`)
 			assert(buffer.readf64(triple, 8 + i * 8) == definition(three, 3, i), `{name} eta 3, nonce {nonce}, {i}`)
 		end
 		for _, guarded in { set, triple } do
 			assert(buffer.readf64(guarded, 0) == 1 / 3 and buffer.readf64(guarded, 2056) == 1 / 3)
 		end
-		assert(buffer.readf64(added, 0) == -1400 and buffer.readf64(added, 2056) == 257 * 11 - 1400)
+	end
+end
+-- Prepared matrix products include the public vector's dot product. Every output
+-- must replace junk left by a stopped call.
+for k = 2, 4 do
+	local acc = k * 2048
+	local endAt = acc + (k + 1) * 2048
+	local work, key, want = buffer.create(endAt + 8), buffer.create((k * k + k) * 512), buffer.create(2048)
+	local entry = buffer.create(512)
+	local product = kernel[`preparedMatrix{k}`]
+	for trial = 0, 7 do
+		for i = 0, k * 256 - 1 do
+			buffer.writef64(work, i * 8, if trial == 0 then (-1) ^ i * 1664 else (i * 655 + trial * 59) % 3329 - 1664)
+		end
+		for i = 0, buffer.len(key) // 2 - 1 do
+			buffer.writeu16(key, i * 2, if trial == 0 then 4095 else (i * 127 + trial * 83) % 4096)
+		end
+		buffer.fill(work, acc, 0xff)
+		local vector, prepared = buffer.readstring(work, 0, acc), buffer.tostring(key)
+		product(work, acc, key)
+		for row = 0, k do
+			buffer.fill(want, 0, 0)
+			for col = 0, k - 1 do
+				for i = 0, 255 do
+					local at = if row == k then (k * k + col) * 512 + i * 2 else 2 * (i * k * k + row * k + col)
+					buffer.writeu16(entry, i * 2, buffer.readu16(key, at))
+				end
+				kernel.multiplyAdd(want, 0, entry, 0, work, col * 2048)
+			end
+			assert(
+				buffer.readstring(work, acc + row * 2048, 2048) == buffer.tostring(want),
+				`prepared product {k}, {row}`
+			)
+		end
+		assert(buffer.readstring(work, 0, acc) == vector and buffer.tostring(key) == prepared)
+		assert(buffer.readu32(work, endAt) == 0xffffffff and buffer.readu32(work, endAt + 4) == 0xffffffff)
 	end
 end
 Sha3.useKernel(nil)
@@ -136,4 +206,4 @@ for eta = 2, 3 do
 		assert(seen[eta * 100 + value], `the noise never held {value} for eta = {eta}`)
 	end
 end
-print("mlkem sampling passed (24 group boundaries, 8192 decoded coefficients, 128 noise seeds)")
+print("mlkem sampling passed (96 contiguous and strided boundaries, 8192 decoded coefficients, 128 noise seeds)")

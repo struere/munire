@@ -20,14 +20,17 @@ local NAMES = {
 	"unpackS12Eta4",
 	"decompose",
 	"power2Round",
-	"exceeds",
 	"countBits",
 	"multiply",
 	"multiplyAdd",
 	"multiplySubtract",
 	"matrixRow",
 	"matrixTransposed",
-	"preparedRow",
+	"preparedMatrix",
+	"highBits88",
+	"highBits32",
+	"unpackZ18",
+	"unpackZ20",
 }
 local exposed = ""
 for _, name in NAMES do
@@ -264,40 +267,19 @@ for trial = 0, 15 do
 	cases += 1
 end
 
-for _, count in { 1, 4, 5, 7 } do
-	for _, top in { 131072 - 78 - 1, 524288 - 196 - 1, 524288 - 120 - 1 } do
-		local f = guarded(count * 2048)
-		for i = 0, count * 256 - 1 do
-			writef64(f, 8 + i * 8, if i % 3 == 0 then top elseif i % 3 == 1 then -top else between(-top, top))
-		end
-		assert(not negative(dsa.exceeds(f, 8, count, top)))
-		for _, i in { 0, 1, 7, 8, 255, count * 256 - 1, random(count * 256) } do
-			local held = readf64(f, 8 + i * 8)
-			for _, sign in { -1, 1 } do
-				writef64(f, 8 + i * 8, sign * (top + 1))
-				assert(negative(dsa.exceeds(f, 8, count, top)))
-			end
-			writef64(f, 8 + i * 8, held)
-			cases += 1
-		end
-	end
-end
-
 -- Products at the largest magnitudes and at random ones, summed with exact doubles.
 for _, l in { 4, 5, 7 } do
 	for trial = 0, 3 do
 		-- The row, the challenge, t1, l matrix entries, then l vector entries.
-		local f, key = guarded((3 + 2 * l) * 2048), guarded((l + 1) * 1024)
+		local f = guarded((3 + 2 * l) * 2048)
 		local row, c, t1, a = 8, 8 + 2048, 8 + 2 * 2048, 8 + 3 * 2048
 		local vec = a + l * 2048
 		for o = 0, 2040, 8 do
 			writef64(f, c + o, if trial == 0 then -HALF else between(-HALF, HALF))
 			writef64(f, t1 + o, if trial == 0 then HALF else between(-HALF, HALF))
-			buffer.writef32(key, 8 + l * 1024 + o // 2, readf64(f, t1 + o))
 			for j = 0, l - 1 do
 				writef64(f, a + j * 2048 + o, if trial == 0 then Q - 1 else random(Q))
 				writef64(f, vec + j * 2048 + o, if trial == 0 then HALF else between(-HALF, HALF))
-				buffer.writef32(key, 8 + j * 1024 + o // 2, readf64(f, a + j * 2048 + o))
 			end
 		end
 		local sums, whole = {}, {}
@@ -313,7 +295,7 @@ for _, l in { 4, 5, 7 } do
 			for o = 0, 2040, 8 do
 				assert(readf64(f, row + o) == expected[o], `{what}, l = {l}, trial {trial}`)
 			end
-			intact(f, key)
+			intact(f)
 			cases += 1
 		end
 		dsa.matrixRow(f, row, a, vec, l)
@@ -325,8 +307,6 @@ for _, l in { 4, 5, 7 } do
 		check(sums, "multiplyAdd")
 		dsa.multiplySubtract(f, row, c, t1)
 		check(whole, "multiplySubtract")
-		dsa.preparedRow(f, row, vec, c, key, 8, 8 + l * 1024, l)
-		check(whole, "preparedRow")
 	end
 end
 
@@ -357,5 +337,96 @@ for _, dims in { { 4, 4 }, { 6, 5 }, { 8, 7 } } do
 	end
 	intact(f)
 	cases += 1
+end
+
+-- The prepared product uses coefficient-major float32 matrix entries and row-major t1.
+-- Guard the output and force every coefficient to replace junk in the accumulator.
+for _, dims in { { 4, 4 }, { 6, 5 }, { 8, 7 } } do
+	local k, l = dims[1], dims[2]
+	local f, key = guarded((l + 1 + k) * 2048), buffer.create((k * l + k) * 1024 + 64)
+	local vec, c = 8, 8 + l * 2048
+	local out = c + 2048
+	buffer.fill(f, out, 0xff, k * 2048)
+	for i = 0, 255 do
+		for col = 0, l - 1 do
+			writef64(f, vec + col * 2048 + i * 8, if i < 2 then HALF else between(-HALF, HALF))
+		end
+		writef64(f, c + i * 8, if i < 2 then -HALF else between(-HALF, HALF))
+		for row = 0, k - 1 do
+			for col = 0, l - 1 do
+				buffer.writef32(key, 4 * (i * k * l + row * l + col), if i < 2 then Q - 1 else random(Q))
+			end
+			buffer.writef32(key, (k * l + row) * 1024 + i * 4, if i < 2 then HALF else between(-HALF, HALF))
+		end
+	end
+	local saved = buffer.tostring(key)
+	dsa.preparedMatrix(f, out, vec, c, key, l)
+	for i = 0, 255 do
+		for row = 0, k - 1 do
+			local sum = 0
+			for col = 0, l - 1 do
+				sum += buffer.readf32(key, 4 * (i * k * l + row * l + col)) * readf64(f, vec + col * 2048 + i * 8)
+			end
+			sum -= readf64(f, c + i * 8) * buffer.readf32(key, (k * l + row) * 1024 + i * 4)
+			assert(readf64(f, out + row * 2048 + i * 8) == sum, `preparedMatrix {k}x{l}, coefficient {i}`)
+		end
+	end
+	assert(buffer.tostring(key) == saved)
+	intact(f)
+	cases += 1
+end
+
+-- Compare high-only packing with Decompose at the rounding boundaries as well as random inputs.
+for _, width in { 4, 6 } do
+	local gamma2 = (Q - 1) // (if width == 4 then 32 else 88)
+	local highBits = if width == 4 then dsa.highBits32 else dsa.highBits88
+	local f, actual, expected = guarded(2048), guarded(32 * width), guarded(32 * width)
+	for trial = 0, 7 do
+		for i = 0, 255 do
+			local boundary = (2 * (i % 44) - 43) * gamma2
+			if boundary < -HALF or boundary > HALF then
+				boundary = between(-HALF, HALF)
+			end
+			writef64(
+				f,
+				8 + i * 8,
+				if trial < 3 then math.clamp(boundary + trial - 1, -HALF, HALF) else between(-HALF, HALF)
+			)
+		end
+		local saved = buffer.tostring(f)
+		highBits(f, 8, actual, 8)
+		assert(buffer.tostring(f) == saved)
+		dsa.decompose(f, 8, expected, 8, gamma2)
+		assert(buffer.tostring(actual) == buffer.tostring(expected))
+		intact(f, actual, expected)
+		cases += 1
+	end
+end
+
+-- A single out-of-range field at every position must set the sign bit, and the decoded
+-- output must match the generic unpacker even on rejection.
+for _, set in { { 18, 78 }, { 20, 196 }, { 20, 120 } } do
+	local width, beta = set[1], set[2]
+	local gamma1 = 2 ^ (width - 1)
+	local top = gamma1 - beta - 1
+	local f, expected, packed = guarded(2048), guarded(2048), guarded(32 * width)
+	local unpackZ = if width == 18 then dsa.unpackZ18 else dsa.unpackZ20
+	for i = 0, 255 do
+		buffer.writebits(packed, 64 + i * width, width, if i % 2 == 0 then gamma1 - top else gamma1 + top)
+	end
+	assert(not negative(unpackZ(f, 8, packed, 8, top)))
+	for i = 0, 255 do
+		local at = 64 + i * width
+		local held = buffer.readbits(packed, at, width)
+		for _, value in { gamma1 - top - 1, gamma1 + top + 1 } do
+			buffer.writebits(packed, at, width, value)
+			assert(negative(unpackZ(f, 8, packed, 8, top)))
+			dsa.unpack(width, expected, 8, packed, 8, gamma1, -1)
+			assert(buffer.tostring(f) == buffer.tostring(expected))
+		end
+		buffer.writebits(packed, at, width, held)
+		cases += 1
+	end
+	intact(f, expected, packed)
 end
 print(`mldsa kernels passed ({cases} cases)`)

@@ -33,7 +33,7 @@ local ALLOWED_DIVISIONS = {
 local REQUIRED_EXACT = {
 	["local zTop = gamma1 - beta - 1"] = false,
 	["local wTop = 4 * (gamma2 - beta) - 2"] = false,
-	["if readf64(work, acc + j * 8) > 0 then"] = false,
+	["local positive = x - high * scale + (if high < 0 then 1 else 0) > 0"] = false,
 	["return limit > 256"] = false,
 	["bad = bor(bad, band(rshift(x, 2), bor(x, rshift(x, 1)), 0x249249))"] = false,
 	["bad = bor(bad, band(rshift(x, 3), bor(x, rshift(x, 1), rshift(x, 2)), 0x11111111))"] = false,
@@ -65,7 +65,8 @@ local LANES: Lanes = {
 		"local h{i} = rshift(r{i} + 4095, 13)",
 		"local l{i} = bor(4096 + lshift(h{i}, 13) - r{i}, 0)",
 	},
-	exceeds = { "top - math.abs(readf64(f, o{+8i})){,}" },
+	unpackZ18 = { "top - math.abs(c{i}){,}" },
+	unpackZ20 = { "top - math.abs(c{i}){,}" },
 	gatherPositions = {
 		"local j = readu8(bytes, from{+i})",
 		"local live = arshift(j - limit, 31)",

@@ -9,6 +9,11 @@ All notable changes to Munire are documented here.
   Keccak kernel, a new order of its state and one absorbing loop.
 - BLAKE3 of a message just over 1 KiB is about 1.4 times as fast in native code, and 1.1 times at
   4 KiB, since its stack now fits the message. Keyed BLAKE3 of 64 bytes is about 1.08 times as fast.
+- Prepared ML-DSA keys verify 1.13 to 1.24 times as fast in native code and 1.06 to 1.15 times
+  interpreted, and prepare 1.15 to 1.16 times as fast in native code. Prepared ML-KEM keys
+  encapsulate 1.02 to 1.07 times as fast in native code and 1.07 to 1.16 times interpreted. Plain
+  calls are unchanged, except that native ML-DSA verification is up to 1.04 times as fast. The
+  full import keeps about 20 KiB more heap.
 
 ## 0.4.0 - 31 December 2026
 
