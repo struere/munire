@@ -28,12 +28,10 @@ AesScratch.LAYOUT = {
 	{ "T1", 1024 },
 	{ "T2", 1024 },
 	{ "T3", 1024 },
-	{ "ZERO12", 12 },
-	{ "BAR_ZERO", 4 },
-	{ "STATE_SCRATCH", 36 },
-	{ "RK_SCRATCH", 240 },
+	{ "W_SCRATCH", 296 },
 	{ "BLOCK_SCRATCH", 16 },
 	{ "TAG_SCRATCH", 16 },
+	{ "GHASH_ST", 16 },
 	{ "SHORT_PRODUCT0", 128 },
 	{ "SHORT_PRODUCT1", 128 },
 	{ "SHORT_PRODUCT2", 128 },
@@ -49,6 +47,7 @@ type Open = (key: buffer, nonce: buffer, sealed: buffer, aad: buffer) -> buffer?
 export type Instrumented = {
 	seal: Seal,
 	open: Open,
+	useKernel: (string?) -> (),
 	buffers: { buffer },
 	snapshot: { string },
 	-- How many buffers the module has made since load, so that a scratch buffer made lazily
@@ -56,8 +55,9 @@ export type Instrumented = {
 	allocations: () -> number,
 }
 
--- Loads AES-GCM from `source` and records the buffers it makes while loading.
-function AesScratch.load(source: string, debugName: string): Instrumented
+-- Loads AES-GCM from `source` (and its companion interpreter module from `interpSource` or
+-- `src/AesGcmInterpreted.luau`) and records every buffer made while loading.
+function AesScratch.load(source: string, debugName: string, interpSource: string?): Instrumented
 	local loading = true
 	local created: { buffer } = {}
 	local later = 0
@@ -71,7 +71,15 @@ function AesScratch.load(source: string, debugName: string): Instrumented
 		end
 		return made
 	end
-	local module = luau.load(source, { debugName = debugName, environment = { buffer = proxy } })()
+	local function loadRelative(target: string): any
+		assert(target == "./AesGcmInterpreted", `AesScratch: unexpected require {target}`)
+		local text = if interpSource ~= nil then interpSource else fs.readFile("src/AesGcmInterpreted.luau")
+		return luau.load(text, { debugName = "src/AesGcmInterpreted.luau", environment = { buffer = proxy } })()
+	end
+	local module = luau.load(source, {
+		debugName = debugName,
+		environment = { buffer = proxy, require = loadRelative },
+	})()
 	loading = false
 
 	assert(
@@ -87,6 +95,7 @@ function AesScratch.load(source: string, debugName: string): Instrumented
 	return {
 		seal = module.seal,
 		open = module.open,
+		useKernel = module.useKernel,
 		buffers = created,
 		snapshot = snapshot,
 		allocations = function(): number
@@ -209,7 +218,15 @@ local KNOWN = {
 -- kernels. After every step the module's buffers must match their state after load, and every
 -- result must match `reference`, the public `Munire.aesgcm`. Returns the failures, stopping at
 -- the first when `firstOnly` is set.
-function AesScratch.run(instrumented: Instrumented, reference: any, firstOnly: boolean?): { string }
+function AesScratch.run(
+	instrumented: Instrumented,
+	reference: any,
+	firstOnly: boolean?,
+	kernelName: string?
+): { string }
+	if kernelName ~= nil then
+		instrumented.useKernel(kernelName)
+	end
 	local failures: { string } = {}
 	local steps: { Step } = {}
 	local knownNonce = fromHex("cafebabefacedbaddecaf888")
