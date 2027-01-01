@@ -1829,11 +1829,12 @@ local function kmac(rate: number, key: buffer, data: buffer, length: number, cus
 	local header = math.ceil((prefix + stringLength(KMAC_NAME) + stringLength(custom)) / rate) * rate
 	local keyBlock = math.ceil((prefix + stringLength(key)) / rate) * rate
 	local message = buffer.create(header + keyBlock + size + encodedLength(length * 8))
+	local out = buffer.create(length)
 	encodeString(message, encodeString(message, encode(message, 0, rate, false), KMAC_NAME), custom)
 	encodeString(message, encode(message, header, rate, false), key)
 	buffer.copy(message, header + keyBlock, data)
 	encode(message, header + keyBlock + size, length * 8, true)
-	local out = sponge(message, rate, 0x04, length)
+	spongeInto(out, 0, length, message, 0, buffer.len(message), rate, 0x04)
 	buffer.fill(message, 0, 0)
 	return out
 end

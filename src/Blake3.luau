@@ -639,8 +639,7 @@ end
 
 -- Only extended output needs the second half of the state. Run the same root block
 -- for every output counter. Even the longest Luau buffer needs only the low word.
-local function extend(cv: buffer, block: buffer, blockLength: number, flags: number, out: buffer)
-	local v = buffer.create(BLOCK_SIZE)
+local function extend(cv: buffer, block: buffer, blockLength: number, flags: number, out: buffer, v: buffer)
 	local offsets, schedule = STATE_OFFSETS, SCHEDULE
 	local length = buffer.len(out)
 	for at = 0, length - 1, BLOCK_SIZE do
@@ -679,7 +678,7 @@ local function extend(cv: buffer, block: buffer, blockLength: number, flags: num
 end
 
 -- Close the tree, keeping the final node uncompressed until the output step. `parent` is the
--- caller's 64 bytes for parent nodes, which this clears if it uses them, and may be `block`.
+-- caller's 64 bytes for parent nodes, which this clears on return, and may be `block`.
 local function root(
 	stack: buffer,
 	depth: number,
@@ -691,7 +690,8 @@ local function root(
 	out: buffer,
 	key: buffer,
 	mode: number,
-	parent: buffer
+	parent: buffer,
+	extended: buffer?
 )
 	if depth > 0 then
 		compress(cv, block, 0, 1, counter, blockLength, flags, 0, parent, DIGEST_SIZE)
@@ -705,17 +705,14 @@ local function root(
 	if buffer.len(out) == DIGEST_SIZE then
 		compress(cv, block, 0, 1, 0, blockLength, flags + ROOT, 0, out, 0)
 	elseif buffer.len(out) < DIGEST_SIZE then
-		local digest = buffer.create(DIGEST_SIZE)
-		compress(cv, block, 0, 1, 0, blockLength, flags + ROOT, 0, digest, 0)
-		buffer.copy(out, 0, digest, 0, buffer.len(out))
-		buffer.fill(digest, 0, 0)
+		-- compress reads the entire input before writing, so the digest can reuse it.
+		compress(cv, block, 0, 1, 0, blockLength, flags + ROOT, 0, parent, 0)
+		buffer.copy(out, 0, parent, 0, buffer.len(out))
 	else
-		extend(cv, block, blockLength, flags + ROOT, out)
+		extend(cv, block, blockLength, flags + ROOT, out, extended :: buffer)
 	end
-	if depth > 0 then
-		-- The parent block holds chaining values, secret in the keyed modes.
-		buffer.fill(block, 0, 0)
-	end
+	-- This may hold message bytes, chaining values or the untruncated digest.
+	buffer.fill(parent, 0, 0)
 end
 
 local Hasher = {}
@@ -809,7 +806,8 @@ function Hasher.digest(self: Hasher): buffer
 		out,
 		if self._mode == 0 then IV_BUFFER else self._key :: buffer,
 		self._mode,
-		buffer.create(BLOCK_SIZE)
+		buffer.create(BLOCK_SIZE),
+		nil
 	)
 	return out
 end
@@ -837,39 +835,40 @@ end
 local function hashBytes(data: buffer, key: buffer, mode: number, size: number): buffer
 	local length = buffer.len(data)
 	local out = buffer.create(size)
+	-- Reserve the last chunk and its last block, and allocate everything before the
+	-- first compression puts key-dependent chaining values on the stack.
+	local chunk = if length > CHUNK_SIZE then (length - 1) // CHUNK_SIZE else 0
+	local offset = chunk * CHUNK_SIZE
+	local blocks = if length > 0 then (length - offset - 1) // BLOCK_SIZE else 0
+	local remaining = length - offset - blocks * BLOCK_SIZE
+	local direct = chunk == 0 and remaining == BLOCK_SIZE and size == DIGEST_SIZE
+	local block = if direct then data else buffer.create(BLOCK_SIZE)
+	local intermediate = if blocks > 0 and size ~= DIGEST_SIZE then buffer.create(DIGEST_SIZE) else out
+	local extended = if size > DIGEST_SIZE then buffer.create(BLOCK_SIZE) else nil
 	-- Every chunk but the last is whole. A message of one chunk needs no stack.
-	local stack, depth, chunk = out, 0, 0
-	if length > CHUNK_SIZE then
+	local stack, depth = out, 0
+	if chunk > 0 then
 		-- The most values that ever wait is one for each bit of the chunk count. Making room for
 		-- the longest message instead took over a quarter of the time at 1,025 bytes.
-		local whole = (length - 1) // CHUNK_SIZE
-		stack = buffer.create((32 - bit32.countlz(whole)) * DIGEST_SIZE)
-		for index = 0, whole - 1 do
+		stack = buffer.create((32 - bit32.countlz(chunk)) * DIGEST_SIZE)
+		for index = 0, chunk - 1 do
 			depth = pushChunk(stack, depth, data, index * CHUNK_SIZE, index, key, mode)
-			chunk = index + 1
-			depth = merge(stack, depth, chunk, key, mode)
+			depth = merge(stack, depth, index + 1, key, mode)
 		end
 	end
 
-	-- The same goes for the blocks of the last chunk.
-	local offset = chunk * CHUNK_SIZE
-	local blocks = (length - offset - 1) // BLOCK_SIZE
 	local cv, flags = key, mode + CHUNK_START
 	if blocks > 0 then
-		local intermediate = if size == DIGEST_SIZE then out else buffer.create(DIGEST_SIZE)
 		compress(cv, data, offset, blocks, chunk, BLOCK_SIZE, flags, mode, intermediate, 0)
 		cv, flags = intermediate, mode
 		offset += blocks * BLOCK_SIZE
 	end
-	local remaining = length - offset
-	if depth == 0 and remaining == BLOCK_SIZE and size == DIGEST_SIZE then
+	if direct then
 		compress(cv, data, offset, 1, 0, remaining, bor(flags, CHUNK_END, ROOT), 0, out, 0)
 		return out
 	end
-	local block = buffer.create(BLOCK_SIZE)
 	buffer.copy(block, 0, data, offset, remaining)
-	root(stack, depth, cv, block, chunk, remaining, bor(flags, CHUNK_END), out, key, mode, block)
-	buffer.fill(block, 0, 0)
+	root(stack, depth, cv, block, chunk, remaining, bor(flags, CHUNK_END), out, key, mode, block, extended)
 	if mode ~= 0 then
 		-- Chaining values depend on the key or the key material.
 		if cv ~= key and cv ~= out then
@@ -913,6 +912,11 @@ end
 
 local function newHasher(key: buffer, mode: number): Hasher
 	local hasher = Blake3.new()
+	if mode == KEYED_HASH then
+		local copy = buffer.create(DIGEST_SIZE)
+		buffer.copy(copy, 0, key)
+		key = copy
+	end
 	hasher._key = key
 	hasher._mode = mode
 	buffer.copy(hasher._cv, 0, key)
@@ -920,9 +924,7 @@ local function newHasher(key: buffer, mode: number): Hasher
 end
 
 function Blake3.newKeyed(key: buffer): Hasher
-	local copy = buffer.create(DIGEST_SIZE)
-	buffer.copy(copy, 0, key)
-	return newHasher(copy, KEYED_HASH)
+	return newHasher(key, KEYED_HASH)
 end
 
 function Blake3.newDeriveKey(context: buffer): Hasher
