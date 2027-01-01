@@ -276,24 +276,21 @@ def packed_group(d: int):
     return count, words
 
 
-def compress(d: int, with_noise: bool = False):
+def compress(d: int):
     # The centered inverse output receives eta2 noise and, in v, a message bit.
     check(HALF + 2 + (1665 if d in (4, 5) else 0), REDUCE_LIMIT >> d, "compression input")
     count, words = packed_group(d)
-    if with_noise and count == 8:
+    if count == 8:
         count, words = 16, [(0, 32), (32, 32)]
     mask = (1 << d) - 1
-    message = with_noise and d in (4, 5)
-    name = "compressNoise" if with_noise else "compress"
-    inputs = ", state: buffer" if with_noise else ""
-    if message:
-        inputs += ", message: buffer"
-    yield f"-- Compress_{d}, then ByteEncode_{d}, for one polynomial. Inputs below 2^{50 - d} in magnitude."
-    yield f"local function {name}{d}(out: buffer, at: number, f: buffer, base: number{inputs})"
+    message = d in (4, 5)
+    added = "eta = 2 noise from the SHAKE256 state" + (" and Decompress_1 of the message" if message else "")
+    yield f"-- Adds {added}, then Compress_{d}"
+    yield f"-- and ByteEncode_{d}, for one polynomial. Sums below 2^{50 - d} in magnitude. f is only read."
+    yield f"local function compressNoise{d}(out: buffer, at: number, f: buffer, base: number, state: buffer{', message: buffer' if message else ''})"
     yield f"for g = 0, {256 // count - 1} do"
     yield f"local j, o = base + g * {count * 8}, at + g * {count * d // 8}"
-    if with_noise:
-        yield from noise2_fields("g", "g * 4")
+    yield from noise2_fields("g", "g * 4")
     if message:
         yield "local bits = readu16(message, g * 2)"
     for start, width in words:
@@ -301,15 +298,11 @@ def compress(d: int, with_noise: bool = False):
         for i in range(start // d, (start + width - 1) // d + 1):
             shift = i * d - start
             if shift >= 0:
-                value = f"readf64(f, j + {8 * i})"
-                if with_noise:
-                    value += f" + {noise2_field(i)} - 2"
+                value = f"readf64(f, j + {8 * i}) + {noise2_field(i)} - 2"
                 if message:
                     value += f" + band(rshift(bits, {i}), 1) * 1665"
-                if with_noise:
-                    yield f"local x{i} = {value}"
-                    value = f"x{i}"
-                yield f"local c{i} = band({value} * COMPRESS{d} + ROUND - ROUND, {mask})"
+                yield f"local x{i} = {value}"
+                yield f"local c{i} = band(x{i} * COMPRESS{d} + ROUND - ROUND, {mask})"
             if shift < 0:
                 terms.append(f"rshift(c{i}, {-shift})")
             elif shift > 0:
@@ -450,16 +443,6 @@ def decode12():
 
 
 def message():
-    yield "-- Add Decompress_1(ByteDecode_1(m)) to f, 1665 for each set bit."
-    yield "local function addMessage(f: buffer, base: number, m: buffer)"
-    yield "for i = 0, 31 do"
-    yield "local byte, j = readu8(m, i), base + i * 64"
-    for bit in range(8):
-        term = "byte" if not bit else f"rshift(byte, {bit})"
-        yield f"writef64(f, j + {bit * 8}, readf64(f, j + {bit * 8}) + band({term}, 1) * 1665)"
-    yield "end"
-    yield "end"
-    yield ""
     # Subtract the inverse-transform output directly when compressing the message.
     check(Q + HALF, REDUCE_LIMIT // 2, "Compress_1 input")
     yield "-- ByteEncode_1(Compress_1(v - product)), with no intermediate polynomial."
@@ -511,24 +494,18 @@ def noise():
     # fields from 0 to 4, so nothing carries or borrows.
     fields = {(a + b) + 2 - (c + d) for a in (0, 1) for b in (0, 1) for c in (0, 1) for d in (0, 1)}
     assert (min(fields), max(fields)) == (0, 4)
-    for add in (False, True):
-        if add:
-            yield "-- The same, added to the coefficients of f."
-        else:
-            yield "-- Algorithm 8, SamplePolyCBD, for eta = 2, straight from the state that squeezes PRF(s, n)."
-            yield "-- The state keeps even and odd bits apart, and each coefficient is a sum of such pairs less"
-            yield "-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout."
-        yield f"local function {'addNoise2' if add else 'noise2'}(f: buffer, base: number, state: buffer)"
-        yield "for lane = 0, 15 do"
-        yield "local j = base + lane * 128"
-        yield from noise2_fields("lane", "lane * 4")
-        for i in range(16):
-            field = noise2_field(i)
-            slot = f"j + {8 * i}" if i else "j"
-            yield f"writef64(f, {slot}, {f'readf64(f, {slot}) + ' if add else ''}{field} - 2)"
-        yield "end"
-        yield "end"
-        yield ""
+    yield "-- Algorithm 8, SamplePolyCBD, for eta = 2, straight from the state that squeezes PRF(s, n)."
+    yield "-- The state keeps even and odd bits apart, and each coefficient is a sum of such pairs less"
+    yield "-- another, so nothing converts them to bytes first. Fixed shifts and masks throughout."
+    yield "local function noise2(f: buffer, base: number, state: buffer)"
+    yield "for lane = 0, 15 do"
+    yield "local j = base + lane * 128"
+    yield from noise2_fields("lane", "lane * 4")
+    for i in range(16):
+        yield f"writef64(f, {f'j + {8 * i}' if i else 'j'}, {noise2_field(i)} - 2)"
+    yield "end"
+    yield "end"
+    yield ""
 
     # eta = 3. Coefficient i is b0 + b1 + b2 - b3 - b4 - b5 plus 3 while in its field, where
     # the even bits b0, b2 and b4 are at 3i, 3i + 1 and 3i + 2 of the even words, and the odd
@@ -590,9 +567,6 @@ def generate():
         yield from compress(d)
         yield ""
         yield from decompress(d)
-    for d in (4, 5, 10, 11):
-        yield ""
-        yield from compress(d, with_noise=True)
     yield ""
     yield from noise()
 

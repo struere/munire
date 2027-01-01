@@ -5,7 +5,7 @@ local luau = require("@lune/luau")
 local src, changed = string.gsub(
 	fs.readFile("src/MlKem.luau"),
 	"keyPair = keyPair,",
-	"sampleNtt = sampleNtt, decode12 = decode12, noise2 = noise2, addNoise2 = addNoise2, noise3 = noise3, "
+	"sampleNtt = sampleNtt, decode12 = decode12, noise2 = noise2, noise3 = noise3, "
 		.. "preparedMatrix2 = preparedMatrix2, preparedMatrix3 = preparedMatrix3, preparedMatrix4 = preparedMatrix4, "
 		.. "multiplyAdd = multiplyAdd, "
 		.. "compressNoise4 = compressNoise4, compressNoise5 = compressNoise5, "
@@ -93,7 +93,7 @@ end
 
 -- The noise kernels read SHAKE256 output straight from Sha3's state. Check them against
 -- Algorithm 8 on the bytes that `sponge` gives for the same seed and nonce, for each Keccak
--- kernel, with guards on both sides. The adding form must add to whatever f holds.
+-- kernel, with guards on both sides. The packing kernels must add it to whatever f holds.
 local Sha3 = require("../../src/Sha3")
 local seen: { [number]: boolean } = {}
 local function definition(bytes: buffer, eta: number, i: number): number
@@ -122,13 +122,11 @@ for _, name in { "buffer", "locals" } do
 		buffer.fill(state, 0, 0x5a)
 		Sha3.xofSeed(seeded, input, 5, 32, 136)
 		Sha3.xofFork(state, seeded, 32, 0x1f00 + nonce)
-		local set, added = buffer.create(2064), buffer.create(2064)
+		local set = buffer.create(2064)
 		for i = 0, 257 do
 			buffer.writef64(set, i * 8, 1 / 3)
-			buffer.writef64(added, i * 8, i * 11 - 1400)
 		end
 		kernel.noise2(set, 8, state)
-		kernel.addNoise2(added, 8, state)
 		for _, width in { 4, 5, 10, 11 } do
 			local f, encoded = buffer.create(2064), buffer.create(32 * width + 2)
 			buffer.fill(encoded, 0, 0xa5)
@@ -159,13 +157,11 @@ for _, name in { "buffer", "locals" } do
 		for i = 0, 255 do
 			local expected = definition(two, 2, i)
 			assert(buffer.readf64(set, 8 + i * 8) == expected, `{name} eta 2, nonce {nonce}, coefficient {i}`)
-			assert(buffer.readf64(added, 8 + i * 8) == (i + 1) * 11 - 1400 + expected, `{name} added, nonce {nonce}`)
 			assert(buffer.readf64(triple, 8 + i * 8) == definition(three, 3, i), `{name} eta 3, nonce {nonce}, {i}`)
 		end
 		for _, guarded in { set, triple } do
 			assert(buffer.readf64(guarded, 0) == 1 / 3 and buffer.readf64(guarded, 2056) == 1 / 3)
 		end
-		assert(buffer.readf64(added, 0) == -1400 and buffer.readf64(added, 2056) == 257 * 11 - 1400)
 	end
 end
 -- Prepared matrix products include the public vector's dot product. Every output
