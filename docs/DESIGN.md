@@ -716,11 +716,13 @@ Testing does not prove equivalence of the 2-isogeny criterion for all inputs.
 
 A prepared verifier closes over an owned copy of the encoded key and its decoded point,
 checked as `verify` checks a key. Until a signature verifies, each call runs the one-shot
-check below on that point, so a key used once costs one verification and a failed
-signature builds nothing. The next call replaces the point with four tables of 128 packed
-affine points each, and the module builds the matching base table on first use. Each table
-is stored only once complete, so a call stopped while building leaves the verifier as it
-was. Each comb call uses a private workspace and eight rounds. Only the public response
+check below on that point, so a key used once costs one verification and failures leave
+the key's comb unbuilt. After a success, the next 64-byte signature with a reduced S
+triggers the build, even if its equation fails. Four tables of 128 packed affine points
+each replace the point (72 KiB in all). The module builds the matching base comb on
+first use. Each comb is published only once complete. If the base build stops, the
+verifier can reuse its finished key comb and retry the base build. Each comb call
+uses a private workspace and eight rounds. Only the public response
 and the challenge index these tables. Signing and key generation scan all entries.
 Reduced scalars are below L, so adding L to an even scalar cannot overflow 256 bits.
 

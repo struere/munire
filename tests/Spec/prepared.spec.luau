@@ -21,8 +21,13 @@ do
 	assert(prepared.comb == nil and not prepared.verified)
 	assert(Ed.verifyPrepared(prepared, message, signature))
 	assert(prepared.comb == nil and prepared.verified)
+	for _, invalid in { buffer.create(63), buffer.fromstring(string.rep("\255", 64)) } do
+		assert(not Ed.verifyPrepared(prepared, message, invalid))
+		assert(prepared.comb == nil and prepared.point ~= nil and prepared.verified)
+	end
 	assert(not Ed.verifyPrepared(prepared, message, wrong))
 	assert(prepared.comb ~= nil and prepared.point == nil)
+	assert(buffer.len(assert(prepared.comb)) == 72 * 1024)
 	assert(Ed.verifyPrepared(prepared, message, signature))
 	assert(not Ed.verifyPrepared(prepared, message, wrong))
 end
@@ -59,14 +64,16 @@ for digit = 1, 255, 2 do
 end
 
 -- Exercise every entry in every table, including the boundaries between
--- tables in the shared batch inversion. Odd inputs avoid recoding by L.
+-- tables in the shared batch inversion. The prepared comb starts at bit 1
+-- of an odd input. The fixed-base comb starts at bit 5 of an input congruent
+-- to 2 modulo 4 with the top two bits clear, so neither path adds or subtracts L.
 -- Keep the top tooth fixed and cycle all patterns of the lower teeth.
-local function pattern(digit: number, teeth: number, stride: number): buffer
+local function pattern(digit: number, teeth: number, stride: number, start: number): buffer
 	local scalar = buffer.create(32)
-	buffer.writeu8(scalar, 0, 1)
+	buffer.writeu8(scalar, 0, if start == 5 then 2 else 1)
 	for tooth = 0, teeth - 2 do
 		if bit32.extract(digit, tooth, 1) == 1 then
-			for bit = 1, stride do
+			for bit = start, start + stride - 1 do
 				buffer.writebits(scalar, tooth * stride + bit, 1, 1)
 			end
 		end
@@ -75,14 +82,19 @@ local function pattern(digit: number, teeth: number, stride: number): buffer
 end
 
 for digit = 0, 15 do
-	local scalar = pattern(digit, 5, 52)
-	local expected = assert(Edwards.subtractMultiple(scalar, zero, point))
-	local actual = Edwards.multiplyBase(scalar)
-	assert(buffer.tostring(Edwards.encode(actual)) == buffer.tostring(Edwards.encode(expected)), `fixed entry {digit}`)
+	-- Keep the old 52-bit patterns as additional recoding cases.
+	for _, scalar in { pattern(digit, 5, 50, 5), pattern(digit, 5, 52, 1) } do
+		local expected = assert(Edwards.subtractMultiple(scalar, zero, point))
+		local actual = Edwards.multiplyBase(scalar)
+		assert(
+			buffer.tostring(Edwards.encode(actual)) == buffer.tostring(Edwards.encode(expected)),
+			`fixed entry {digit}`
+		)
+	end
 end
 
 for digit = 0, 127 do
-	local scalar = pattern(digit, 8, 32)
+	local scalar = pattern(digit, 8, 32, 1)
 	local expected = assert(Edwards.subtractMultiple(scalar, scalar, point))
 	local actual = Edwards.subtractMultipleWithComb(scalar, scalar, comb)
 	assert(

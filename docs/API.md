@@ -540,8 +540,9 @@ end
 ```
 
 Preparing decodes and checks the key, and a verifier checks signatures as `verify` does
-until one verifies. The call after that builds a 72 KiB table for the key and takes about
-as long as eight verifications. The first such call in the module also builds another
+until one verifies. The next signature of the right length with a reduced response S
+triggers a 72 KiB table build for the key, even if verification then fails. This costs
+about as much as eight verifications. The first such call in the module also builds another
 72 KiB table shared by the module, taking twice as long again. Later calls take about a
 third of a verification as native code, and two fifths interpreted. Until its table is built, a verifier retains
 32 bytes of public key data and the decoded point, about 1 KiB with runtime overhead.

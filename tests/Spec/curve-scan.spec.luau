@@ -8,6 +8,13 @@ local function checkKernel(name: string)
 	local vectors = name == "interpreted"
 	local width = if vectors then 192 else 288
 	local tables = 0
+	local stopAt = 0
+	local function buildingTable()
+		tables += 1
+		if tables == stopAt then
+			error("stopped comb rebuild", 0)
+		end
+	end
 	local initial: buffer? = nil
 	local packed: { [buffer]: number } = {}
 	local reads: { number } = {}
@@ -21,7 +28,7 @@ local function checkKernel(name: string)
 		elseif size == 1536 then
 			initial = result
 		elseif size == 2304 then
-			tables += 1
+			buildingTable()
 			packed[result] = tables
 		end
 		return result
@@ -42,7 +49,7 @@ local function checkKernel(name: string)
 		if size ~= 192 then
 			return data
 		end
-		tables += 1
+		buildingTable()
 		local base = 192 + (tables - 1) * width
 		return setmetatable({}, {
 			__newindex = data,
@@ -107,6 +114,25 @@ local function checkKernel(name: string)
 			)
 		end
 	end
+
+	-- Leave a prepared verifier between its first success and its comb build.
+	-- Switch layouts, stop halfway through the shared fixed-base rebuild and
+	-- finish the verifier before retrying the fixed-base operation through X25519.
+	local ed, x = load("Ed25519"), load("X25519")
+	local msg = buffer.fromstring("rebuild")
+	local verifier = assert(ed.prepare(ed.publicKey(scalar)))
+	local sig = ed.sign(scalar, msg)
+	local public = x.publicKey(scalar)
+	assert(ed.verifyPrepared(verifier, msg, sig) and not verifier.comb)
+	load("Invert25519").forceKernel(if vectors then "native" else "interpreted")
+	stopAt = tables + 13
+	local ok, err = pcall(ed.sign, scalar, msg)
+	assert(not ok and err == "stopped comb rebuild")
+	assert(ed.verifyPrepared(verifier, msg, sig) and verifier.comb)
+	assert(buffer.tostring(x.publicKey(scalar)) == buffer.tostring(public))
+	assert(tables == stopAt + 25, "retry did not rebuild the full comb")
+	assert(buffer.tostring(ed.sign(scalar, msg)) == buffer.tostring(sig))
+	assert(ed.verifyPrepared(verifier, msg, sig))
 end
 
 checkKernel("native")
